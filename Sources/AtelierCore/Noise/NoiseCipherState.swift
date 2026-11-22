@@ -15,7 +15,7 @@ public enum NoiseError: Error, Equatable, Sendable {
 let noiseMaxMessageLength = 65535
 let noiseTagLength = 16
 
-/// CipherState (Noise spec §5.1) with ChaChaPoly: a key and a 64-bit nonce counter.
+/// CipherState (Noise spec §5.1) with AESGCM (AES-256-GCM): a key and a 64-bit nonce counter.
 struct NoiseCipherState {
     private(set) var key: SymmetricKey?
     private(set) var nonce: UInt64 = 0
@@ -27,18 +27,19 @@ struct NoiseCipherState {
         nonce = 0
     }
 
-    /// 32 bits of zeros, then the counter as 64-bit little-endian (spec §12.3).
-    private func chachaNonce() throws -> ChaChaPoly.Nonce {
+    /// 32 bits of zeros, then the counter as 64-bit big-endian (Noise spec §12.4, AESGCM; ChaChaPoly's is
+    /// little-endian).
+    private func gcmNonce() throws -> AES.GCM.Nonce {
         var bytes = Data(count: 4)
-        withUnsafeBytes(of: nonce.littleEndian) { bytes.append(contentsOf: $0) }
-        return try ChaChaPoly.Nonce(data: bytes)
+        withUnsafeBytes(of: nonce.bigEndian) { bytes.append(contentsOf: $0) }
+        return try AES.GCM.Nonce(data: bytes)
     }
 
     mutating func encryptWithAd(_ ad: Data, plaintext: Data) throws -> Data {
         guard let key else { return plaintext }
         // 2^64 − 1 is reserved.
         guard nonce < UInt64.max else { throw NoiseError.nonceExhausted }
-        let box = try ChaChaPoly.seal(plaintext, using: key, nonce: chachaNonce(), authenticating: ad)
+        let box = try AES.GCM.seal(plaintext, using: key, nonce: gcmNonce(), authenticating: ad)
         nonce += 1
         // A fresh buffer: `box.ciphertext` is a slice whose indices don't start at 0.
         var out = Data(capacity: plaintext.count + noiseTagLength)
@@ -53,9 +54,9 @@ struct NoiseCipherState {
         guard ciphertext.count >= noiseTagLength else { throw NoiseError.messageTooShort }
         let split = ciphertext.index(ciphertext.endIndex, offsetBy: -noiseTagLength)
         do {
-            let box = try ChaChaPoly.SealedBox(nonce: chachaNonce(), ciphertext: ciphertext[..<split],
-                                               tag: ciphertext[split...])
-            let plaintext = try ChaChaPoly.open(box, using: key, authenticating: ad)
+            let box = try AES.GCM.SealedBox(nonce: gcmNonce(), ciphertext: ciphertext[..<split],
+                                            tag: ciphertext[split...])
+            let plaintext = try AES.GCM.open(box, using: key, authenticating: ad)
             // The nonce moves only when the message authenticates.
             nonce += 1
             return plaintext

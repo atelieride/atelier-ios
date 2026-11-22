@@ -1,17 +1,17 @@
 import CryptoKit
 import Foundation
 
-/// The two handshakes of protocol §5, both with 25519, ChaChaPoly and SHA-256.
+/// The two handshakes of protocol §5, both with 25519, AES-256-GCM and SHA-256.
 public enum NoisePattern: Sendable, Hashable, CaseIterable {
-    /// Device channels: `Noise_XX_25519_ChaChaPoly_SHA256`.
+    /// Device channels: `Noise_XX_25519_AESGCM_SHA256`.
     case xx
-    /// Pairing channels: `Noise_XXpsk3_25519_ChaChaPoly_SHA256`, the psk from the pairing code.
+    /// Pairing channels: `Noise_XXpsk3_25519_AESGCM_SHA256`, the psk from the pairing code.
     case xxpsk3
 
     public var protocolName: String {
         switch self {
-        case .xx: "Noise_XX_25519_ChaChaPoly_SHA256"
-        case .xxpsk3: "Noise_XXpsk3_25519_ChaChaPoly_SHA256"
+        case .xx: "Noise_XX_25519_AESGCM_SHA256"
+        case .xxpsk3: "Noise_XXpsk3_25519_AESGCM_SHA256"
         }
     }
 

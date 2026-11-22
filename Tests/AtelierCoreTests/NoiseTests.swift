@@ -36,6 +36,13 @@ struct NoiseVectorTests {
         }
     }
 
+    @Test("the protocol names are §5's: 25519, AES-256-GCM, SHA-256")
+    func names() {
+        #expect(NoisePattern.xx.protocolName == "Noise_XX_25519_AESGCM_SHA256")
+        #expect(NoisePattern.xxpsk3.protocolName == "Noise_XXpsk3_25519_AESGCM_SHA256")
+        #expect(NoisePattern(protocolName: "Noise_XX_25519_ChaChaPoly_SHA256") == nil)
+    }
+
     @Test("both protocol names are covered")
     func coverage() throws {
         let patterns = try Self.vectors().map(\.pattern)
