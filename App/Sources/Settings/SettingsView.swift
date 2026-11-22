@@ -1,0 +1,189 @@
+import AtelierCore
+import SwiftUI
+
+struct SettingsView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(AppLock.self) private var lock
+    @Environment(Router.self) private var router
+    @Environment(\.dismiss) private var dismiss
+    @State private var unpairing: PairedComputer?
+    @State private var relay = ""
+
+    var body: some View {
+        @Bindable var lock = lock
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(model.computers) { computer in
+                        ComputerRow(computer: computer, connection: model.connections[computer.id],
+                                    selected: computer.id == model.selectedComputerID)
+                            .contentShape(Rectangle())
+                            .onTapGesture { model.select(computer.id) }
+                            .swipeActions {
+                                Button("Unpair", role: .destructive) { unpairing = computer }
+                            }
+                            .contextMenu {
+                                Button("Unpair", systemImage: "link.badge.minus", role: .destructive) { unpairing = computer }
+                            }
+                            .listRowBackground(Aurora.bg2)
+                    }
+                    Button {
+                        dismiss()
+                        Task {
+                            try? await Task.sleep(for: .milliseconds(350))
+                            router.pairingAnotherPath = []
+                            router.pairingAnother = true
+                        }
+                    } label: {
+                        Label("Pair another computer", systemImage: "plus.circle.fill")
+                            .foregroundStyle(Aurora.violetLight)
+                    }
+                    .accessibilityIdentifier("pair-another")
+                    .listRowBackground(Aurora.bg2)
+                } header: {
+                    Text("Computers").sectionLabelStyle()
+                } footer: {
+                    Text("Unpairing forgets the computer on this \(UIDevice.current.model). To remove this \(UIDevice.current.model) from the computer too, use Atelier › Settings › iPhone there.")
+                }
+
+                Section {
+                    Toggle(isOn: $lock.isEnabled) {
+                        Label("Require \(AppLock.methodName)", systemImage: "faceid")
+                    }
+                    .tint(Aurora.violet)
+                    .disabled(!AppLock.canAuthenticate)
+                    .accessibilityIdentifier("app-lock-toggle")
+                    .listRowBackground(Aurora.bg2)
+                } header: {
+                    Text("Privacy").sectionLabelStyle()
+                } footer: {
+                    Text(AppLock.canAuthenticate
+                         ? "Asked when Atelier opens and after a minute in the background. The app switcher never shows your sessions."
+                         : "Set a passcode in the Settings app to lock Atelier.")
+                }
+
+                if model.environment.relayPolicy.allowsLocalHTTP {
+                    Section {
+                        TextField(RelayEndpoint.developmentDefault, text: $relay)
+                            .font(AuroraFont.mono(15, relativeTo: .body))
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .onSubmit(saveRelay)
+                            .accessibilityIdentifier("settings-relay")
+                            .listRowBackground(Aurora.bg2)
+                    } header: {
+                        Text("Relay for typed codes · Debug").sectionLabelStyle()
+                    } footer: {
+                        Text(verbatim: "A development relay on your Mac: http://localhost:8787 in the Simulator, http://<Mac's address>:8787 from a phone on the same Wi-Fi. QR codes carry their own relay.")
+                    }
+                }
+
+                Section {
+                    LabeledContent("Version", value: "\(DeviceInfo.appVersion) (\(DeviceInfo.build))")
+                        .listRowBackground(Aurora.bg2)
+                    NavigationLink("Acknowledgements") { Acknowledgements() }
+                        .listRowBackground(Aurora.bg2)
+                } header: {
+                    Text("About").sectionLabelStyle()
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Aurora.bg1.ignoresSafeArea())
+            .font(AuroraFont.ui(16, relativeTo: .body))
+            .listSectionSpacing(18)
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        saveRelay()
+                        dismiss()
+                    }
+                    .accessibilityIdentifier("settings-done")
+                }
+            }
+            .toolbarBackground(Aurora.bg1, for: .navigationBar)
+            .confirmationDialog(
+                "Unpair \(unpairing?.name ?? "")?", isPresented: Binding(get: { unpairing != nil }, set: { if !$0 { unpairing = nil } }),
+                titleVisibility: .visible, presenting: unpairing
+            ) { computer in
+                Button("Unpair", role: .destructive) {
+                    let last = model.computers.count == 1
+                    model.unpair(computer.id)
+                    if last { dismiss() }
+                }
+            } message: { computer in
+                Text("This \(UIDevice.current.model) forgets \(computer.name) and its key. You'll need a new code to pair again.")
+            }
+        }
+        .presentationBackground(Aurora.bg1)
+        .onAppear { relay = model.relayForCodes }
+    }
+
+    private func saveRelay() {
+        guard model.environment.relayPolicy.allowsLocalHTTP else { return }
+        if let endpoint = try? RelayEndpoint(validating: relay, policy: model.environment.relayPolicy) {
+            model.relayForCodes = endpoint.string
+        }
+    }
+}
+
+private struct ComputerRow: View {
+    let computer: PairedComputer
+    let connection: ComputerConnection?
+    let selected: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: computer.platform == "win32" ? "pc" : "laptopcomputer")
+                .font(.system(size: 20))
+                .foregroundStyle(selected ? Aurora.violetLight : Aurora.text3)
+                .frame(width: 30)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(computer.name)
+                    .font(AuroraFont.ui(16, .semibold, relativeTo: .body))
+                    .foregroundStyle(Aurora.text)
+                Text(detail)
+                    .font(AuroraFont.ui(13, relativeTo: .footnote))
+                    .foregroundStyle(Aurora.text4)
+            }
+            Spacer()
+            if selected {
+                Image(systemName: "checkmark").foregroundStyle(Aurora.violetLight)
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("computer-\(computer.name)")
+    }
+
+    private var detail: String {
+        if connection?.status == .online { return "Connected" }
+        if let last = computer.lastConnectedAt {
+            return "Last connected \(last.formatted(.relative(presentation: .named)))"
+        }
+        return "Paired \(computer.pairedAt.formatted(date: .abbreviated, time: .omitted))"
+    }
+}
+
+private struct Acknowledgements: View {
+    var body: some View {
+        List {
+            Section {
+                Group {
+                    Text("Terminal emulation by SwiftTerm, © Miguel de Icaza, MIT License.")
+                    Text("Instrument Sans, © The Instrument Sans Project Authors, SIL Open Font License 1.1.")
+                    Text("JetBrains Mono, © The JetBrains Mono Project Authors, SIL Open Font License 1.1.")
+                }
+                .listRowBackground(Aurora.bg2)
+            } footer: {
+                Text("The font licenses ship with the app.")
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Aurora.bg1.ignoresSafeArea())
+        .font(AuroraFont.ui(15, relativeTo: .body))
+        .navigationTitle("Acknowledgements")
+    }
+}

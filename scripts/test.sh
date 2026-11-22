@@ -31,4 +31,5 @@ exec xcodebuild test \
   -derivedDataPath build/DerivedData \
   -resultBundlePath "build/Results-$(date +%Y%m%d-%H%M%S).xcresult" \
   -skipPackagePluginValidation -skipMacroValidation \
+  -parallel-testing-enabled NO \
   ${scope[@]+"${scope[@]}"} "$@"

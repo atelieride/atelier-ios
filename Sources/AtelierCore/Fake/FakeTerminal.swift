@@ -35,9 +35,10 @@ final class FakeTerminal {
     /// The whole screen, as a `snapshot` or a redraw after a resize.
     func screen() -> String {
         var out = "\(Self.reset)\u{1b}[H\u{1b}[2J\u{1b}[3J"
-        let banner = claude ? banner() : []
-        out += (banner + history).joined(separator: "\r\n")
-        out += "\r\n" + prompt + line.replacingOccurrences(of: "\n", with: "\r\n  ")
+        let lines = (claude ? banner() : []) + history
+        // No history: the prompt goes on the first row.
+        out += lines.map { $0 + "\r\n" }.joined()
+        out += prompt + line.replacingOccurrences(of: "\n", with: "\r\n  ")
         return out
     }
 
