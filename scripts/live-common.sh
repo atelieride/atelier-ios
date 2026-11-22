@@ -55,15 +55,52 @@ simulator_boot() {
   xcrun simctl bootstatus "$udid" -b >/dev/null
 }
 
+# Shows the simulator's screen: Simulator.app, or Device Hub, which took its place in Xcode 27.
+simulator_show() {
+  local udid="$1" developer app
+  developer="$(xcode-select -p)"
+  for app in "$developer/Applications/Simulator.app" "$developer/../Applications/DeviceHub.app"; do
+    if [[ -d "$app" ]]; then
+      open "$app" --args -CurrentDeviceUDID "$udid"
+      return 0
+    fi
+  done
+  say "Open Simulator (or Xcode's Device Hub) to see \"$SIMULATOR\"."
+}
+
 simulator_shutdown() {
   xcrun simctl shutdown "$1" 2>/dev/null || true
 }
 
-# A process and everything it started, deepest first.
-kill_tree() {
-  local pid="$1" signal="${2:-TERM}" child
-  for child in $(pgrep -P "$pid" 2>/dev/null); do kill_tree "$child" "$signal"; done
-  kill "-$signal" "$pid" 2>/dev/null || true
+# Everything a process started, deepest first.
+descendants() {
+  local child
+  for child in $(pgrep -P "$1" 2>/dev/null); do
+    descendants "$child"
+    echo "$child"
+  done
+}
+
+# Stops these processes: SIGTERM, then SIGKILL for whatever is still there after $1 seconds.
+stop_pids() {
+  local left="$1" pid alive
+  shift
+  [[ $# -gt 0 ]] || return 0
+  kill -TERM "$@" 2>/dev/null || true
+  while (( left-- > 0 )); do
+    alive=""
+    for pid in "$@"; do kill -0 "$pid" 2>/dev/null && alive=1; done
+    [[ -n "$alive" ]] || return 0
+    sleep 1
+  done
+  kill -KILL "$@" 2>/dev/null || true
+}
+
+# A process and everything it started (all of them, not only the first: an app quitting slowly outlives its parent).
+stop_tree() {
+  local pid="$1" left="${2:-15}"
+  # shellcheck disable=SC2046
+  stop_pids "$left" $(descendants "$pid") "$pid"
 }
 
 # Waits up to $2 seconds for a process to end.
@@ -90,8 +127,7 @@ start_relay() {
 
 stop_relay() {
   [[ -n "${RELAY_PID:-}" ]] || return 0
-  kill_tree "$RELAY_PID" TERM
-  wait_gone "$RELAY_PID" 10 || kill_tree "$RELAY_PID" KILL
+  stop_tree "$RELAY_PID" 10
   RELAY_PID=""
 }
 
@@ -101,13 +137,15 @@ stop_atelier_home() {
   local home="$1" pid hash label
   [[ -n "$home" && -d "$home" ]] || return 0
   pid=$(sed -n 's/.*"pid":[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$home/atelierd.json" 2>/dev/null | head -1)
-  if [[ -n "$pid" ]] && ps -o command= -p "$pid" 2>/dev/null | grep -q 'daemon\.js'; then
-    kill -TERM "$pid" 2>/dev/null || true
-  fi
+  # The jobs first: launchd stops them, and won't start atelierd again.
   for hash in $(printf '%s' "$home" | shasum -a 256 | cut -c1-12) \
               $(printf '%s' "$(cd "$home" && pwd -P)" | shasum -a 256 | cut -c1-12); do
     for label in $(launchctl list | awk -v h="$hash" '$3 ~ "^dev\\.useatelier\\.(atelierd|session)\\." h "(\\.|$)" {print $3}'); do
       launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
     done
   done
+  # Only a pid that still is an atelierd (daemon.js), never whatever got its number since.
+  if [[ -n "$pid" ]] && ps -o command= -p "$pid" 2>/dev/null | grep -q 'daemon\.js'; then
+    stop_pids 10 "$pid"
+  fi
 }

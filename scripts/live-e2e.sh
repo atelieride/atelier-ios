@@ -43,11 +43,13 @@ cleanup() {
   (( finished )) || (( status )) || status=1
   trap - EXIT INT TERM
   set +e
-  [[ -n "$IOS_BUILD_PID" ]] && kill_tree "$IOS_BUILD_PID" TERM
+  # Not bash's own "Terminated" line for each job stopped below.
+  exec 2>/dev/null
+  [[ -n "$IOS_BUILD_PID" ]] && stop_tree "$IOS_BUILD_PID" 10
   if [[ -n "$ATELIER_PID" ]] && kill -0 "$ATELIER_PID" 2>/dev/null; then
     # Interrupted: Playwright closes Atelier and runs its teardown on SIGINT; whatever is left goes after.
     kill -INT "$ATELIER_PID" 2>/dev/null
-    wait_gone "$ATELIER_PID" 30 || kill_tree "$ATELIER_PID" TERM
+    wait_gone "$ATELIER_PID" 30 || stop_tree "$ATELIER_PID" 15
   fi
   if [[ -f "$LIVE/atelier.json" ]]; then
     stop_atelier_home "$(sed -n 's/.*"home":[[:space:]]*"\([^"]*\)".*/\1/p' "$LIVE/atelier.json")"
