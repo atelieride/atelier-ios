@@ -173,6 +173,22 @@ struct ComputerConnectionTests {
         await #expect(throws: RequestError.connectionLost) { try await lost.value }
     }
 
+    @Test("an error with rid 0 (a message that had no rid) leaves pending requests alone")
+    func ridZero() async throws {
+        let factory = ScriptedLinkFactory()
+        let connection = Self.connection(factory)
+        connection.start()
+        let link = try #require(await factory.link(1))
+        link.comeOnline()
+        #expect(await eventually { connection.status == .online })
+        let created = Task { try await connection.create(project: "p1", kind: .claude) }
+        #expect(await eventually { !link.sent.isEmpty })
+        guard case .create(let rid, _, _)? = link.sent.last else { Issue.record("no create"); return }
+        link.host(.error(rid: 0, code: .invalid, message: "Not attached"))
+        link.host(.created(rid: rid, id: "t9"))
+        #expect(try await created.value == "t9")
+    }
+
     @Test("requests while offline fail at once")
     func offlineRequest() async throws {
         let factory = ScriptedLinkFactory()
@@ -267,6 +283,26 @@ struct TerminalStreamTests {
         #expect(await eventually { link.sent.last == .resize(id: "t1", cols: 50, rows: 20) })
         #expect(stream.ownsSize)
         #expect(sink.events.last == .resize(TerminalSize(cols: 50, rows: 20), owned: true))
+    }
+
+    @Test("a snapshot that comes on its own (the terminal daemon reconnected) redraws the screen")
+    func unsolicitedSnapshot() async throws {
+        let (connection, link, _) = try await Self.online()
+        let stream = connection.openTerminal("t1")
+        let sink = Sink()
+        stream.sink = { sink.events.append($0) }
+        stream.setViewSize(TerminalSize(cols: 50, rows: 30))
+        #expect(await eventually { !link.sent.isEmpty })
+        guard case .attach(let rid, _, _, _)? = link.sent.first else { Issue.record("no attach"); return }
+        // The Mac's order: snapshot, ok, then output.
+        link.host(.snapshot(id: "t1", cols: 50, rows: 30, data: "one"))
+        link.host(.ok(rid: rid))
+        link.host(.output(id: "t1", data: "+"))
+        link.host(.snapshot(id: "t1", cols: 50, rows: 30, data: "two"))
+        #expect(await eventually { sink.events.count == 3 })
+        #expect(sink.events == [.reset(TerminalSize(cols: 50, rows: 30), "one"), .output("+"),
+                                .reset(TerminalSize(cols: 50, rows: 30), "two")])
+        #expect(stream.phase == .live)
     }
 
     @Test("resizing the view while owning the size tells the host")

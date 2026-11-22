@@ -144,11 +144,36 @@ struct MessageCodingTests {
         #expect(DeviceMessage.input(id: "t1", text: "").isEmpty)
     }
 
+    @Test("the device hello stays within what the host accepts")
+    func helloLimits() throws {
+        // name: 1–64 characters, no control characters; model: [A-Za-z0-9,._ -]{1,64}; app: [A-Za-z0-9.+_-]{1,32}.
+        let long = DeviceHello(name: String(repeating: "é", count: 100) + "\u{7}", model: "iPhone17,1\n<x>",
+                               app: "1.0.0 (beta/2)")
+        #expect(long.name.utf16.count <= 64 && !long.name.isEmpty)
+        #expect(!long.name.unicodeScalars.contains { $0.properties.generalCategory == .control })
+        #expect(long.model == "iPhone17,1x")
+        #expect(long.app == "1.0.0beta2")
+        let emoji = DeviceHello(name: String(repeating: "👩‍💻", count: 40), model: "", app: "")
+        #expect(emoji.name.utf16.count <= 64 && emoji.name.count > 0)
+        #expect(emoji.name.allSatisfy { $0 == "👩‍💻" }, "never cut inside a character")
+        #expect(emoji.model == "iPhone")
+        #expect(emoji.app == "0")
+        let blank = DeviceHello(name: " \t\u{0} ", model: String(repeating: "a", count: 80), app: String(repeating: "1", count: 40))
+        #expect(blank.name == "iPhone")
+        #expect(blank.model.count == 64)
+        #expect(blank.app.count == 32)
+        #expect(DeviceHello(name: "Ada’s iPhone", model: "iPhone17,1", app: "1.0.0")
+                == DeviceHello(name: "Ada’s iPhone", model: "iPhone17,1", app: "1.0.0"))
+    }
+
     @Test("hellos")
     func hellos() throws {
         let device = DeviceHello(name: "iPhone", model: "iPhone17,1", app: "1.0.0")
         let object = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(device)) as? NSDictionary)
         #expect(object == ["v": 1, "name": "iPhone", "model": "iPhone17,1", "app": "1.0.0"] as NSDictionary)
+        // Message 3's payload: the keys in protocol.md's order, so the handshake's bytes are reproducible.
+        #expect(String(decoding: DeviceHello(name: "Ada’s \"iPhone\"/2", model: "iPhone17,1", app: "1.0.0").payload(), as: UTF8.self)
+                == #"{"v":1,"name":"Ada’s \"iPhone\"/2","model":"iPhone17,1","app":"1.0.0"}"#)
         let host = try JSONDecoder().decode(HostHello.self, from: Data(#"{"v":1,"name":"Studio","app":"2.4.0","platform":"darwin","x":1}"#.utf8))
         #expect(host == HostHello(name: "Studio", app: "2.4.0", platform: "darwin"))
     }

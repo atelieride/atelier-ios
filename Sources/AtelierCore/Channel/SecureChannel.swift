@@ -178,7 +178,7 @@ public final class SecureChannel {
             guard let hello = try? JSONDecoder().decode(HostHello.self, from: payload) else {
                 throw fail(.invalidHostHello)
             }
-            let message3 = try handshake.writeMessage(payload: try JSONEncoder().encode(configuration.deviceHello))
+            let message3 = try handshake.writeMessage(payload: configuration.deviceHello.payload())
             transport = try handshake.split()
             phase = .established
             return [.send(message3), .established(hello, hostKey: hostKey)]
