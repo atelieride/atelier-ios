@@ -1,0 +1,35 @@
+{
+ "source": "python3 hashlib.pbkdf2_hmac(sha256, code, b\"atelier-pair-v1\", 100000, 64); lookup = b64url(dk[:32]) without padding, psk = hex(dk[32:])",
+ "codes": [
+  {
+   "code": "7K4Q9MXD2HTR",
+   "lookup": "uoP6mye2nmGnt6uEGmnvZpmetBsCNGqgrnofKZvN5og",
+   "psk": "79aaa63ffa30256213d1ba537d00bf9d8df3b55eecc0d97260b62e72ebd6df3f"
+  },
+  {
+   "code": "000000000000",
+   "lookup": "W8QO4U65TIQwUU2HN4gb6q_EVglZRojPnIA7rEuYlEg",
+   "psk": "7b6c5bc30add5c5533ed5dbada970d278c51bc2982aecaba94dffde102a80fd3"
+  },
+  {
+   "code": "ZZZZZZZZZZZZ",
+   "lookup": "fNJFCYEIW6o4DOJMZN0LZTdYY6etrKaTadXHfJ46ado",
+   "psk": "d918e7a6315b63e69727199e2c71ef72e071e3bb72d2267aabcd846e0352b904"
+  },
+  {
+   "code": "ABCDEFGHJKMN",
+   "lookup": "qHUB_z2Sz5eMR6elcPM8EiAVARa2lg-vHcFTQw4oelQ",
+   "psk": "7a4f66db859ac8e94f8f34588a838a4aefcc1ebbf47989d198c6856ae2c78b22"
+  },
+  {
+   "code": "1234567890AB",
+   "lookup": "9IMzZhiAm1oMa48f6V-B8qhzhZd2FRwjciQ4uDlTWg0",
+   "psk": "eb30e77a2d95b195bf9cc58b016e61fbee41b8c65cbc2a17fb87c0fc20f86878"
+  },
+  {
+   "code": "PQRSTVWXYZ01",
+   "lookup": "YPwY5ewj7mASg4aFI3xDUEA7FzGEUniS7kIxNMoQwu4",
+   "psk": "6fbe041357f8e1bce28df3ca2ce8b4e305cfa989a6d671203014d4cf1238482b"
+  }
+ ]
+}
