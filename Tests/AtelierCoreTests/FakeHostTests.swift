@@ -1,0 +1,150 @@
+import Foundation
+import Testing
+@testable import AtelierCore
+
+@MainActor
+@Suite("The in-app fake host, through the real stores")
+struct FakeHostTests {
+    static func options() -> FakeHost.Options {
+        var options = FakeHost.Options()
+        options.latency = .milliseconds(5)
+        options.approvalDelay = .milliseconds(20)
+        options.windowTakesSize = false
+        return options
+    }
+
+    static func model(host: FakeHost, vault: InMemoryVault = InMemoryVault(),
+                      defaults: UserDefaults = UserDefaults(suiteName: "tests.\(UUID().uuidString)")!) -> AppModel {
+        AppModel(environment: AppEnvironment(
+            vault: vault, linkFactory: FakeHostLinkFactory(host: host),
+            deviceHello: DeviceHello(name: "iPhone", model: "iPhone17,1", app: "1.0.0"), defaults: defaults,
+            relayPolicy: .debug, backoff: Backoff(base: 0.02, cap: 0.05)))
+    }
+
+    static func pair(_ model: AppModel, code: String) -> PairingFlow {
+        model.beginPairing(PairingRequest(code: PairingCode(code)!,
+                                          relay: try! RelayEndpoint(validating: "http://localhost:8787", policy: .debug)))
+    }
+
+    @Test("pairing by code stores the computer, selects it and keeps the channel")
+    func pairs() async throws {
+        let host = FakeHost(options: Self.options())
+        let vault = InMemoryVault()
+        let model = Self.model(host: host, vault: vault)
+        #expect(model.computers.isEmpty)
+        let flow = Self.pair(model, code: "7K4Q9MXD2HTR")
+        #expect(await eventually { if case .paired = flow.phase { true } else { false } })
+        #expect(model.computers.map(\.name) == ["Studio Mac"])
+        #expect(try vault.load().first?.computer.roomId == FakeHost.roomId)
+        let connection = try #require(model.selectedConnection)
+        #expect(connection.status == .online)
+        #expect(await eventually { connection.hasState })
+        #expect(connection.sessions.count == 6)
+        #expect(connection.waitingCount == 1)
+    }
+
+    @Test("pairing codes steer the fake outcome", arguments: [
+        ("DENY00000000", PairingFlow.Failure.declined),
+        ("EXPD00000000", .expired),
+        ("000000000000", .codeNotFound),
+    ])
+    func outcomes(code: String, failure: PairingFlow.Failure) async throws {
+        let model = Self.model(host: FakeHost(options: Self.options()))
+        let flow = Self.pair(model, code: code)
+        #expect(await eventually { flow.phase == .failed(failure) })
+        #expect(model.computers.isEmpty)
+    }
+
+    @Test("a computer that never comes online keeps the pairing waiting")
+    func waiting() async throws {
+        let model = Self.model(host: FakeHost(options: Self.options()))
+        let flow = Self.pair(model, code: "PEND00000000")
+        #expect(await eventually { flow.phase == .waitingForComputer })
+        model.endPairing()
+        #expect(flow.phase == .cancelled)
+    }
+
+    @Test("attach shows the screen, typing echoes, resize redraws")
+    func terminal() async throws {
+        let host = FakeHost(options: Self.options())
+        let model = Self.model(host: host)
+        let flow = Self.pair(model, code: "7K4Q9MXD2HTR")
+        #expect(await eventually { if case .paired = flow.phase { true } else { false } })
+        let connection = try #require(model.selectedConnection)
+        let stream = connection.openTerminal("s-zsh")
+        var screen = ""
+        stream.sink = { event in
+            switch event {
+            case .reset(_, let data): screen = data
+            case .output(let data): screen += data
+            default: break
+            }
+        }
+        stream.setViewSize(TerminalSize(cols: 44, rows: 30))
+        #expect(await eventually { stream.phase == .live })
+        #expect(screen.contains("~/mobile"))
+        stream.send("echo hello\r")
+        #expect(await eventually { screen.contains("echo hello\r\nhello\r\n") })
+        stream.setViewSize(TerminalSize(cols: 44, rows: 20))
+        #expect(await eventually { screen.components(separatedBy: "\u{1b}[2J").count == 3 })
+    }
+
+    @Test("creating a session answers with its id and lists it")
+    func create() async throws {
+        let model = Self.model(host: FakeHost(options: Self.options()))
+        let flow = Self.pair(model, code: "7K4Q9MXD2HTR")
+        #expect(await eventually { if case .paired = flow.phase { true } else { false } })
+        let connection = try #require(model.selectedConnection)
+        #expect(await eventually { connection.hasState })
+        let id = try await connection.create(project: "p-notes", kind: .claude)
+        #expect(await eventually { connection.sessions.contains { $0.id == id && $0.project == "p-notes" && $0.claude } })
+        await #expect(throws: RequestError.host(code: .notFound, message: "No such project.")) {
+            try await connection.create(project: "nope", kind: .terminal)
+        }
+    }
+
+    @Test("a paired computer reconnects from the vault, and unpairing forgets it")
+    func reconnectAndUnpair() async throws {
+        let host = FakeHost(options: Self.options())
+        let vault = InMemoryVault()
+        let defaults = UserDefaults(suiteName: "tests.\(UUID().uuidString)")!
+        let first = Self.model(host: host, vault: vault, defaults: defaults)
+        let flow = Self.pair(first, code: "7K4Q9MXD2HTR")
+        #expect(await eventually { if case .paired = flow.phase { true } else { false } })
+        first.selectedConnection?.stop()
+
+        let second = Self.model(host: host, vault: vault, defaults: defaults)
+        let connection = try #require(second.selectedConnection)
+        #expect(connection.status == .idle)
+        second.startSelected()
+        #expect(await eventually { connection.status == .online })
+        let id = connection.id
+        second.unpair(id)
+        #expect(second.computers.isEmpty)
+        #expect(second.selectedConnection == nil)
+        #expect(try vault.load().isEmpty)
+        #expect(connection.status == .idle)
+    }
+
+    @Test("the background pauses the connection and the foreground resumes it")
+    func scenePhases() async throws {
+        let model = Self.model(host: FakeHost(options: Self.options()))
+        let flow = Self.pair(model, code: "7K4Q9MXD2HTR")
+        #expect(await eventually { if case .paired = flow.phase { true } else { false } })
+        let connection = try #require(model.selectedConnection)
+        model.setActive(false)
+        #expect(connection.status == .paused)
+        model.setActive(true)
+        #expect(await eventually { connection.status == .online })
+    }
+
+    @Test("the Debug relay override is used for typed codes")
+    func relayOverride() {
+        let model = Self.model(host: FakeHost(options: Self.options()))
+        #expect(model.relayForCodes == RelayEndpoint.developmentDefault)
+        model.relayForCodes = "http://192.168.1.20:8787"
+        #expect(model.relayForCodes == "http://192.168.1.20:8787")
+        model.relayForCodes = RelayEndpoint.developmentDefault
+        #expect(model.environment.defaults.string(forKey: "relayOverride") == nil)
+    }
+}
