@@ -1,0 +1,4 @@
+// Shared by every configuration. The signing team stays out of git: copy
+// Local.xcconfig.example to Local.xcconfig and set DEVELOPMENT_TEAM there.
+// Simulator builds need no team.
+#include? "Local.xcconfig"

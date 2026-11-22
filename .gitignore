@@ -1,0 +1,14 @@
+# Tools fetched by scripts/bootstrap.sh
+/.tools/
+# Local signing (copy Config/Local.xcconfig.example)
+/Config/Local.xcconfig
+# Build products and screenshots
+/build/
+/DerivedData/
+/.build/
+/.scratch/
+*.xcresult
+# Xcode per-user state
+xcuserdata/
+*.xcuserstate
+.DS_Store
