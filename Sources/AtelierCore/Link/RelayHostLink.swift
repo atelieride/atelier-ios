@@ -133,7 +133,8 @@ public actor RelayHostLink: HostLink {
             let timeout = timing.handshakeTimeout
             tasks.append(Task {
                 try? await Task.sleep(for: timeout)
-                await self.handshakeDeadline(generation)
+                // The task runs on this actor: no hop needed.
+                self.handshakeDeadline(generation)
             })
         } catch {
             finish(.protocolError("couldn't start the handshake"))
