@@ -78,6 +78,12 @@ final class AtelierLiveTests: XCTestCase {
         waitUntil(timeout: 60, { ((terminal.value as? String) ?? "").contains("\n\(current.text)") },
                   "no output on screen: \((terminal.value as? String) ?? "")")
         shot("phone-4-terminal")
+
+        // Stay in the terminal until Atelier's side has seen the output and the phone's marks: leaving earlier would
+        // take the marks away before its screenshot.
+        let macTyped = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("mac-typed").path
+        waitUntil(timeout: 120, { FileManager.default.fileExists(atPath: macTyped) },
+                  "Atelier's side never saw the output and the marks")
     }
 
     // MARK: Helpers
