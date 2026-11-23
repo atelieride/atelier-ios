@@ -272,10 +272,26 @@ final class AtelierUITests: XCTestCase {
         waitFor(error)
         XCTAssertTrue(error.label.contains("The request changed"))
         shot("14-request-changed")
-        // The row now shows the request that is really pending: answering it works.
-        waitUntil({ self.element("deny-s-migrate").exists }, "no new request")
-        element("deny-s-migrate").tap()
-        waitUntil({ !self.element("deny-s-migrate").exists }, "deny didn't take")
+        // The row now shows the request that is really pending. Its prompt has no plain "Yes": Allow says to open
+        // the session, on the row and on the terminal's bar; Deny works.
+        waitUntil({ self.element("deny-s-migrate").exists && !self.element("answer-error-s-migrate").exists },
+                  "no new request")
+        element("allow-s-migrate").tap()
+        waitUntil({ error.exists && error.label.contains("Open the session to answer") },
+                  "the row doesn't say to open the session: \(error.exists ? error.label : "no error")")
+        element("session-s-migrate").tap()
+        // The terminal's own bar (the list stays behind it in the stack).
+        let bar = element("session-bar")
+        waitFor(bar)
+        let allow = bar.descendants(matching: .any)["allow-s-migrate"].firstMatch
+        waitFor(allow)
+        allow.tap()
+        let barError = bar.descendants(matching: .any)["answer-error-s-migrate"].firstMatch
+        waitFor(barError)
+        XCTAssertTrue(barError.label.contains("Open the session to answer"), barError.label)
+        shot("14b-open-the-session")
+        bar.descendants(matching: .any)["deny-s-migrate"].firstMatch.tap()
+        waitUntil({ !bar.descendants(matching: .any)["deny-s-migrate"].firstMatch.exists }, "deny didn't take")
     }
 
     func testRenameAndCloseFromTheRow() {
@@ -490,12 +506,27 @@ final class AtelierUITests: XCTestCase {
             // The terminal's back, keyboard and keys sit in the rail too.
             element("session-s-polish").tap()
             waitFor(element("rail-back"))
-            for id in ["toggle-keyboard", "rail-esc", "rail-tab", "rail-ctrl", "rail-newline", "rail-up", "rail-down",
-                       "rail-left", "rail-right"] {
-                XCTAssertGreaterThan(element(id).frame.minX, row.maxX, "\(id) isn't in the rail")
+            let keys = ["rail-back", "toggle-keyboard", "rail-esc", "rail-tab", "rail-ctrl", "rail-newline", "rail-up",
+                        "rail-down", "rail-left", "rail-right"]
+            // In the column, clear of the display's edge and corners, as the system's own rail items are.
+            func checkRail(_ keys: [String]) {
+                for id in keys {
+                    let frame = element(id).frame
+                    XCTAssertGreaterThan(frame.minX, row.maxX, "\(id) isn't in the rail")
+                    XCTAssertLessThanOrEqual(frame.maxX, window.maxX - 12, "\(id) runs into the display's edge")
+                }
             }
+            checkRail(keys)
             XCTAssertFalse(app.navigationBars.firstMatch.exists, "the terminal keeps a navigation bar")
             shot("27-duo-terminal-rail")
+            // With the keyboard up the keys stay above it.
+            element("toggle-keyboard").tap()
+            waitUntil({ self.element("toggle-keyboard").label == "Hide keyboard" }, "no keyboard")
+            let keyboardTop = app.keyboards.firstMatch.frame.minY
+            checkRail(keys)
+            for id in keys { XCTAssertLessThan(element(id).frame.maxY, keyboardTop, "\(id) is under the keyboard") }
+            shot("27b-duo-terminal-rail-keyboard")
+            element("toggle-keyboard").tap()
             element("rail-back").tap()
             waitFor(element("session-s-polish"))
         } else {

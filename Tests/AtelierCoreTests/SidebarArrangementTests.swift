@@ -131,12 +131,37 @@ struct SidebarArrangementTests {
         #expect(tracker.entries["a"] == nil)
     }
 
-    @Test("Idle keeps the manual order while grouping by state")
+    @Test("Idle: pinned rows, then the rows never placed by hand, then the placed ones in their order")
     func idleManual() {
         let sessions = [Self.claude("i1", .idle, created: 1), Self.claude("i2", .idle, created: 2),
-                        Self.claude("i3", .idle, created: 3), Self.claude("i4", .idle, created: 0)]
-        let layout = Layout(pins: ["i2"], order: Layout.Order(sessions: ["i3", "i1"]))
-        #expect(Self.outline(Self.arrange(layout, sessions).groups[0]) == ["idle: i2 i3 i1 i4"])
+                        Self.claude("i3", .idle, created: 3), Self.claude("i4", .idle, created: 0),
+                        Self.claude("i5", .idle, created: 5)]
+        let layout = Layout(pins: ["i2"], order: Layout.Order(sessions: ["i3", "gone", "i1"]))
+        // Seen together, with no last message: the unplaced ones keep creation order.
+        #expect(Self.outline(Self.arrange(layout, sessions).groups[0]) == ["idle: i2 i4 i5 i3 i1"])
+    }
+
+    @Test("Idle's rows never placed by hand: the latest to enter on top")
+    func idleEntered() {
+        let early = Self.claude("early", .idle, created: 1, last: 500)
+        let placed = Self.claude("placed", .idle, created: 2)
+        var tracker = SectionTracker()
+        var late = Self.claude("late", .working, created: 3, last: 100)
+        tracker.update([early, placed, late], now: 1000)
+        late.section = .idle
+        late.state = .idle
+        tracker.update([early, placed, late], now: 2000)
+        let layout = Layout(order: Layout.Order(sessions: ["placed"]))
+        #expect(Self.outline(Self.arrange(layout, [early, placed, late], entered: tracker.entries).groups[0])
+                == ["idle: late early placed"])
+    }
+
+    @Test("Sessions without grouping and Terminals keep the placed rows first, then the others oldest first")
+    func manualPlacedFirst() {
+        let sessions = [Self.claude("a", .idle, created: 3), Self.claude("b", .idle, created: 1),
+                        Self.terminal("t1", created: 2), Self.terminal("t2", created: 0)]
+        let layout = Layout(groupByState: false, order: Layout.Order(sessions: ["a"], terminals: ["t1"]))
+        #expect(Self.outline(Self.arrange(layout, sessions).groups[0]) == ["sessions: a b", "terminals: t1 t2"])
     }
 
     @Test("Resume: pinned first, then newest first")

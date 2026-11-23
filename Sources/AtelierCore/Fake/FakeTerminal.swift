@@ -206,7 +206,7 @@ final class FakeTerminal {
                 "\(violet)⏺\(reset) \(bold)Edit\(reset)(Vault.swift)",
                 "",
                 "\(amber)╭─ Allow this edit? ────────────────────\(reset)",
-                "\(amber)│\(reset) \(violet)❯\(reset) 1. Yes",
+                "\(amber)│\(reset) \(violet)❯\(reset) 1. Yes, allow all edits this session",
                 "\(amber)│\(reset)   2. No, tell Claude what to do instead",
                 "\(amber)╰───────────────────────────────────────\(reset)",
             ]

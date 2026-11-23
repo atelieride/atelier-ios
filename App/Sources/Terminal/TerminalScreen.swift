@@ -109,18 +109,21 @@ struct TerminalScreen: View {
     }
 
     private func respond(_ session: Session, _ choice: PermissionChoice) {
-        guard answer == nil else { return }
-        answer = .sending(choice)
+        if let answer, !answer.isFailure { return }
+        let sending = AnswerFeedback.sending(choice)
+        answer = sending
         Task {
+            let outcome: AnswerFeedback
             do {
                 try await connection.answer(session, choice)
-                answer = .answered(choice)
-                try? await Task.sleep(for: .seconds(1.6))
+                outcome = .answered(choice)
             } catch {
-                answer = .failed(SessionsView.answerError(error))
-                try? await Task.sleep(for: .seconds(4))
+                outcome = .failed(SessionsView.answerError(error))
             }
-            answer = nil
+            guard answer == sending else { return }
+            answer = outcome
+            try? await Task.sleep(for: .seconds(outcome == .answered(choice) ? 1.6 : 4))
+            if answer == outcome { answer = nil }
         }
     }
 
@@ -201,19 +204,23 @@ private struct TerminalRail: View {
     @Environment(\.railWidth) private var width
     /// The system's clock and status occupy the column's top; its own rail items start below them, as do ours.
     static let top: CGFloat = 174
-    static let key: CGFloat = 36
+    static let key: CGFloat = 30
+    static let gap: CGFloat = 3
+    static let inset: CGFloat = 4
+    /// The system centres its own rail items a little in from the display's edge and rounded corners: so do we.
+    static let edgeMargin: CGFloat = 10
 
     var body: some View {
         VStack(spacing: 10) {
-            HStack(spacing: 4) {
+            HStack(spacing: Self.gap) {
                 RailKey(symbol: "chevron.left", label: "Back", id: "rail-back", action: back)
                 RailKey(symbol: controller.keyboardShown ? "keyboard.chevron.compact.down" : "keyboard",
                         label: controller.keyboardShown ? "Hide keyboard" : "Show keyboard",
                         id: "toggle-keyboard", tint: Aurora.violetLight) { controller.toggleKeyboard() }
             }
-            .padding(5)
+            .padding(Self.inset)
             .railSurface(Capsule())
-            Grid(horizontalSpacing: 4, verticalSpacing: 4) {
+            Grid(horizontalSpacing: Self.gap, verticalSpacing: Self.gap) {
                 GridRow {
                     RailKey(text: "esc", label: "Escape", id: "rail-esc") { controller.press(.escape) }
                     RailKey(text: "tab", label: "Tab", id: "rail-tab") { controller.press(.tab) }
@@ -253,14 +260,18 @@ private struct TerminalRail: View {
                     .transition(.opacity)
                 }
             }
-            .padding(5)
-            .railSurface(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .padding(Self.inset)
+            .railSurface(RoundedRectangle(cornerRadius: (Self.key + 2 * Self.inset) / 2, style: .continuous))
         }
+        // Centred in the column, short of its outer edge.
+        .padding(.trailing, Self.edgeMargin)
         .frame(width: width)
         .padding(.top, Self.top)
         // Laid over the screen's trailing edge: moved into the safe area beyond it.
         .offset(x: width)
         .animation(Aurora.medium, value: controller.keyboardShown)
+        // Keys of a fixed size in a column of a fixed width: their labels don't grow past it.
+        .dynamicTypeSize(...DynamicTypeSize.large)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Terminal keys")
     }
@@ -293,9 +304,9 @@ private struct RailKey: View {
         Button(action: action) {
             Group {
                 if let text {
-                    Text(text).font(AuroraFont.mono(12.5, .bold, relativeTo: .footnote))
+                    Text(text).font(AuroraFont.mono(11, .bold, relativeTo: .footnote))
                 } else if let symbol {
-                    Image(systemName: symbol).font(.system(size: 15, weight: .semibold))
+                    Image(systemName: symbol).font(.system(size: 13.5, weight: .semibold))
                 }
             }
             .foregroundStyle(armed ? .white : tint)

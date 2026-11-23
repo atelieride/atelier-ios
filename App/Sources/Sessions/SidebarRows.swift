@@ -188,6 +188,11 @@ enum AnswerFeedback: Equatable {
     case sending(PermissionChoice)
     case answered(PermissionChoice)
     case failed(String)
+
+    /// A refusal on screen doesn't stop another answer (Deny after "Open the session to answer").
+    var isFailure: Bool {
+        if case .failed = self { true } else { false }
+    }
 }
 
 /// A Claude session: avatar with its state ring, title, what it's doing, and its chips. Waiting for a permission, it
@@ -360,6 +365,9 @@ struct PermissionBar: View {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
                     .font(AuroraFont.ui(13, .medium, relativeTo: .footnote))
                     .foregroundStyle(Aurora.textError)
+                    // One element that reads the message (not the icon's "Warning").
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(message)
                     .accessibilityIdentifier("answer-error-\(session.id)")
                     .transition(.opacity)
             }

@@ -131,7 +131,7 @@ struct FakeHostTests {
         #expect(kinds == Set(SidebarSection.Kind.allCases))
     }
 
-    @Test("Allow from the list: the session works on; a request that changed is refused, then shows")
+    @Test("Allow from the list: the session works on; a request that changed is refused, then shows; a prompt without a plain Yes is refused")
     func answers() async throws {
         let (_, connection) = try await Self.online()
         let refactor = try #require(connection.sessions.first { $0.id == "s-refactor" })
@@ -144,6 +144,10 @@ struct FakeHostTests {
         }
         #expect(await eventually { connection.sessions.first { $0.id == "s-migrate" }?.wait == "w-migrate-2" })
         let caughtUp = try #require(connection.sessions.first { $0.id == "s-migrate" })
+        // Its prompt offers no plain "Yes": Allow has to happen on the session itself; Deny still works.
+        await #expect(throws: RequestError.host(code: .invalid, message: "Open the session to answer")) {
+            try await connection.answer(caughtUp, .allow)
+        }
         try await connection.answer(caughtUp, .deny)
         #expect(await eventually { connection.sessions.first { $0.id == "s-migrate" }?.section == .idle })
     }

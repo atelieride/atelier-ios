@@ -229,9 +229,7 @@ public enum SidebarArrangement {
             if layout.groupByState {
                 for section in SessionSection.allCases {
                     let inSection = claude.filter { $0.section == section }
-                    let ordered = section == .idle
-                        ? manual(inSection, order: layout.order.sessions)
-                        : byEntry(inSection)
+                    let ordered = section == .idle ? idle(inSection) : byEntry(inSection)
                     sections.append(SidebarSection(kind: Self.kind(section), rows: ordered))
                 }
             } else {
@@ -280,17 +278,29 @@ public enum SidebarArrangement {
         /// The row that entered the section most recently first; rows that entered together by their last message,
         /// newest first; then oldest first, so rows never swap places for nothing.
         private func byEntry(_ sessions: [Session]) -> [SidebarRow] {
-            pinnedFirst(sessions, id: \.id) { rows in
-                rows.sorted { a, b in
-                    let atA = entered[a.id]?.at ?? 0
-                    let atB = entered[b.id]?.at ?? 0
-                    if atA != atB { return atA > atB }
-                    let lastA = a.lastMessageAt ?? -.infinity
-                    let lastB = b.lastMessageAt ?? -.infinity
-                    if lastA != lastB { return lastA > lastB }
-                    return Self.oldestFirst(a, b)
-                }
+            pinnedFirst(sessions, id: \.id) { $0.sorted(by: enteredFirst) }.map { .session($0.0, pinned: $0.1) }
+        }
+
+        /// Idle, the one section that doesn't empty by itself: after its pinned rows, the rows never placed by hand
+        /// (the latest to enter on top), then the placed ones in their order, as Atelier's sidebar shows it.
+        private func idle(_ sessions: [Session]) -> [SidebarRow] {
+            let position = Dictionary(layout.order.sessions.enumerated().map { ($1, $0) },
+                                      uniquingKeysWith: { first, _ in first })
+            return pinnedFirst(sessions, id: \.id) { rows in
+                let unplaced = rows.filter { position[$0.id] == nil }.sorted(by: enteredFirst)
+                let placed = rows.filter { position[$0.id] != nil }.sorted { position[$0.id]! < position[$1.id]! }
+                return unplaced + placed
             }.map { .session($0.0, pinned: $0.1) }
+        }
+
+        private func enteredFirst(_ a: Session, _ b: Session) -> Bool {
+            let atA = entered[a.id]?.at ?? 0
+            let atB = entered[b.id]?.at ?? 0
+            if atA != atB { return atA > atB }
+            let lastA = a.lastMessageAt ?? -.infinity
+            let lastB = b.lastMessageAt ?? -.infinity
+            if lastA != lastB { return lastA > lastB }
+            return Self.oldestFirst(a, b)
         }
 
         private func resumeOrder(_ resumables: [Resumable]) -> [SidebarRow] {

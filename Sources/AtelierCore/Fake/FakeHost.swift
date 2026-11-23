@@ -34,6 +34,7 @@ public final class FakeHost {
     public private(set) var pushRegistration: PushRegistration?
     /// The wait the "Mac" really has for a session whose row hasn't caught up with it yet.
     private var currentWaits: [String: String]
+    private let noPlainYes: Set<String>
     private var terminals: [String: FakeTerminal] = [:]
     private var links: [WeakLink] = []
     private var nextSession = 100
@@ -50,6 +51,7 @@ public final class FakeHost {
         layouts = world.layouts
         accounts = world.accounts
         currentWaits = world.staleWaits
+        noPlainYes = world.noPlainYes
         for session in sessions {
             terminals[session.id] = FakeTerminal(session: session, projectName: projectName(session.project))
         }
@@ -292,6 +294,9 @@ public final class FakeHost {
                 update(id) { $0.wait = current }
             }
             return
+        }
+        if choice == .allow, noPlainYes.contains(id) {
+            return refuse(rid, "invalid", "Open the session to answer", link)
         }
         link.deliver(Self.json(["t": "ok", "rid": rid]))
         let what = session.permission ?? "Working"

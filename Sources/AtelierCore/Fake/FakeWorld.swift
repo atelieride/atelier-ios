@@ -10,7 +10,8 @@ import Foundation
 /// - relay: no layout yet (one group): a question, a session on the Work account with a pull request whose checks
 ///   pass, a finished one, a terminal with a port, a session to resume.
 /// - mobile: its window closed, not grouping by state: an error, a permission wait whose row is a step behind the Mac
-///   (answering it says the request changed), a shell.
+///   (answering it says the request changed) and whose prompt has no plain "Yes" (Allow must happen in the session),
+///   a shell.
 /// - design-system and notes: nothing yet.
 struct FakeWorld {
     /// Session colors, as Atelier picks them.
@@ -23,6 +24,8 @@ struct FakeWorld {
     let accounts: [Account]
     /// Sessions whose wait on the Mac has moved on from the one their row shows.
     let staleWaits: [String: String]
+    /// Sessions whose permission prompt offers no plain "Yes": Allow has to happen in the session itself.
+    let noPlainYes: Set<String>
 
     init(now: Double) {
         let minute = 60_000.0
@@ -86,6 +89,7 @@ struct FakeWorld {
                     createdAt: now - 10 * minute, section: .idle),
         ]
         staleWaits = ["s-migrate": "w-migrate-2"]
+        noPlainYes = ["s-migrate"]
 
         resumables = [
             Resumable(id: "r-auth", project: "p-aurora", title: "Auth token rotation", color: "#60A5FA",

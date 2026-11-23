@@ -360,8 +360,7 @@ struct SessionsView: View {
     // MARK: Actions
 
     private func answer(_ session: Session, _ choice: PermissionChoice) {
-        guard answers[session.id] == nil || answers[session.id].map({ if case .failed = $0 { true } else { false } }) == true
-        else { return }
+        guard answers[session.id]?.isFailure ?? true else { return }
         answers[session.id] = .sending(choice)
         Task {
             do {
