@@ -11,6 +11,12 @@
 #   scripts/try-local.sh --lan       the relay on every interface, for an iPhone on the same Wi-Fi running a Debug
 #                                    build (macOS may ask whether to accept incoming connections); Atelier's QR code
 #                                    then names the Mac's address on the local network
+#   scripts/try-local.sh --device <UDID or name>
+#                                    your own iPhone instead of a simulator (implies --lan): builds the Debug app for
+#                                    it, signed for the team in Config/Local.xcconfig, installs and opens it. The
+#                                    first build registers the app, its App Group and the iPhone on that team's Apple
+#                                    Developer account. The iPhone needs Developer Mode, and the cable or this Wi-Fi.
+#                                    Ctrl+C leaves the app on the phone
 #   scripts/try-local.sh --no-build  install the app as last built
 #   scripts/try-local.sh --real-claude
 #                                    Claude sessions run your real Claude Code (the one on PATH, your default
@@ -26,25 +32,52 @@ cd "$IOS_DIR"
 lan=0
 build=1
 hidden=0
+duo=0
 claude_bin=""
-for arg in "$@"; do
-  case "$arg" in
+device=""
+while (( $# )); do
+  case "$1" in
     --lan) lan=1 ;;
-    --duo) use_duo ;;
+    --duo) use_duo; duo=1 ;;
     --hidden) hidden=1 ;;
     --no-build) build=0 ;;
+    --device)
+      [[ $# -ge 2 && -n "$2" && "$2" != --* ]] || fail "--device needs the iPhone's UDID or name (as Xcode › Devices shows it)."
+      device="$2"
+      lan=1
+      shift
+      ;;
     --real-claude)
       # Installed by Claude Code's installer in ~/.local/bin, or anywhere else on PATH.
       claude_bin=$(PATH="$PATH:$HOME/.local/bin" command -v claude || true)
       [[ -n "$claude_bin" ]] || fail "No claude on PATH or in ~/.local/bin."
       ;;
-    *) fail "Unknown option $arg (--lan, --duo, --no-build, --real-claude, --hidden)." ;;
+    *) fail "Unknown option $1 (--lan, --duo, --device <UDID or name>, --no-build, --real-claude, --hidden)." ;;
   esac
+  shift
 done
+if [[ -n "$device" && $duo == 1 ]]; then fail "--duo picks a simulator: leave it out with --device."; fi
+
+if [[ -n "$device" ]]; then
+  # The signing team: Config/Local.xcconfig (git-ignored), never the example's placeholder.
+  team=$(sed -n 's/^[[:space:]]*DEVELOPMENT_TEAM[[:space:]]*=[[:space:]]*\([A-Z0-9]\{10\}\).*/\1/p' \
+    Config/Local.xcconfig 2>/dev/null | tail -1)
+  [[ -n "$team" && "$team" != ABCDE12345 ]] \
+    || fail "No signing team: copy Config/Local.xcconfig.example to Config/Local.xcconfig and set DEVELOPMENT_TEAM."
+  # xcodebuild finds a device by its UDID (00008110-001A2B3C4D5E801E, or 40 hex digits on older iPhones) or its
+  # name; devicectl takes either as it is.
+  if [[ "$device" =~ ^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}$ || "$device" =~ ^[0-9A-Fa-f]{40}$ ]]; then
+    destination="platform=iOS,id=$device"
+  else
+    destination="platform=iOS,name=$device"
+  fi
+fi
 
 find_relay
 find_atelier
-UDID=$(simulator_udid)
+# No simulator at all for a device.
+UDID=""
+[[ -n "$device" ]] || UDID=$(simulator_udid)
 
 if (( lan )); then
   iface=$(route -n get default 2>/dev/null | awk '/interface:/ {print $2}')
@@ -81,10 +114,15 @@ cleanup() {
   stop_pids 15 $(pgrep -f -- "--project=$PROJECT" 2>/dev/null)
   [[ -f "$HOME_FILE" ]] && stop_atelier_home "$(cat "$HOME_FILE")"
   stop_relay
-  xcrun simctl terminate "$UDID" "$BUNDLE_ID" 2>/dev/null
-  simulator_shutdown "$UDID"
   rm -rf "$TRY"
-  say "Stopped the relay, Atelier and the simulator; removed $TRY."
+  if [[ -n "$UDID" ]]; then
+    xcrun simctl terminate "$UDID" "$BUNDLE_ID" 2>/dev/null
+    simulator_shutdown "$UDID"
+    say "Stopped the relay, Atelier and the simulator; removed $TRY."
+  else
+    say "Stopped the relay and Atelier; removed $TRY."
+    say "The app stays on \"$device\". To remove it: touch and hold Atelier on the Home Screen, then Remove App › Delete App."
+  fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
@@ -92,22 +130,44 @@ trap 'exit 130' INT TERM
 say "Starting the relay on $RELAY_URL (log: $TRY/relay.log)…"
 start_relay "$bind" "$TRY/relay.log"
 
-app="build/DerivedData/Build/Products/Debug-iphonesimulator/Atelier.app"
-if (( build )) || [[ ! -d "$app" ]]; then
-  say "Building the app (log: $TRY/ios-build.log)…"
-  xcodebuild build -project Atelier.xcodeproj -scheme Atelier -configuration Debug \
-    -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/DerivedData \
-    -skipPackagePluginValidation -skipMacroValidation >"$TRY/ios-build.log" 2>&1 \
-    || { tail -30 "$TRY/ios-build.log" >&2; fail "The app's build failed."; }
-fi
+if [[ -n "$device" ]]; then
+  app="build/DerivedData/Build/Products/Debug-iphoneos/Atelier.app"
+  if (( build )) || [[ ! -d "$app" ]]; then
+    say "Building the app for \"$device\" (log: $TRY/ios-build.log)…"
+    say "The first time, this registers the app, its App Group and this iPhone on your Apple Developer account (team $team)."
+    # Automatic signing may create the App IDs (app and notification extension), the App Group, a development
+    # certificate and profiles, and register the device: hence the provisioning flags, here and nowhere else.
+    xcodebuild build -project Atelier.xcodeproj -scheme Atelier -configuration Debug \
+      -destination "$destination" -derivedDataPath build/DerivedData \
+      -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
+      -skipPackagePluginValidation -skipMacroValidation >"$TRY/ios-build.log" 2>&1 \
+      || { tail -30 "$TRY/ios-build.log" >&2
+           fail "The app's build failed. Is \"$device\" connected and unlocked, and signed in to Xcode › Settings › Accounts?"; }
+  fi
+  say "Installing it on \"$device\" (earlier pairings stay)…"
+  xcrun devicectl device install app --device "$device" "$app" >"$TRY/device.log" 2>&1 \
+    || { tail -20 "$TRY/device.log" >&2
+         fail "Couldn't install the app. Is the iPhone unlocked, on the cable or this Wi-Fi, with Developer Mode on (Settings › Privacy & Security)?"; }
+  xcrun devicectl device process launch --device "$device" --terminate-existing "$BUNDLE_ID" >>"$TRY/device.log" 2>&1 \
+    || say "Couldn't open it (the iPhone may be locked): open Atelier on the iPhone yourself."
+else
+  app="build/DerivedData/Build/Products/Debug-iphonesimulator/Atelier.app"
+  if (( build )) || [[ ! -d "$app" ]]; then
+    say "Building the app (log: $TRY/ios-build.log)…"
+    xcodebuild build -project Atelier.xcodeproj -scheme Atelier -configuration Debug \
+      -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/DerivedData \
+      -skipPackagePluginValidation -skipMacroValidation >"$TRY/ios-build.log" 2>&1 \
+      || { tail -30 "$TRY/ios-build.log" >&2; fail "The app's build failed."; }
+  fi
 
-say "Installing it on \"$SIMULATOR\", with no earlier pairings…"
-simulator_boot "$UDID"
-xcrun simctl uninstall "$UDID" "$BUNDLE_ID" 2>/dev/null || true
-xcrun simctl keychain "$UDID" reset
-xcrun simctl install "$UDID" "$app"
-(( hidden )) || simulator_show "$UDID"
-xcrun simctl launch "$UDID" "$BUNDLE_ID" >/dev/null
+  say "Installing it on \"$SIMULATOR\", with no earlier pairings…"
+  simulator_boot "$UDID"
+  xcrun simctl uninstall "$UDID" "$BUNDLE_ID" 2>/dev/null || true
+  xcrun simctl keychain "$UDID" reset
+  xcrun simctl install "$UDID" "$app"
+  (( hidden )) || simulator_show "$UDID"
+  xcrun simctl launch "$UDID" "$BUNDLE_ID" >/dev/null
+fi
 
 say "Starting Atelier from $ATELIER_DIR (log: $TRY/atelier.log)…"
 # The e2e environment (tests/e2e/env.ts: temporary home, empty zsh config, guards for claude, gh and ssh, no Keychain,
@@ -132,7 +192,22 @@ say "Starting Atelier from $ATELIER_DIR (log: $TRY/atelier.log)…"
   ') >"$TRY/atelier.log" 2>&1 &
 ATELIER_PID=$!
 
-cat <<EOF
+if [[ -n "$device" ]]; then
+  cat <<EOF
+
+$(printf '\033[1m')Ready.$(printf '\033[0m') Atelier opens on the project "iphone-demo" (workspaces on); the app is on "$device".
+  1. Put the iPhone on the same Wi-Fi as this Mac.
+  2. In Atelier on the Mac, click Pair iPhone… (Settings › iPhone, or the command palette): it shows a code and a QR
+     code. On the iPhone, tap Scan QR code and scan it (allow the camera), or tap Enter code, type the code and set
+     Relay to $RELAY_URL. A computer left from an earlier try can be unpaired in the app's Settings.
+  3. When the iPhone asks to find devices on your local network, tap Allow. If it then can't reach the relay, tap
+     Try again.
+  4. In Atelier on the Mac, click Allow. If the Mac asks whether workerd (the relay) may accept incoming network
+     connections, click Allow too.
+  5. On the iPhone, tap + next to Workspace 1, start a session or a terminal: Atelier shows it there too.
+EOF
+else
+  cat <<EOF
 
 $(printf '\033[1m')Ready.$(printf '\033[0m') Atelier opens on the project "iphone-demo" (workspaces on); the "$SIMULATOR" simulator runs the app.
   1. In Atelier, click Pair iPhone… (Settings › iPhone, or the command palette): it shows a code and a QR code.
@@ -141,13 +216,18 @@ $(printf '\033[1m')Ready.$(printf '\033[0m') Atelier opens on the project "iphon
   4. On the phone, tap + next to Workspace 1, start a session or a terminal: Atelier shows it there too. An activity
      made in Atelier (the workspace's +, New Activity…) shows up on the phone with its own +.
 EOF
-if (( lan )); then
+fi
+if (( lan )) && [[ -z "$device" ]]; then
   printf '  On an iPhone on this Wi-Fi (a Debug build): scan the QR code, or type the code with Relay set to %s.\n' "$RELAY_URL"
 fi
 if [[ -n "$claude_bin" ]]; then
   printf '  Claude sessions run your real Claude Code (%s), on your default account.\n' "$claude_bin"
 fi
-printf '\nCtrl+C stops everything.\n'
+if [[ -n "$device" ]]; then
+  printf '\nCtrl+C stops the relay and Atelier; the app stays on the iPhone.\n'
+else
+  printf '\nCtrl+C stops everything.\n'
+fi
 
 # Until Ctrl+C, or until that Atelier quits.
 wait "$ATELIER_PID" || true
