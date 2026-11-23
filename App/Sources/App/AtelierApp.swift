@@ -116,12 +116,15 @@ final class Router {
         case settings
         /// Every account's limits; the account the screen shows is marked.
         case usage(String?)
+        /// A widget's Allow or Deny: that very request, confirmed with Face ID before it goes.
+        case answer(AnswerRequest)
 
         var id: String {
             switch self {
             case .newSession: "new-session"
             case .settings: "settings"
             case .usage: "usage"
+            case .answer(let request): "answer-\(request.id)"
             }
         }
     }
@@ -145,6 +148,9 @@ final class Router {
     var pairingAnother = false
     var pairingAnotherPath: [PairingRoute] = []
     var alert: Alert?
+    /// What came of something done from a sheet that has gone (an answer from a widget's link), over the sessions;
+    /// it goes by itself.
+    var toast: Toast?
     @ObservationIgnored var linkWait = Router.linkWait
     /// The app lock: a link acts only once it is open.
     @ObservationIgnored var lock: AppLock?
@@ -196,6 +202,15 @@ final class Router {
 
     func openTerminal(_ id: String) {
         openSessionID = id
+    }
+
+    /// Shows `toast` over the sessions for a moment, as the list shows its own.
+    func announce(_ toast: Toast) {
+        self.toast = toast
+        Task {
+            try? await Task.sleep(for: .seconds(2.6))
+            if self.toast?.id == toast.id { self.toast = nil }
+        }
     }
 
     func pairingFinished(model: AppModel, firstComputer: Bool, askNotifications: Bool) {

@@ -158,4 +158,65 @@ struct LinkActionsTests {
         #expect(await eventually { router.openSessionID?.hasPrefix("s-new") == true })
         #expect(router.alert == nil)
     }
+
+    // MARK: Answers: a Face ID confirmation of that very request
+
+    @Test("answer: the confirmation of that very request comes up, and the link alone sends nothing")
+    func answerShowsTheConfirmation() async throws {
+        let (model, id) = Self.paired()
+        let connection = try #require(model.selectedConnection)
+        let router = Router()
+        await router.handle(.answer(computer: id, session: "s-refactor", wait: "w-refactor-1", choice: .deny),
+                            model: model)
+        guard case .answer(let request)? = router.sheet else {
+            Issue.record("no confirmation: \(router.sheet?.id ?? "no sheet")")
+            return
+        }
+        #expect(request == AnswerRequest(computer: id, session: "s-refactor", wait: "w-refactor-1", choice: .deny))
+        #expect(router.alert == nil)
+        #expect(router.openSessionID == nil)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(connection.sessions.first { $0.id == "s-refactor" }?.answerableWait == "w-refactor-1")
+    }
+
+    @Test("answer: a session the computer no longer lists says it has ended, and nothing comes up")
+    func answerForAnEndedSession() async {
+        let (model, id) = Self.paired()
+        let router = Router()
+        await router.handle(.answer(computer: id, session: "s-gone", wait: "w-gone-1", choice: .allow), model: model)
+        #expect(router.sheet == nil)
+        #expect(router.alert == Router.Alert(title: "Can't answer", message: "That session has ended."))
+    }
+
+    @Test("a request is current only while its session waits for that same wait")
+    func currentRequest() async throws {
+        let (model, id) = Self.paired()
+        let connection = try #require(model.selectedConnection)
+        #expect(await eventually { connection.hasFreshState })
+        let request = AnswerRequest(computer: id, session: "s-refactor", wait: "w-refactor-1", choice: .allow)
+        let session = try #require(request.current(in: connection))
+        #expect(session.id == "s-refactor")
+        #expect(AnswerRequest(computer: id, session: "s-refactor", wait: "w-stale", choice: .allow)
+            .current(in: connection) == nil)
+        // Working, not waiting.
+        #expect(AnswerRequest(computer: id, session: "s-tests", wait: "w-refactor-1", choice: .allow)
+            .current(in: connection) == nil)
+        // Answered: the request is gone.
+        try await connection.answer(session, .deny)
+        #expect(await eventually { request.current(in: connection) == nil })
+    }
+
+    @Test("the Face ID prompt names the request and the session")
+    func reasons() async throws {
+        let (model, id) = Self.paired()
+        let connection = try #require(model.selectedConnection)
+        #expect(await eventually { connection.hasFreshState })
+        var session = try #require(
+            AnswerRequest(computer: id, session: "s-refactor", wait: "w-refactor-1", choice: .allow)
+                .current(in: connection))
+        #expect(AnswerRequest.reason(.allow, for: session) == "Allow Bash npm test for Refactor the sidebar?")
+        #expect(AnswerRequest.reason(.deny, for: session) == "Deny Bash npm test for Refactor the sidebar?")
+        session.permission = nil
+        #expect(AnswerRequest.reason(.allow, for: session) == "Answer Refactor the sidebar's request?")
+    }
 }

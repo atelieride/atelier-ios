@@ -37,6 +37,7 @@
 		42A31AB3F7B9D34D236707D6 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 74210B84013A36D7001F4DF1 /* PrivacyInfo.xcprivacy */; };
 		44D4AE87789E4778520C6ED4 /* Fixtures in Resources */ = {isa = PBXBuildFile; fileRef = F542C96F14DD787046D2D316 /* Fixtures */; };
 		472EAF45E1A3A315E52E4916 /* PairingInviteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE8BC58F0DD70FC6D24337A1 /* PairingInviteTests.swift */; };
+		47B2B9AFB323BEFEF37D1DDC /* AnswerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05F427E40F5C537F31B08DCE /* AnswerSheet.swift */; };
 		4CA0EDE3792FA3D8D601B652 /* NoiseHandshakeState.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6285B4D0194BFE66688DB19 /* NoiseHandshakeState.swift */; };
 		4F9E940DCCEDFA2DF47615B8 /* PushTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B69722FC76176E530393F75 /* PushTests.swift */; };
 		51D256C9AAC9F363211CDC31 /* AppModelPushTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37B667F3EC9FD348F66A4B66 /* AppModelPushTests.swift */; };
@@ -196,6 +197,7 @@
 
 /* Begin PBXFileReference section */
 		0419CC2ED9606A1BB525EF2F /* MessageCodingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageCodingTests.swift; sourceTree = "<group>"; };
+		05F427E40F5C537F31B08DCE /* AnswerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnswerSheet.swift; sourceTree = "<group>"; };
 		06D0A5B3BC5E898C45358819 /* Vault.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Vault.swift; sourceTree = "<group>"; };
 		07ED073E7A90FC9CBB9F1455 /* PairingFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingFlow.swift; sourceTree = "<group>"; };
 		0CBA4EECE7543A3B3456581A /* PairingCode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingCode.swift; sourceTree = "<group>"; };
@@ -356,6 +358,7 @@
 		1C78F93979EEC965E82FE694 /* Sessions */ = {
 			isa = PBXGroup;
 			children = (
+				05F427E40F5C537F31B08DCE /* AnswerSheet.swift */,
 				0F98AF73AFB1F4B3DBDE69F1 /* NewSessionSheet.swift */,
 				ABB0E496C82EE86BBD2603A6 /* PlaceSheets.swift */,
 				E858791CBF5298F203773A03 /* RowParts.swift */,
@@ -923,6 +926,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				47B2B9AFB323BEFEF37D1DDC /* AnswerSheet.swift in Sources */,
 				FC16DE1C6C8B1F6E7FB8BE99 /* AppLock.swift in Sources */,
 				0C8EE14D5A256EDA5D947A8E /* AppServices.swift in Sources */,
 				8A984B68F86218B41E04DE18 /* AtelierApp.swift in Sources */,

@@ -44,8 +44,30 @@ struct SessionsStack: View {
                 if let connection = model.selectedConnection {
                     AccountsUsageSheet(accounts: connection.accounts, current: current)
                 }
+            case .answer(let request):
+                if let connection = model.connections[request.computer] {
+                    AnswerSheet(request: request, connection: connection) {
+                        router.sheet = nil
+                        Task {
+                            // Let the sheet go before showing the terminal.
+                            try? await Task.sleep(for: .milliseconds(350))
+                            router.openTerminal(request.session)
+                        }
+                    }
+                }
             }
         }
+        // Over the list and the terminal alike: what came of an answer the sheet sent as it went.
+        .overlay(alignment: .bottom) {
+            if let toast = router.toast {
+                ToastView(toast: toast)
+                    .padding(.bottom, 18)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .id(toast.id)
+            }
+        }
+        .animation(Aurora.slow, value: router.toast)
+        .sensoryFeedback(.success, trigger: router.toast) { _, new in new != nil }
     }
 }
 

@@ -51,6 +51,27 @@ final class WidgetLinkUITests: XCTestCase {
         XCTAssertTrue(condition(), message, file: file, line: line)
     }
 
+    /// List rows are lazy: swipes until the row is on screen, then waits for the list to stop.
+    @discardableResult
+    private func scrollTo(_ id: String, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let target = element(id)
+        let list = app.collectionViews.firstMatch
+        var swipes = 0
+        while !(target.exists && target.isHittable), swipes < 14 {
+            list.swipeUp(velocity: .slow)
+            swipes += 1
+        }
+        XCTAssertTrue(target.exists && target.isHittable, "\(id) never came into view", file: file, line: line)
+        var frame = target.frame
+        for _ in 0..<20 {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+            let now = target.frame
+            if now == frame { break }
+            frame = now
+        }
+        return target
+    }
+
     func testOpenLinkOpensTheTerminal() throws {
         launch()
         waitFor(element("session-s-polish"), timeout: 10)
@@ -109,5 +130,98 @@ final class WidgetLinkUITests: XCTestCase {
         shot("31b-link-offline")
         alert.buttons.firstMatch.tap()
         waitUntil({ !self.app.alerts.firstMatch.exists }, "the alert stayed")
+    }
+
+    // MARK: Allow and Deny, through Face ID
+
+    /// A widget's Allow or Deny on the fake world's waiting permission: Refactor the sidebar wants `Bash npm test`.
+    private func answerLink(_ choice: String, wait: String = "w-refactor-1") -> String {
+        "atelier://answer?c=\(computer)&s=s-refactor&w=\(wait)&choice=\(choice)"
+    }
+
+    /// Follows an answer link. The stand-in for Face ID cancels the sheet's own ask (so the sheet stays to be seen)
+    /// and approves a tap.
+    private func openAnswerSheet(_ choice: String, wait: String = "w-refactor-1") throws -> XCUIElement {
+        launch(["-FakeAuthentication", "YES"])
+        waitFor(element("session-s-polish"), timeout: 10)
+        try follow(answerLink(choice, wait: wait))
+        let sheet = element("answer-sheet")
+        waitFor(sheet, timeout: 10)
+        return sheet
+    }
+
+    /// The row has moved on from the request: no Allow, not waiting.
+    private func expectAnswered(_ state: String, file: StaticString = #filePath, line: UInt = #line) {
+        let row = scrollTo("session-s-refactor", file: file, line: line)
+        waitUntil({ !row.label.contains("waiting for you") && row.label.contains(state) },
+                  "the row didn't leave Needs you", file: file, line: line)
+        XCTAssertFalse(element("allow-s-refactor").exists, "the row still offers Allow", file: file, line: line)
+    }
+
+    func testAllowLinkAsksThenAllows() throws {
+        let sheet = try openAnswerSheet("allow")
+        XCTAssertTrue(sheet.label.contains("Refactor the sidebar"), sheet.label)
+        XCTAssertTrue(element("answer-request").label.contains("Bash npm test"), element("answer-request").label)
+        // Its own ask was cancelled: nothing is sent until a tap confirms.
+        let allow = element("answer-allow")
+        waitFor(allow)
+        waitUntil({ allow.isEnabled }, "Allow stayed busy")
+        XCTAssertTrue(element("answer-deny").exists)
+        shot("32-answer-sheet")
+        allow.tap()
+        waitUntil({ !sheet.exists }, "the sheet stayed")
+        let toast = element("toast")
+        waitFor(toast)
+        XCTAssertTrue(toast.label.contains("Allowed · Refactor the sidebar"), toast.label)
+        // The Mac works on.
+        expectAnswered("working")
+    }
+
+    func testDenyLinkAsksThenDenies() throws {
+        let sheet = try openAnswerSheet("deny")
+        let deny = element("answer-deny")
+        waitFor(deny)
+        waitUntil({ deny.isEnabled }, "Deny stayed busy")
+        deny.tap()
+        waitUntil({ !sheet.exists }, "the sheet stayed")
+        let toast = element("toast")
+        waitFor(toast)
+        XCTAssertTrue(toast.label.contains("Denied · Refactor the sidebar"), toast.label)
+        expectAnswered("ready")
+    }
+
+    /// The widget showed a request already answered on the Mac: the sheet says so, never asks, and sends nothing.
+    func testAnswerLinkForAChangedRequestSaysSo() throws {
+        let sheet = try openAnswerSheet("allow", wait: "w-stale")
+        let changed = element("answer-changed")
+        waitFor(changed)
+        XCTAssertTrue(changed.label.contains("The request changed"), changed.label)
+        XCTAssertFalse(element("answer-allow").exists)
+        XCTAssertFalse(element("answer-deny").exists)
+        shot("32b-answer-changed")
+        element("answer-open-session").tap()
+        waitUntil({ !sheet.exists }, "the sheet stayed")
+        waitFor(element("terminal"), timeout: 10)
+        waitUntil({ self.element("terminal-title").label.contains("Refactor the sidebar") }, "not that session's terminal")
+        // Nothing was sent: the session still waits for its request, and its bar still offers Allow.
+        waitFor(element("session-bar").descendants(matching: .any)["allow-s-refactor"].firstMatch)
+    }
+
+    /// Behind the app lock, the Face ID that unlocks the app counts for the answer: the sheet's own ask (which the
+    /// stand-in cancels) isn't needed, the answer goes at once.
+    func testAnswerLinkBehindTheLockCountsTheUnlock() throws {
+        launch(["-FakeHostAppLock", "YES", "-FakeAuthentication", "YES"])
+        let lockScreen = element("lock-screen")
+        waitFor(lockScreen, timeout: 10)
+        try follow(answerLink("allow"))
+        let unlock = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Unlock with'")).firstMatch
+        waitFor(unlock)
+        unlock.tap()
+        waitUntil({ !lockScreen.exists }, "still locked")
+        let toast = element("toast")
+        waitFor(toast, timeout: 10)
+        XCTAssertTrue(toast.label.contains("Allowed · Refactor the sidebar"), toast.label)
+        waitUntil({ !self.element("answer-sheet").exists }, "the sheet stayed")
+        expectAnswered("working")
     }
 }

@@ -5,7 +5,8 @@ import Foundation
 /// can open a link, so nothing happens until the app lock is open. Then the link's computer comes on screen, the app
 /// waits for its connection to bring a fresh state (never acting on the one kept from before the background), and
 /// acts, only on what that computer lists. A computer that can't be reached in time is said so, and nothing is kept
-/// to do later.
+/// to do later. An Allow or Deny is never sent from the link itself: it opens a Face ID confirmation of that very
+/// request (`AnswerSheet`).
 extension Router {
     func handle(_ link: AtelierLink, model: AppModel) async {
         guard await waitUntilUnlocked() else { return }
@@ -28,9 +29,15 @@ extension Router {
         // Switched to another computer, or this one unpaired, meanwhile.
         guard model.selectedConnection === connection else { return }
         switch link {
-        case .open(_, let session), .answer(_, let session, _, _):
-            // Until Allow and Deny get a confirmation of their own, an answer opens the session it is about.
+        case .open(_, let session):
             show(session, on: connection)
+        case .answer(_, let session, let wait, let choice):
+            // Nothing is sent from the link alone: the sheet shows that very request and asks for Face ID first.
+            guard connection.sessions.contains(where: { $0.id == session }) else {
+                alert = Alert(title: "Can't answer", message: "That session has ended.")
+                return
+            }
+            sheet = .answer(AnswerRequest(computer: connection.id, session: session, wait: wait, choice: choice))
         case .needs:
             // The list, what waits for the person on top.
             sheet = nil

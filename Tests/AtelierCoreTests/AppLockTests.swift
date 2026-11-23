@@ -118,4 +118,83 @@ struct AppLockTests {
         await lock.unlock()
         #expect(!lock.isLocked)
     }
+
+    // MARK: Confirming an answer given from outside the app
+
+    /// How many times the prompt came up.
+    actor Asks {
+        private(set) var count = 0
+        func add() { count += 1 }
+    }
+
+    /// A device with a passcode whose prompt answers `answer`, counted in `asks`.
+    static func counting(_ asks: Asks, paired: Bool = true, available: Bool = true,
+                         answer: AppLock.Outcome = .success,
+                         confirmGrace: Duration = AppLock.confirmGrace) -> AppLock {
+        AppLock(defaults: UserDefaults(suiteName: "tests.\(UUID().uuidString)")!, suppressed: false, paired: paired,
+                authenticator: AppLock.Authenticator(isAvailable: { available }, authenticate: { _, _ in
+                    await asks.add()
+                    return answer
+                }),
+                relockAfter: 0, confirmGrace: confirmGrace)
+    }
+
+    @Test("an answer from outside the app asks even while unlocked, and the prompt decides")
+    func confirmAsksWhileUnlocked() async {
+        let asks = Asks()
+        let approving = Self.counting(asks, paired: false)
+        #expect(!approving.isLocked)
+        #expect(await approving.confirm("Allow Bash npm test for Refactor the sidebar?"))
+        #expect(await asks.count == 1)
+        let cancelling = Self.counting(asks, paired: false, answer: .failure(nil))
+        #expect(await cancelling.confirm("Allow Bash npm test for Refactor the sidebar?") == false)
+        #expect(await asks.count == 2)
+    }
+
+    @Test("with the lock turned off in Settings it still asks")
+    func confirmAsksWithTheLockOff() async {
+        let asks = Asks()
+        let lock = Self.counting(asks, answer: .failure(nil))
+        lock.isEnabled = false
+        #expect(await lock.confirm("Deny Bash npm test for Refactor the sidebar?") == false)
+        #expect(await asks.count == 1)
+    }
+
+    @Test("the Face ID that just unlocked the app counts, automatic or tapped, for a while only")
+    func unlockCountsForAWhile() async {
+        let asks = Asks()
+        let lock = Self.counting(asks)
+        await lock.unlock()
+        #expect(await asks.count == 1)
+        #expect(await lock.confirm("Allow Bash npm test for Refactor the sidebar?", automatic: true))
+        #expect(await lock.confirm("Allow Bash npm test for Refactor the sidebar?"))
+        #expect(await asks.count == 1, "asked again right after the unlock")
+        // Past the grace: asked again.
+        let later = Self.counting(asks, confirmGrace: .zero)
+        await later.unlock()
+        #expect(await later.confirm("Allow Bash npm test for Refactor the sidebar?"))
+        #expect(await asks.count == 3)
+        // A failed unlock counts for nothing.
+        let failed = Self.counting(asks, answer: .failure(nil))
+        await failed.unlock()
+        #expect(await failed.confirm("Allow Bash npm test for Refactor the sidebar?") == false)
+        #expect(await asks.count == 5)
+    }
+
+    @Test("without a device passcode iOS can't ask: a tap on the sheet confirms, its own ask on appearing doesn't")
+    func confirmWithoutAPasscode() async {
+        let asks = Asks()
+        let lock = Self.counting(asks, available: false, answer: .failure(nil))
+        #expect(await lock.confirm("Allow Bash npm test for Refactor the sidebar?", automatic: true) == false)
+        #expect(await lock.confirm("Allow Bash npm test for Refactor the sidebar?"))
+        #expect(await asks.count == 0)
+    }
+
+    @Test("the stand-in cancels the answer sheet's own ask and approves a tap, as for the lock")
+    func standInConfirms() async {
+        let lock = AppLock(defaults: UserDefaults(suiteName: "tests.\(UUID().uuidString)")!, suppressed: true,
+                           paired: true, authenticator: .standIn, relockAfter: 0)
+        #expect(await lock.confirm("Allow Bash npm test for Refactor the sidebar?", automatic: true) == false)
+        #expect(await lock.confirm("Allow Bash npm test for Refactor the sidebar?"))
+    }
 }

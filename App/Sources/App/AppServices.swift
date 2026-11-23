@@ -11,7 +11,7 @@ import UIKit
 ///   -DisableNotifications YES   never ask for notification permission
 ///   -FakeHostAppLock YES  keep the app lock with the fake host (to see it ask for Face ID or Touch ID)
 ///   -FakeAuthentication YES     the lock asks a stand-in instead of Face ID (UI tests): it cancels the lock
-///                               screen's own ask and approves a tap on Unlock
+///                               screen's and the answer sheet's own asks and approves a tap on Unlock, Allow or Deny
 ///   -AppLockRelockAfter <s>     lock again after that many seconds in the background instead of a minute
 ///   -FakeHostPushKey <b64url>   with -FakeHostPaired: the paired computer's push key, in the shared keychain, so a
 ///                               simulated push sealed with it opens (scripts/push-check.sh)
