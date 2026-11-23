@@ -293,8 +293,9 @@ struct LaunchControlValue: Sendable {
     let intent: StartSessionIntent
     let subtitle: String
 
-    /// A New session control's: its shortcut while the snapshot lists the project (on the default account once its
-    /// own is gone); the app's own sheet, which asks, without one or once the project is gone.
+    /// A New session control's: its shortcut while the snapshot lists the project; the app's own sheet, which asks,
+    /// without one or once the project is gone. Its account is always the one it was set up with, never another: one
+    /// the computer no longer lists is refused by the app, which says so.
     init(shortcut: LaunchShortcutEntity?, in snapshot: WidgetSnapshot?) {
         self.init(shortcut?.shortcut ?? LaunchShortcut(project: "", kind: .claude), name: shortcut?.projectName,
                   in: snapshot)
@@ -312,20 +313,17 @@ struct LaunchControlValue: Sendable {
             if let snapshot {
                 if let listed = snapshot.project(shortcut.project) {
                     project = ProjectEntity(id: listed.id, name: listed.name)
-                    if let id = shortcut.account {
-                        if let found = snapshot.accounts.first(where: { $0.id == id }) {
-                            account = AccountEntity(found)
-                        } else if snapshot.accounts.isEmpty {
-                            // Not known yet: the app checks it when it starts the session.
-                            account = AccountEntity(id: id, name: id, isDefault: false)
-                        }
-                    }
                 }
             } else {
                 // Nothing to check against: as it was set up; the app checks it all when it starts the session.
                 project = ProjectEntity(id: shortcut.project, name: name ?? shortcut.project)
-                account = shortcut.account.map { AccountEntity(id: $0, name: $0, isDefault: false) }
             }
+        }
+        if project != nil, let id = shortcut.account {
+            // Passed on as it was set up, whether the computer still lists it or not (not known yet, or gone): the
+            // app's own check refuses one that isn't set up any more, rather than starting on another account.
+            account = snapshot?.accounts.first { $0.id == id }.map(AccountEntity.init)
+                ?? AccountEntity(id: id, name: id, isDefault: false)
         }
         intent = StartSessionIntent(project: project, kind: LaunchKind(shortcut.kind), account: account)
         subtitle = project?.name ?? Self.ask

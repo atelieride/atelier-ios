@@ -132,9 +132,13 @@ struct WidgetIntentsTests {
         let gone = LaunchControlValue(shortcut: Self.shortcut("p-gone", .claude, name: "gone"), in: Self.sample)
         #expect(gone.intent.link == .new(computer: nil, project: "", kind: .claude, account: nil))
         #expect(gone.subtitle == "Choose a project")
-        // An account no longer listed: the default one.
+        // An account no longer listed is still named, never replaced by the default one: the app refuses it and says
+        // the account isn't set up on the Mac.
         let noAccount = LaunchControlValue(shortcut: Self.shortcut("p-relay", .claude, "a-gone"), in: Self.sample)
-        #expect(noAccount.intent.link == .new(computer: nil, project: "p-relay", kind: .claude, account: nil))
+        #expect(noAccount.intent.link == .new(computer: nil, project: "p-relay", kind: .claude, account: "a-gone"))
+        // The default account named by its id stays named too: the app knows it is the default one.
+        let personal = LaunchControlValue(shortcut: Self.shortcut("p-relay", .claude, "a-personal"), in: Self.sample)
+        #expect(personal.intent.link == .new(computer: nil, project: "p-relay", kind: .claude, account: "a-personal"))
         let terminal = LaunchControlValue(terminalIn: Self.relay, in: Self.sample)
         #expect(terminal.intent.link == .new(computer: nil, project: "p-relay", kind: .terminal, account: nil))
         #expect(terminal.subtitle == "relay")
