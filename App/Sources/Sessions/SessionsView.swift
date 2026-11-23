@@ -54,6 +54,14 @@ struct SessionsStack: View {
                             router.openTerminal(request.session)
                         }
                     }
+                } else {
+                    // Its computer was unpaired meanwhile: nothing left to answer, so the sheet goes rather than
+                    // staying up empty.
+                    Aurora.bg1
+                        .ignoresSafeArea()
+                        .onAppear {
+                            if case .answer(let shown)? = router.sheet, shown == request { router.sheet = nil }
+                        }
                 }
             }
         }

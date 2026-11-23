@@ -11,6 +11,7 @@
 		02AEED580A2EA36CF8913698 /* Provider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 233DD28BBAB5424DFA4C85CE /* Provider.swift */; };
 		03A9B94942A1BA2588314337 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 869879A13BEC247D51605E96 /* PrivacyInfo.xcprivacy */; };
 		03E07301A0E817187D696F25 /* FakeHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0665ED49279992BE4EE8695 /* FakeHost.swift */; };
+		09E25BB34A9B2BA65AE9D40C /* SessionsSheetsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7FA580F1BE0B0DA393D2FE2 /* SessionsSheetsTests.swift */; };
 		0A8B3FF6EE0A73D921A45864 /* Aurora.swift in Sources */ = {isa = PBXBuildFile; fileRef = 932E98F02D282C882E259D91 /* Aurora.swift */; };
 		0C8EE14D5A256EDA5D947A8E /* AppServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0ADE97312642720D3EA271A /* AppServices.swift */; };
 		109F2F3CFCD899C64610251D /* AtelierTerminalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5882DF9BC224D4BB8E9191D7 /* AtelierTerminalView.swift */; };
@@ -379,6 +380,7 @@
 		F2319F04ABE5E3E242DECFC3 /* Messages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Messages.swift; sourceTree = "<group>"; };
 		F542C96F14DD787046D2D316 /* Fixtures */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Fixtures; path = Tests/Fixtures; sourceTree = SOURCE_ROOT; };
 		F6DD4006E316DE4E616F536D /* PairingCodeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingCodeTests.swift; sourceTree = "<group>"; };
+		F7FA580F1BE0B0DA393D2FE2 /* SessionsSheetsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionsSheetsTests.swift; sourceTree = "<group>"; };
 		FF10312E578E7DCEA4AF63F0 /* WidgetParts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetParts.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -780,6 +782,7 @@
 				1B69722FC76176E530393F75 /* PushTests.swift */,
 				F19E282BB7E09B2426E413CA /* RelayHostLinkTests.swift */,
 				179BD34DDEA5DB25BECBA779 /* SecureChannelTests.swift */,
+				F7FA580F1BE0B0DA393D2FE2 /* SessionsSheetsTests.swift */,
 				B4C801662F105E40B416AE45 /* SidebarArrangementTests.swift */,
 				52EBB913DB822F96003C76C3 /* WidgetFeedTests.swift */,
 				6EE9EB4976A598BF03785897 /* WidgetIntentsTests.swift */,
@@ -1162,6 +1165,7 @@
 				3CE28993FFA92FD6E012A769 /* RelayHostLinkTests.swift in Sources */,
 				39F12C1664A7863FEC5DE8D3 /* ScriptedLink.swift in Sources */,
 				EF6815687727548AC91E70A7 /* SecureChannelTests.swift in Sources */,
+				09E25BB34A9B2BA65AE9D40C /* SessionsSheetsTests.swift in Sources */,
 				3C1E53A66B1C81CCEB22EA10 /* SidebarArrangementTests.swift in Sources */,
 				CF6AB439804E85CCA036AF90 /* TestHostChannel.swift in Sources */,
 				D425120844C71EF53AEF5E93 /* WidgetFeedTests.swift in Sources */,
