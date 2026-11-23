@@ -223,6 +223,8 @@ protocol SnapshotConfiguration: WidgetConfigurationIntent {
 struct SessionWidgetConfig: SnapshotConfiguration {
     static let title: LocalizedStringResource = "Session"
     static let description = IntentDescription("Choose the session the widget shows.")
+    /// Set up in the widget's editor only: in Shortcuts it would be an action that does nothing.
+    static let isDiscoverable = false
 
     @Parameter(title: "Session")
     var session: SessionEntity?
@@ -238,6 +240,7 @@ struct SessionWidgetConfig: SnapshotConfiguration {
 struct LauncherConfig: SnapshotConfiguration {
     static let title: LocalizedStringResource = "New session"
     static let description = IntentDescription("Choose the shortcuts the widget shows.")
+    static let isDiscoverable = false
 
     @Parameter(title: "Shortcuts", size: [.systemSmall: 4, .systemMedium: 5, .accessoryCircular: 1])
     var shortcuts: [LaunchShortcutEntity]?
@@ -255,6 +258,7 @@ struct LauncherConfig: SnapshotConfiguration {
 struct UsageConfig: SnapshotConfiguration {
     static let title: LocalizedStringResource = "Claude usage"
     static let description = IntentDescription("Choose the account the widget shows first.")
+    static let isDiscoverable = false
 
     @Parameter(title: "Account")
     var account: AccountEntity?
@@ -272,6 +276,8 @@ struct UsageConfig: SnapshotConfiguration {
 struct NewSessionControlConfig: ControlConfigurationIntent {
     static let title: LocalizedStringResource = "New session"
     static let description = IntentDescription("Choose what the control starts.")
+    /// Set up in the control's editor only: in Shortcuts it would be an action that does nothing.
+    static let isDiscoverable = false
 
     @Parameter(title: "Shortcut")
     var shortcut: LaunchShortcutEntity?
@@ -281,6 +287,7 @@ struct NewSessionControlConfig: ControlConfigurationIntent {
 struct NewTerminalControlConfig: ControlConfigurationIntent {
     static let title: LocalizedStringResource = "New terminal"
     static let description = IntentDescription("Choose the project the control opens a terminal in.")
+    static let isDiscoverable = false
 
     @Parameter(title: "Project")
     var project: ProjectEntity?

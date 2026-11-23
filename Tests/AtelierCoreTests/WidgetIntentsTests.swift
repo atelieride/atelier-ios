@@ -205,6 +205,20 @@ struct WidgetIntentsTests {
         #expect(store.requestIndex == 2)
     }
 
+    /// A widget's or a control's configuration is only set up in the widget's own editor: in Shortcuts it would be an
+    /// action that does nothing. Shortcuts lists Start a session and Show what needs you.
+    @Test("Shortcuts lists the intents that do something, never the configurations")
+    func configurationsStayOutOfShortcuts() {
+        #expect(!SessionWidgetConfig.isDiscoverable)
+        #expect(!LauncherConfig.isDiscoverable)
+        #expect(!UsageConfig.isDiscoverable)
+        #expect(!NewSessionControlConfig.isDiscoverable)
+        #expect(!NewTerminalControlConfig.isDiscoverable)
+        #expect(!NextRequestIntent.isDiscoverable)
+        #expect(StartSessionIntent.isDiscoverable)
+        #expect(OpenNeedsYouIntent.isDiscoverable)
+    }
+
     // MARK: Lock Screen
 
     @Test("the inline line: who waits and who works; All clear when nobody waits")
