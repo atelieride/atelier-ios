@@ -44,6 +44,8 @@ struct AtelierApp: App {
             case .background:
                 lock.didEnterBackground()
                 model.setActive(false)
+                // A link still waiting would otherwise greet the person's return with an old failure.
+                router.dropPendingLink()
                 // What the person sees next is the Home Screen: its widgets get the latest, dated now.
                 widgets?.flush()
             default:
@@ -59,6 +61,7 @@ struct AtelierApp: App {
                        paired: !model.computers.isEmpty, authenticator: options.authenticator,
                        relockAfter: options.relockAfter)
         router.showsOnboarding = model.computers.isEmpty
+        router.linkWait = options.linkWait
         self.model = model
         delegate.notifications.attach(model: model, router: router, enabled: !options.disableNotifications)
         if let store = AppServices.widgetStore(options) {
@@ -102,6 +105,15 @@ final class Router {
         }
     }
 
+    /// Something that couldn't be done, over everything: what, then why.
+    struct Alert: Equatable {
+        var title: String
+        var message: String
+    }
+
+    /// How long a link from outside waits for its computer's connection before saying it couldn't reach it.
+    nonisolated static let linkWait: Duration = .seconds(15)
+
     /// No computer yet (or the last one was unpaired): the onboarding stack is the root.
     var showsOnboarding = true
     var onboardingPath: [PairingRoute] = []
@@ -111,7 +123,10 @@ final class Router {
     /// Pairing another computer, over the sessions.
     var pairingAnother = false
     var pairingAnotherPath: [PairingRoute] = []
-    var alert: String?
+    var alert: Alert?
+    @ObservationIgnored var linkWait = Router.linkWait
+    /// The link from outside being followed; a newer one replaces it.
+    @ObservationIgnored private var following: Task<Void, Never>?
     /// The explanation before asking for notification permission, after the first pairing.
     var notificationIntro = false
     /// Groups the person folded or opened on this device, by computer, project and place; the others start as the
@@ -126,8 +141,15 @@ final class Router {
         }
     }
 
-    /// An `atelier://pair` link opened from outside (the camera app, `simctl openurl`).
+    /// A link opened from outside: a widget's, a control's or a shortcut's (`AtelierLink`), or an `atelier://pair`
+    /// one (the camera app, `simctl openurl`).
     func open(_ url: URL, model: AppModel) {
+        // The newest link wins.
+        dropPendingLink()
+        if let link = AtelierLink.parse(url) {
+            following = Task { await handle(link, model: model) }
+            return
+        }
         do {
             let invite = try PairingInvite.parse(url, policy: model.environment.relayPolicy)
             model.beginPairing(PairingRequest(invite: invite))
@@ -139,8 +161,14 @@ final class Router {
                 pairingAnother = true
             }
         } catch {
-            alert = error.message
+            alert = Alert(title: "Can't pair", message: error.message)
         }
+    }
+
+    /// A link still waiting for its computer is dropped: neither followed nor said to have failed later.
+    func dropPendingLink() {
+        following?.cancel()
+        following = nil
     }
 
     func openTerminal(_ id: String) {

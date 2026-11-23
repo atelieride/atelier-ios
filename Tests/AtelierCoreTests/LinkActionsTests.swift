@@ -1,0 +1,103 @@
+import Foundation
+import Testing
+@testable import Atelier
+@testable import AtelierCore
+
+@MainActor
+@Suite("Links into the app: the router waits for the computer's fresh state, then acts")
+struct LinkActionsTests {
+    /// A model paired with a fake host, its connection started.
+    static func paired(unreachable: Bool = false) -> (AppModel, UUID) {
+        var options = FakeHostTests.options()
+        options.unreachable = unreachable
+        let host = FakeHost(options: options)
+        let id = UUID()
+        let record = VaultRecord(
+            computer: PairedComputer(id: id, name: host.name, platform: "darwin", roomId: FakeHost.roomId,
+                                     relay: try! RelayEndpoint(validating: "http://localhost:8787", policy: .debug),
+                                     hostKey: host.hostKey, pairedAt: Date()),
+            deviceKey: Data(repeating: 7, count: 32))
+        let model = FakeHostTests.model(host: host, vault: InMemoryVault([record]))
+        model.startSelected()
+        return (model, id)
+    }
+
+    @Test("needs: the sheet and the terminal go, the list shows")
+    func needsShowsTheList() async {
+        let (model, _) = Self.paired()
+        let router = Router()
+        router.sheet = .settings
+        router.openSessionID = "s-zsh"
+        await router.handle(.needs(computer: nil), model: model)
+        #expect(router.sheet == nil)
+        #expect(router.openSessionID == nil)
+        #expect(router.alert == nil)
+    }
+
+    @Test("open: a session the computer no longer lists says it has ended")
+    func endedSessionSaysSo() async {
+        let (model, id) = Self.paired()
+        let router = Router()
+        await router.handle(.open(computer: id, session: "s-gone"), model: model)
+        #expect(router.openSessionID == nil)
+        #expect(router.alert?.message == "That session has ended.")
+    }
+
+    @Test("a computer that isn't paired any more says so")
+    func unpairedComputerSaysSo() async {
+        let (model, _) = Self.paired()
+        let router = Router()
+        await router.handle(.open(computer: UUID(), session: "s-refactor"), model: model)
+        #expect(router.openSessionID == nil)
+        #expect(router.alert?.message == "That computer is no longer paired.")
+    }
+
+    @Test("a computer that never comes online: after the wait, an alert, and nothing done")
+    func unreachableSaysSo() async {
+        let (model, id) = Self.paired(unreachable: true)
+        let router = Router()
+        router.linkWait = .milliseconds(300)
+        await router.handle(.new(computer: id, project: "p-notes", kind: .claude, account: nil), model: model)
+        #expect(router.alert?.message == "Couldn't reach Studio Mac.")
+        #expect(router.openSessionID == nil)
+    }
+
+    @Test("a newer link replaces one still waiting for the computer")
+    func newerLinkCancelsOlder() async throws {
+        let (model, id) = Self.paired()
+        let connection = try #require(model.selectedConnection)
+        let router = Router()
+        router.open(AtelierLink.new(computer: id, project: "p-notes", kind: .terminal, account: nil).url, model: model)
+        router.open(AtelierLink.open(computer: id, session: "s-zsh").url, model: model)
+        #expect(await eventually { router.openSessionID == "s-zsh" })
+        // Long enough for the first link to have created its session, had it gone on.
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(router.openSessionID == "s-zsh")
+        #expect(!connection.sessions.contains { $0.id.hasPrefix("s-new") })
+    }
+
+    @Test("a pairing link replaces a waiting link too")
+    func pairingLinkCancelsAWaitingOne() async throws {
+        let (model, id) = Self.paired(unreachable: true)
+        let router = Router()
+        router.linkWait = .milliseconds(200)
+        router.open(AtelierLink.open(computer: id, session: "s-zsh").url, model: model)
+        router.open(try #require(URL(string: "atelier://pair?v=9")), model: model)
+        #expect(router.alert?.title == "Can't pair")
+        // Past the first link's wait: it doesn't say it couldn't reach the computer.
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(router.alert?.title == "Can't pair")
+    }
+
+    @Test("going to the background drops a waiting link: nothing happens, nothing is said, on coming back")
+    func backgroundDropsAWaitingLink() async throws {
+        let (model, id) = Self.paired(unreachable: true)
+        let router = Router()
+        router.linkWait = .milliseconds(200)
+        router.open(AtelierLink.open(computer: id, session: "s-zsh").url, model: model)
+        router.dropPendingLink()
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(router.alert == nil)
+        #expect(router.openSessionID == nil)
+    }
+}

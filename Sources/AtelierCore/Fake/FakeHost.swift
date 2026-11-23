@@ -20,6 +20,9 @@ public final class FakeHost {
         /// How long after answering a change to its places the "Mac window" sends the project's new layout, as a real
         /// one does once it has applied the change.
         public var layoutLag: Duration = .milliseconds(150)
+        /// The computer never comes to the relay (asleep): a paired device waits for it for good. Pairing isn't
+        /// affected.
+        public var unreachable = false
         public init() {}
     }
 
@@ -518,6 +521,8 @@ public final class FakeHostLink: HostLink {
             guard let self, !self.finished else { return }
             if let code = self.request.pairingCode?.symbols {
                 await self.pair(code: code, options: options)
+            } else if options.unreachable {
+                self.continuation.yield(.hostPresence(online: false))
             } else {
                 self.continuation.yield(.hostPresence(online: true))
                 self.secure()

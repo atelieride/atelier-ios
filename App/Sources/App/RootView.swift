@@ -34,10 +34,12 @@ struct RootView: View {
                 .environment(notifications)
                 .presentationBackground(Aurora.bg0)
         }
-        .alert("Can't pair", isPresented: Binding(get: { router.alert != nil }, set: { if !$0 { router.alert = nil } })) {
+        .alert(router.alert?.title ?? "",
+               isPresented: Binding(get: { router.alert != nil }, set: { if !$0 { router.alert = nil } }),
+               presenting: router.alert) { _ in
             Button("OK", role: .cancel) {}
-        } message: {
-            Text(router.alert ?? "")
+        } message: { alert in
+            Text(alert.message)
         }
         .overlay {
             // The lock comes first; the cover hides the sessions from the app switcher (none before a pairing).
