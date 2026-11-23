@@ -1,0 +1,200 @@
+#!/usr/bin/env bash
+# Archives the app (Release) as "Atelier Dev" and uploads it to App Store Connect; it shows in TestFlight once Apple
+# has processed it (usually 5–30 minutes). README "TestFlight".
+#
+# Needs, once (README "TestFlight"): the paid membership for the team in Config/Local.xcconfig (DEVELOPMENT_TEAM, as
+# try-local.sh reads it) with your Apple ID in Xcode › Settings › Accounts; the App Store Connect app "Atelier Dev"
+# with the bundle id dev.useatelier.ios; the App IDs and the App Group group.dev.useatelier.ios (try-local.sh --device
+# registered them). The upload's -allowProvisioningUpdates lets Xcode make what distribution needs on that account:
+# the App Store profiles of the app and its extension, and a cloud-managed distribution certificate.
+#
+# Usage:
+#   scripts/testflight.sh                  archive, check the archive, upload
+#   scripts/testflight.sh --archive-only   archive and check, nothing else: it asks the Apple account for nothing (no
+#                                          -allowProvisioningUpdates), so it signs with the development certificate
+#                                          and profiles already on this Mac, and stops if they're missing
+#   scripts/testflight.sh --check <archive.xcarchive>
+#                                          only the checks, on an archive made earlier
+#   ATELIER_BUILD_NUMBER   default: the commit count of HEAD (each upload needs a new, higher one)
+#   ATELIER_ALLOW_DIRTY=1  build with uncommitted changes (refused otherwise: a build must match a commit)
+# The archive and its logs stay in build/TestFlight/<build number>-<commit>/ (git-ignored).
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+BUNDLE_ID="dev.useatelier.ios"
+EXTENSION_ID="dev.useatelier.ios.notifications"
+APP_GROUP="group.dev.useatelier.ios"
+DISPLAY_NAME="Atelier Dev"
+ICON_SET="AppIconDev"
+
+say() { printf '\033[1;35m▸\033[0m %s\n' "$*"; }
+fail() { printf '\033[1;31m✗\033[0m %s\n' "$*" >&2; exit 1; }
+
+mode=upload
+checked_archive=""
+while (( $# )); do
+  case "$1" in
+    --archive-only) mode=archive ;;
+    --check)
+      [[ $# -ge 2 && -d "$2" ]] || fail "--check needs an archive (.xcarchive) made earlier."
+      mode=check
+      checked_archive="$2"
+      shift
+      ;;
+    *) fail "Unknown option $1 (--archive-only, --check <archive.xcarchive>)." ;;
+  esac
+  shift
+done
+
+# What goes up, checked in the archive itself: the identity of "Atelier Dev", the build number, its DEV icon, its
+# privacy manifests, its signature, and none of the Debug build's extras. Every problem is listed before stopping.
+check_archive() {
+  local archive="$1" build="$2" team="$3"
+  local app="$archive/Products/Applications/Atelier.app"
+  local appex="$app/PlugIns/AtelierNotifications.appex"
+  local core="$app/Frameworks/AtelierCore.framework"
+  local problems=() value version entitlements signed_team extension
+  [[ -d "$app" ]] || fail "No Atelier.app in $archive."
+  plist() { plutil -extract "$2" raw -o - "$1/Info.plist" 2>/dev/null || true; }
+
+  value=$(plist "$app" CFBundleIdentifier)
+  [[ "$value" == "$BUNDLE_ID" ]] || problems+=("bundle id is \"$value\", not $BUNDLE_ID")
+  value=$(plist "$appex" CFBundleIdentifier)
+  [[ "$value" == "$EXTENSION_ID" ]] || problems+=("the notification extension's bundle id is \"$value\", not $EXTENSION_ID")
+  value=$(plist "$app" CFBundleDisplayName)
+  [[ "$value" == "$DISPLAY_NAME" ]] || problems+=("Home Screen name is \"$value\", not \"$DISPLAY_NAME\"")
+
+  # The build number, the same in every extension (App Store Connect refuses an upload where they differ).
+  version=$(plist "$app" CFBundleShortVersionString)
+  value=$(plist "$app" CFBundleVersion)
+  [[ -z "$build" || "$value" == "$build" ]] || problems+=("build number is \"$value\", not $build")
+  for extension in "$app"/PlugIns/*.appex; do
+    [[ "$(plist "$extension" CFBundleVersion)" == "$value" && "$(plist "$extension" CFBundleShortVersionString)" == "$version" ]] \
+      || problems+=("$(basename "$extension")'s version isn't the app's ($version, $value)")
+  done
+
+  # The DEV icon: named by the Info.plist and present in the compiled asset catalog, where the other sets aren't.
+  value=$(plist "$app" CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName)
+  [[ "$value" == "$ICON_SET" ]] || problems+=("icon set is \"$value\", not $ICON_SET")
+  value=$(xcrun --sdk iphoneos assetutil --info "$app/Assets.car" 2>/dev/null \
+    | python3 -I -c 'import json, sys; print(" ".join(sorted({e["Name"] for e in json.load(sys.stdin)[1:] if e.get("AssetType") in ("Icon Image", "MultiSized Image")})))' \
+    || true)
+  [[ "$value" == "$ICON_SET" ]] || problems+=("the asset catalog's app icons are \"$value\", not only $ICON_SET")
+
+  # Debug-only: the ATS exception for local networking, the local network prompt, the in-app fake host (its types,
+  # compiled only in Debug) and the launch arguments that turn it on.
+  # (xml1, not raw: raw can't print a dictionary, and would fail as if the key were missing.)
+  plutil -extract NSAppTransportSecurity xml1 -o - "$app/Info.plist" >/dev/null 2>&1 \
+    && problems+=("Info.plist has NSAppTransportSecurity (Debug's local networking exception)")
+  plutil -extract NSLocalNetworkUsageDescription raw -o - "$app/Info.plist" >/dev/null 2>&1 \
+    && problems+=("Info.plist has NSLocalNetworkUsageDescription (Debug only)")
+  # (grep reads a process substitution, not a pipe: under pipefail, strings cut short by grep -q would fail the test.)
+  grep -qxE 'FakeHost|FakeHostLink|FakeHostLinkFactory|FakeWorld|FakeTerminal' <(strings -a "$core/AtelierCore") \
+    && problems+=("AtelierCore contains the fake host (a Debug build?)")
+  # A Debug build keeps the app's code in Atelier.debug.dylib (for previews), beside a stub executable.
+  grep -qE 'UseFakeHost|FakeHostPaired' <(strings -a "$app/Atelier" "$app"/*.dylib 2>/dev/null) \
+    && problems+=("the app reads the fake host's launch arguments (a Debug build?)")
+  for value in "$app"/*.dylib; do
+    [[ -e "$value" ]] && problems+=("$(basename "$value") is a Debug build's (previews)")
+  done
+
+  # The privacy manifests, where App Store Connect looks for them: the app's and AtelierCore's.
+  for value in "$app/PrivacyInfo.xcprivacy" "$core/PrivacyInfo.xcprivacy"; do
+    plutil -lint -s "$value" >/dev/null 2>&1 || problems+=("no valid privacy manifest at ${value#"$archive/"}")
+  done
+
+  # Signed for the team, with push in the app and the App Group in the app and every extension.
+  codesign --verify --strict --deep "$app" 2>/dev/null || problems+=("the app's signature doesn't verify")
+  signed_team=$(codesign -dv "$app" 2>&1 | sed -n 's/^TeamIdentifier=//p' || true)
+  [[ -z "$team" || "$signed_team" == "$team" ]] || problems+=("signed for team \"$signed_team\", not $team")
+  for extension in "$app" "$app"/PlugIns/*.appex; do
+    entitlements=$(codesign -d --entitlements - --xml "$extension" 2>/dev/null || true)
+    grep -q "$APP_GROUP" <<<"$entitlements" || problems+=("$(basename "$extension") isn't entitled to $APP_GROUP")
+  done
+  entitlements=$(codesign -d --entitlements - --xml "$app" 2>/dev/null || true)
+  grep -q 'aps-environment' <<<"$entitlements" || problems+=("Atelier.app has no push entitlement (aps-environment)")
+
+  if (( ${#problems[@]} )); then
+    printf '\033[1;31m✗\033[0m The archive is not what TestFlight should get:\n' >&2
+    printf '  - %s\n' "${problems[@]}" >&2
+    return 1
+  fi
+  say "Archive checked: $BUNDLE_ID \"$DISPLAY_NAME\" $version ($(plist "$app" CFBundleVersion)), icon $ICON_SET, privacy manifests, signed for team ${signed_team:-?}, no Debug extras."
+  # Left out on purpose until the owner settles it: App Store Connect then asks about encryption on each build.
+  plutil -extract ITSAppUsesNonExemptEncryption raw -o - "$app/Info.plist" >/dev/null 2>&1 \
+    || say "No ITSAppUsesNonExemptEncryption: App Store Connect asks the export compliance questions for this build."
+}
+
+if [[ $mode == check ]]; then
+  check_archive "$checked_archive" "" ""
+  exit
+fi
+
+# The signing team: Config/Local.xcconfig (git-ignored, so a new worktree has none), never the example's placeholder.
+team=$(sed -n 's/^[[:space:]]*DEVELOPMENT_TEAM[[:space:]]*=[[:space:]]*\([A-Z0-9]\{10\}\).*/\1/p' \
+  Config/Local.xcconfig 2>/dev/null | tail -1 || true)
+[[ -n "$team" && "$team" != ABCDE12345 ]] \
+  || fail "No signing team: copy Config/Local.xcconfig.example to Config/Local.xcconfig and set DEVELOPMENT_TEAM."
+
+if [[ "${ATELIER_ALLOW_DIRTY:-}" != 1 && -n "$(git status --porcelain)" ]]; then
+  fail "Uncommitted changes: commit them first (or ATELIER_ALLOW_DIRTY=1), so the build matches a commit."
+fi
+build="${ATELIER_BUILD_NUMBER:-$(git rev-list --count HEAD)}"
+[[ "$build" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || fail "ATELIER_BUILD_NUMBER must be a number such as 42 (or 42.1), not \"$build\"."
+commit=$(git rev-parse --short HEAD)
+
+out="build/TestFlight/$build-$commit"
+archive="$out/Atelier.xcarchive"
+rm -rf "$out"
+mkdir -p "$out"
+note=""
+[[ -z "$(git status --porcelain)" ]] || note=" (uncommitted changes included)"
+say "Atelier Dev, build $build, commit $commit$note, team $team."
+
+# --archive-only asks the account for nothing: without -allowProvisioningUpdates, xcodebuild signs with what this
+# Mac has and fails rather than create a certificate or a profile.
+provisioning=()
+[[ $mode == upload ]] && provisioning=(-allowProvisioningUpdates)
+
+say "Archiving (Release; log: $out/archive.log)…"
+if ! xcodebuild archive -project Atelier.xcodeproj -scheme Atelier -configuration Release \
+    -destination 'generic/platform=iOS' -archivePath "$archive" -derivedDataPath build/DerivedData \
+    -skipPackagePluginValidation -skipMacroValidation ${provisioning[@]+"${provisioning[@]}"} \
+    DEVELOPMENT_TEAM="$team" CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION="$build" \
+    >"$out/archive.log" 2>&1; then
+  grep -E 'error:' "$out/archive.log" | sort -u | tail -15 >&2 || tail -30 "$out/archive.log" >&2
+  if [[ $mode == archive ]] && grep -qiE 'provisioning profile|signing certificate|allowProvisioningUpdates' "$out/archive.log"; then
+    fail "Signing needs a certificate or profile this Mac doesn't have; --archive-only won't ask the Apple account for it (the full run's -allowProvisioningUpdates would)."
+  fi
+  fail "The archive failed (log: $out/archive.log)."
+fi
+
+check_archive "$archive" "$build" "$team"
+
+if [[ $mode == archive ]]; then
+  say "Stopped before the upload (--archive-only). The archive: $archive"
+  exit 0
+fi
+
+cat >"$out/ExportOptions.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>method</key><string>app-store-connect</string>
+  <key>destination</key><string>upload</string>
+  <key>teamID</key><string>$team</string>
+  <key>signingStyle</key><string>automatic</string>
+  <key>uploadSymbols</key><true/>
+  <key>manageAppVersionAndBuildNumber</key><false/>
+</dict>
+</plist>
+PLIST
+
+say "Uploading to App Store Connect (log: $out/upload.log)…"
+xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$out/ExportOptions.plist" \
+  -exportPath "$out/export" -allowProvisioningUpdates >"$out/upload.log" 2>&1 \
+  || { grep -E 'error' "$out/upload.log" | tail -15 >&2 || true; fail "The upload failed (log: $out/upload.log)."; }
+
+say "Atelier Dev build $build uploaded. It shows in App Store Connect › TestFlight once Apple has processed it."
