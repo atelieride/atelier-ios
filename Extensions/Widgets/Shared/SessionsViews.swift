@@ -3,7 +3,7 @@ import SwiftUI
 import WidgetKit
 
 // Sessions: the computer's sessions by state, the ones that need the person on top (large), or the four most recent
-// as tiles (medium). A row or a tile opens its session; "+" and "New" start one in the first project.
+// as tiles (medium). A row or a tile opens its session; "+" and "New" open the app's New session sheet.
 
 /// What a session's row says under its title: the request for one that waits, what it does while it works, how it
 /// ended when it is ready for review.
@@ -32,10 +32,10 @@ private func sectionTint(_ section: SessionSection) -> Color {
     }
 }
 
-/// The link of the "+" and "New": a new Claude session in the first project, or the app itself when there is none.
-private func newSessionLink(_ snapshot: WidgetSnapshot) -> URL {
-    guard let project = snapshot.projects.first else { return AtelierLink.needs(computer: snapshot.computer.id).url }
-    return AtelierLink.new(computer: snapshot.computer.id, project: project.id, kind: .claude, account: nil).url
+/// The link of the "+" and "New": the app's New session sheet, which asks for the project as the app's own "+" does
+/// (starting one in whichever project comes first would surprise).
+func sessionsNewSessionLink(_ snapshot: WidgetSnapshot) -> URL {
+    askLink(snapshot)
 }
 
 // MARK: Large
@@ -133,7 +133,7 @@ struct SessionsLarge: View {
             }
             .fixedSize()
             Spacer(minLength: 6)
-            Link(destination: newSessionLink(snapshot)) {
+            Link(destination: sessionsNewSessionLink(snapshot)) {
                 Circle()
                     .fill(Aurora.brand)
                     .overlay {
@@ -258,7 +258,7 @@ struct SessionsMedium: View {
                 .foregroundStyle(Aurora.text)
                 .lineLimit(1)
             Spacer(minLength: 6)
-            Link(destination: newSessionLink(snapshot)) {
+            Link(destination: sessionsNewSessionLink(snapshot)) {
                 HStack(spacing: 4) {
                     Image(systemName: "plus").font(.system(size: 10, weight: .heavy))
                     Text("New").font(AuroraFont.ui(11.5, .semibold, relativeTo: .caption))

@@ -1,3 +1,4 @@
+import AtelierCore
 import Foundation
 import Testing
 @testable import Atelier
@@ -25,5 +26,22 @@ struct WidgetPartsTests {
     @Test func updatedLine() {
         #expect(WidgetTime.updated(Self.now.addingTimeInterval(-25 * 60), at: Self.now) == "Updated 25m ago")
         #expect(WidgetTime.updated(Self.now.addingTimeInterval(-2 * 3600), at: Self.now) == "Updated 2h ago")
+    }
+}
+
+@Suite("Widget taps: where each one leads in the app")
+struct WidgetTapsTests {
+    static let now = WidgetPartsTests.now
+    static var sample: WidgetSnapshot { WidgetFixtures.sample(at: now) }
+
+    @Test("the Sessions widget's + and New ask which project, as the app's own + does")
+    func sessionsNewAsksForTheProject() {
+        #expect(AtelierLink.parse(sessionsNewSessionLink(Self.sample))
+            == .new(computer: WidgetFixtures.computerID, project: "", kind: .claude, account: nil))
+        // With no project listed yet, the same: the app's sheet says what it can.
+        var empty = Self.sample
+        empty.projects = []
+        #expect(AtelierLink.parse(sessionsNewSessionLink(empty))
+            == .new(computer: WidgetFixtures.computerID, project: "", kind: .claude, account: nil))
     }
 }
