@@ -270,4 +270,41 @@ final class WidgetLinkUITests: XCTestCase {
         // The first answer went: its row works on.
         expectAnswered("working")
     }
+
+    /// The lock and the app switcher's cover are drawn beneath sheets: an answer sheet must not outlive the app
+    /// going to the background or locking, or the session and its command would show over the lock.
+    func testAnswerSheetClosesWhenTheAppLocks() throws {
+        launch(["-FakeHostAppLock", "YES", "-FakeAuthentication", "YES", "-AppLockRelockAfter", "0"])
+        let lockScreen = element("lock-screen")
+        waitFor(lockScreen, timeout: 10)
+        // The unlock's Face ID goes to this first answer…
+        try follow(answerLink("allow"))
+        let unlock = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Unlock with'")).firstMatch
+        waitFor(unlock)
+        unlock.tap()
+        waitUntil({ !lockScreen.exists }, "still locked")
+        waitFor(element("toast"), timeout: 10)
+        waitUntil({ !self.element("answer-sheet").exists }, "the sheet stayed")
+        // …so this one's sheet stays, waiting for a tap, its command on screen.
+        try followInPlace("atelier://answer?c=\(computer)&s=s-migrate&w=w-migrate-1&choice=deny")
+        let sheet = element("answer-sheet")
+        waitFor(sheet, timeout: 10)
+        waitFor(element("answer-request"))
+        waitUntil({ self.element("answer-deny").isEnabled }, "Deny stayed busy")
+
+        // Out to the Home Screen and back: the app locks, and nothing of the sheet shows over the lock.
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 2)
+        app.activate()
+        waitFor(lockScreen)
+        XCTAssertFalse(sheet.exists, "the sheet shows over the lock")
+        XCTAssertFalse(element("answer-request").exists, "the command shows over the lock")
+        waitFor(unlock)
+        unlock.tap()
+        waitUntil({ !lockScreen.exists }, "still locked")
+        XCTAssertFalse(element("answer-sheet").waitForExistence(timeout: 2), "the sheet came back")
+        // Nothing was sent: Migrate keychain items still waits for its request.
+        let row = scrollTo("session-s-migrate")
+        XCTAssertTrue(row.label.contains("waiting for you"), row.label)
+    }
 }

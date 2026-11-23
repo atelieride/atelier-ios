@@ -29,7 +29,8 @@ struct AnswerRequest: Identifiable, Hashable {
 /// The confirmation of an answer from outside the app: who asks, what, and Deny / Allow, the tapped one prominent
 /// with the Face ID symbol. Every Allow or Deny made outside the app passes through Face ID: the sheet asks by itself
 /// as it appears, and again on a tap. Nothing is asked or sent once the session no longer waits for that request
-/// (answered on the Mac meanwhile): the sheet says so and offers the session instead.
+/// (answered on the Mac meanwhile): the sheet says so and offers the session instead. The lock and the app switcher's
+/// cover are drawn beneath sheets, so the sheet closes, unsent, when the app goes to the background or locks.
 struct AnswerSheet: View {
     let request: AnswerRequest
     let connection: ComputerConnection
@@ -38,6 +39,7 @@ struct AnswerSheet: View {
     @Environment(AppLock.self) private var lock
     @Environment(Router.self) private var router
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @State private var phase: Phase
     /// The session as last listed: the sheet still says whose request it was once the session ended.
     @State private var seen: Session?
@@ -128,6 +130,13 @@ struct AnswerSheet: View {
         // Asks by itself as it appears; cancelled with the sheet.
         .task { await answer(request.choice, automatic: true) }
         .onDisappear { work?.cancel() }
+        // Never on `.inactive`: the Face ID prompt itself makes the app inactive.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { close() }
+        }
+        .onChange(of: lock.isLocked) { _, locked in
+            if locked { close() }
+        }
         .onChange(of: listed) { _, session in
             if let session { seen = session }
             // Answered or replaced on the Mac while the sheet waits for a tap: it says so at once.
@@ -275,6 +284,15 @@ struct AnswerSheet: View {
         } else {
             button.buttonStyle(SecondaryButtonStyle())
         }
+    }
+
+    /// Leaves without sending, at once (the app switcher's snapshot is taken as the app goes): the widget can be
+    /// tapped again.
+    private func close() {
+        work?.cancel()
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { dismiss() }
     }
 
     // MARK: Answering
