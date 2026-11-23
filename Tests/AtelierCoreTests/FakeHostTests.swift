@@ -177,6 +177,86 @@ struct FakeHostTests {
         #expect(host.pushRegistration == nil)
     }
 
+    @Test("a new workspace where there were none: Workspace 1 keeps the rows, the new one comes to the front")
+    func newWorkspace() async throws {
+        let (_, connection) = try await Self.online()
+        #expect(connection.layouts["p-relay"] == nil)
+        let id = try await connection.createWorkspace(in: "p-relay")
+        // The answer comes first; the layout follows, as the real host's does.
+        #expect(connection.layouts["p-relay"] == nil)
+        #expect(await eventually { connection.layouts["p-relay"]?.workspaces != nil })
+        let workspaces = try #require(connection.layouts["p-relay"]?.workspaces)
+        #expect(workspaces.places.map(\.name) == ["Workspace 1", "Workspace 2"])
+        #expect(workspaces.places.last?.id == id)
+        #expect(workspaces.active == id)
+        // Every row of relay stays together in Workspace 1, the new one is empty.
+        let relay = try #require(connection.projects.first { $0.id == "p-relay" })
+        let arrangement = connection.arrangement(for: relay)
+        #expect(arrangement.groups.map(\.rowCount) == [5, 0])
+        // Its own color: none of the others'.
+        #expect(Set(workspaces.places.compactMap(\.color)).count == 2)
+
+        let named = try await connection.createWorkspace(in: "p-relay", name: "Backend")
+        #expect(await eventually { connection.layouts["p-relay"]?.workspaces?.places.last?.name == "Backend" })
+        #expect(connection.layouts["p-relay"]?.workspaces?.active == named)
+
+        // Mobile's window was closed: it opens to make the change.
+        #expect(connection.projects.first { $0.id == "p-mobile" }?.open == false)
+        _ = try await connection.createWorkspace(in: "p-mobile", name: "Release")
+        #expect(await eventually { connection.projects.first { $0.id == "p-mobile" }?.open == true })
+        #expect(await eventually { connection.layouts["p-mobile"]?.workspaces?.places.count == 2 })
+        // What it had besides workspaces stays.
+        #expect(connection.layouts["p-mobile"]?.groupByState == false)
+
+        await #expect(throws: RequestError.host(code: .notFound, message: "No such project.")) {
+            try await connection.createWorkspace(in: "nope")
+        }
+    }
+
+    @Test("a new activity, renamed, and a session moved into it")
+    func newActivityRenameAndMove() async throws {
+        let (_, connection) = try await Self.online()
+        let id = try await connection.createActivity(in: "p-aurora", workspace: "w-main")
+        #expect(await eventually { connection.layouts["p-aurora"]?.workspaces?.places.contains { $0.id == id } == true })
+        let workspaces = try #require(connection.layouts["p-aurora"]?.workspaces)
+        let activity = try #require(workspaces.places.first { $0.id == id })
+        #expect(activity.name == "New activity")
+        #expect(activity.parent == "w-main")
+        // As Atelier makes it: folded, in front, after its workspace's own places, in a color nobody wears.
+        #expect(activity.open == false)
+        #expect(workspaces.active == id)
+        #expect(workspaces.places.map(\.id) == ["w-main", id, "w-sidebar", "a-review", "w-docs"])
+        #expect(!workspaces.places.filter { $0.id != id }.contains { $0.color == activity.color })
+
+        try await connection.renamePlace(id, in: "p-aurora", to: "Hotfix")
+        #expect(await eventually {
+            connection.layouts["p-aurora"]?.workspaces?.places.first { $0.id == id }?.name == "Hotfix"
+        })
+        await #expect(throws: RequestError.host(code: .invalid, message: "A name needs 1 to 60 characters.")) {
+            try await connection.renamePlace(id, in: "p-aurora", to: "  ")
+        }
+
+        try await connection.move("s-polish", to: id)
+        #expect(await eventually { connection.layouts["p-aurora"]?.workspaces?.members["s-polish"] == id })
+        let aurora = try #require(connection.projects.first { $0.id == "p-aurora" })
+        let main = try #require(connection.arrangement(for: aurora).groups.first { $0.id == "w-main" })
+        #expect(main.activities.first?.allSessions.map(\.id) == ["s-polish"])
+        // A resumable moves too.
+        try await connection.move("r-auth", to: "w-docs")
+        #expect(await eventually { connection.layouts["p-aurora"]?.workspaces?.members["r-auth"] == "w-docs" })
+
+        await #expect(throws: RequestError.host(code: .notFound, message: "No such workspace or activity.")) {
+            try await connection.move("s-polish", to: "a-nowhere")
+        }
+        // Only places of the row's own project.
+        await #expect(throws: RequestError.host(code: .notFound, message: "No such workspace or activity.")) {
+            try await connection.move("s-limits", to: id)
+        }
+        await #expect(throws: RequestError.host(code: .notFound, message: "No such workspace.")) {
+            try await connection.createActivity(in: "p-aurora", workspace: "a-review")
+        }
+    }
+
     @Test("a paired computer reconnects from the vault, and unpairing forgets it")
     func reconnectAndUnpair() async throws {
         let host = FakeHost(options: Self.options())

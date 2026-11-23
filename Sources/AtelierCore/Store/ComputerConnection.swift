@@ -408,6 +408,35 @@ public final class ComputerConnection: Identifiable {
         try await expectOK { .push(rid: $0, registration: registration) }
     }
 
+    // MARK: Workspaces and activities
+
+    /// A new workspace in a project, as Atelier's New Workspace does there (turning workspaces on when they were off);
+    /// returns its id. A blank name takes Atelier's default. The project's next `layout` shows it.
+    public func createWorkspace(in project: String, name: String? = nil) async throws -> String {
+        let reply = try await request { .workspace(rid: $0, project: project, name: name) }
+        guard case .created(let id) = reply else { throw RequestError.unexpectedReply }
+        return id
+    }
+
+    /// A new activity in a workspace, as Atelier's New Activity does (turning activities on when they were off);
+    /// returns its id. A blank name takes "New activity".
+    public func createActivity(in project: String, workspace: String, name: String? = nil) async throws -> String {
+        let reply = try await request { .activity(rid: $0, project: project, workspace: workspace, name: name) }
+        guard case .created(let id) = reply else { throw RequestError.unexpectedReply }
+        return id
+    }
+
+    /// Renames a workspace or an activity of a project.
+    public func renamePlace(_ place: String, in project: String, to name: String) async throws {
+        try await expectOK { .renamePlace(rid: $0, project: project, place: place, name: name) }
+    }
+
+    /// Moves a session, terminal or resumable into a workspace or activity of its own project, as dragging its row
+    /// there in Atelier does.
+    public func move(_ id: String, to place: String) async throws {
+        try await expectOK { .move(rid: $0, id: id, place: place) }
+    }
+
     private func expectOK(_ build: (Int) -> DeviceMessage) async throws {
         guard case .ok = try await request(build) else { throw RequestError.unexpectedReply }
     }

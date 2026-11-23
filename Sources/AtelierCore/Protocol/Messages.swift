@@ -135,9 +135,18 @@ public enum DeviceMessage: Sendable, Equatable {
     case dismiss(rid: Int, id: String)
     /// nil unregisters this device.
     case push(rid: Int, registration: PushRegistration?)
+    /// A new workspace in a project, turning workspaces on there when they were off; nil (or blank) takes Atelier's
+    /// default name ("Workspace N").
+    case workspace(rid: Int, project: String, name: String? = nil)
+    /// A new activity in a workspace, turning activities on when they were off; nil (or blank) takes "New activity".
+    case activity(rid: Int, project: String, workspace: String, name: String? = nil)
+    /// Renames a workspace or an activity (1…60 characters).
+    case renamePlace(rid: Int, project: String, place: String, name: String)
+    /// Moves a session, terminal or resumable into a workspace or activity of its own project.
+    case move(rid: Int, id: String, place: String)
 
-    /// The longest name `rename` takes. Counted in UTF-16 code units, as the host's JavaScript counts a string's
-    /// length, so a name the host accepts is never cut there.
+    /// The longest name `rename`, `renamePlace`, `workspace` and `activity` take. Counted in UTF-16 code units, as the
+    /// host's JavaScript counts a string's length, so a name the host accepts is never cut there.
     public static let nameLimit = 60
 
     /// A name cut to `nameLimit`, between characters.
@@ -148,6 +157,12 @@ public enum DeviceMessage: Sendable, Equatable {
             out.append(character)
         }
         return out
+    }
+
+    /// A new place's name as sent: trimmed and cut to `nameLimit`; nil when blank, so the host picks its default.
+    static func placeName(_ name: String?) -> String? {
+        guard let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        return limitedName(trimmed)
     }
 
     /// The largest `data` of one `input` message, in UTF-8 bytes. JSON escaping grows a control character to six
@@ -193,6 +208,10 @@ public enum DeviceMessage: Sendable, Equatable {
         case .resume: "resume"
         case .dismiss: "dismiss"
         case .push: "push"
+        case .workspace: "workspace"
+        case .activity: "activity"
+        case .renamePlace: "renamePlace"
+        case .move: "move"
         }
     }
 }
@@ -214,7 +233,7 @@ public struct PushRegistration: Sendable, Hashable {
 
 extension DeviceMessage: Encodable {
     private enum Key: String, CodingKey {
-        case t, rid, id, cols, rows, data, project, kind, place, account, wait, choice, name, token, env, key
+        case t, rid, id, cols, rows, data, project, kind, place, account, wait, choice, name, token, env, key, workspace
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -265,6 +284,24 @@ extension DeviceMessage: Encodable {
             } else {
                 try c.encodeNil(forKey: .token)
             }
+        case .workspace(let rid, let project, let name):
+            try c.encode(rid, forKey: .rid)
+            try c.encode(project, forKey: .project)
+            try c.encodeIfPresent(Self.placeName(name), forKey: .name)
+        case .activity(let rid, let project, let workspace, let name):
+            try c.encode(rid, forKey: .rid)
+            try c.encode(project, forKey: .project)
+            try c.encode(workspace, forKey: .workspace)
+            try c.encodeIfPresent(Self.placeName(name), forKey: .name)
+        case .renamePlace(let rid, let project, let place, let name):
+            try c.encode(rid, forKey: .rid)
+            try c.encode(project, forKey: .project)
+            try c.encode(place, forKey: .place)
+            try c.encode(Self.limitedName(name.trimmingCharacters(in: .whitespacesAndNewlines)), forKey: .name)
+        case .move(let rid, let id, let place):
+            try c.encode(rid, forKey: .rid)
+            try c.encode(id, forKey: .id)
+            try c.encode(place, forKey: .place)
         }
     }
 }

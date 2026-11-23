@@ -1,0 +1,85 @@
+import Foundation
+
+/// A workspace or one of its activities, as the device offers it to choose from: where a new session starts, where a
+/// row moves to.
+public struct PlaceChoice: Hashable, Identifiable, Sendable {
+    public var place: Layout.Place
+    public var isActivity: Bool
+    public var id: String { place.id }
+
+    public init(place: Layout.Place, isActivity: Bool) {
+        self.place = place
+        self.isActivity = isActivity
+    }
+}
+
+extension Layout {
+    /// The places Atelier's sidebar shows, in its order: each workspace, then its activities when activities are on.
+    /// Empty without workspaces.
+    public var placeChoices: [PlaceChoice] {
+        guard let places = SidebarArrangement.Places(workspaces) else { return [] }
+        return places.workspaces.flatMap { workspace in
+            [PlaceChoice(place: workspace, isActivity: false)]
+                + places.activities(of: workspace.id).map { PlaceChoice(place: $0, isActivity: true) }
+        }
+    }
+
+    /// The place a row (session, terminal or resumable) shows in: its own when that place is shown, else the place
+    /// in front, as the sidebar puts it (protocol §6.5). nil without workspaces.
+    public func home(of id: String) -> String? {
+        SidebarArrangement.Places(workspaces)?.home(of: id)
+    }
+}
+
+/// What Atelier gives a new place: its default name when the device leaves the name out (protocol §6.2), and its
+/// color, by Atelier's own rules (the device shows it before the host answers).
+public enum NewPlace {
+    public static let activityName = "New activity"
+
+    /// "Workspace N" for a project with this layout: the workspaces it will have with the new one, counting the
+    /// "Workspace 1" that turning workspaces on makes (it holds the project's rows) when they are off.
+    public static func workspaceName(after layout: Layout?) -> String {
+        "Workspace \(max(workspaces(layout).count, 1) + 1)"
+    }
+
+    /// Whether a new workspace in a project with this layout turns workspaces on there first.
+    public static func turnsWorkspacesOn(_ layout: Layout?) -> Bool {
+        workspaces(layout).isEmpty
+    }
+
+    /// A new workspace's color: one no place wears yet, else one no workspace wears, else round again. With
+    /// workspaces off, after the "Workspace 1" (color 1) that turning them on makes.
+    public static func workspaceColor(after layout: Layout?) -> Int {
+        let places = turnsWorkspacesOn(layout)
+            ? [Layout.Place(id: "", name: "Workspace 1", color: 1)] : layout?.workspaces?.places ?? []
+        return workspaceColor(places)
+    }
+
+    static func workspaceColor(_ places: [Layout.Place]) -> Int {
+        let all = Set(places.compactMap(\.color))
+        if let free = (1...8).first(where: { !all.contains($0) }) { return free }
+        let workspaces = places.filter { $0.parent == nil }
+        let heads = Set(workspaces.compactMap(\.color))
+        return (1...8).first { !heads.contains($0) } ?? (workspaces.count % 8) + 1
+    }
+
+    /// A new activity's color, so it parts from its neighbours: one nothing wears yet; else one no workspace and no
+    /// sibling wears; else one its workspace and siblings don't; else round again, never its workspace's own. The
+    /// search starts after the workspace's color.
+    public static func activityColor(in workspace: Layout.Place, places: [Layout.Place]) -> Int {
+        let own = workspace.color ?? 1
+        let siblings = places.filter { $0.parent == workspace.id }
+        let near = Set(([workspace] + siblings).compactMap(\.color))
+        let heads = Set(places.filter { $0.parent == nil }.compactMap(\.color))
+        let all = Set(places.compactMap(\.color))
+        let after = (0..<7).map { (own + $0) % 8 + 1 }
+        return after.first { !all.contains($0) }
+            ?? after.first { !near.contains($0) && !heads.contains($0) }
+            ?? after.first { !near.contains($0) }
+            ?? after[siblings.count % after.count]
+    }
+
+    private static func workspaces(_ layout: Layout?) -> [Layout.Place] {
+        layout?.workspaces?.places.filter { $0.parent == nil } ?? []
+    }
+}

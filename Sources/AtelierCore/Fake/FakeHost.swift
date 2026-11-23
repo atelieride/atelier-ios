@@ -17,8 +17,15 @@ public final class FakeHost {
         public var approvalDelay: Duration = .milliseconds(1600)
         /// After attaching to "dev server", the "Mac window" takes the size back, to show "Fit to iPhone".
         public var windowTakesSize = true
+        /// How long after answering a change to its places the "Mac window" sends the project's new layout, as a real
+        /// one does once it has applied the change.
+        public var layoutLag: Duration = .milliseconds(150)
         public init() {}
     }
+
+    /// Atelier's limits: workspaces per project, activities per workspace.
+    static let maxWorkspaces = 20
+    static let maxActivities = 20
 
     public static let roomId = "FakeRoom_FakeRoom_FakeRoom_FakeRoom_Atelier"
     public let name: String
@@ -38,6 +45,7 @@ public final class FakeHost {
     private var terminals: [String: FakeTerminal] = [:]
     private var links: [WeakLink] = []
     private var nextSession = 100
+    private var nextPlace = 100
 
     private struct WeakLink { weak var link: FakeHostLink? }
 
@@ -203,6 +211,18 @@ public final class FakeHost {
                 pushRegistration = nil
             }
             link.deliver(Self.json(["t": "ok", "rid": rid]))
+        case "workspace":
+            guard let rid else { return }
+            newWorkspace(message, rid: rid, link: link)
+        case "activity":
+            guard let rid else { return }
+            newActivity(message, rid: rid, link: link)
+        case "renamePlace":
+            guard let rid else { return }
+            renamePlace(message, rid: rid, link: link)
+        case "move":
+            guard let rid else { return }
+            move(id, to: message["place"] as? String, rid: rid, link: link)
         default:
             break
         }
@@ -341,6 +361,121 @@ public final class FakeHost {
                 session.detail = nil
             }
         }
+    }
+
+    // MARK: Workspaces and activities
+
+    /// New Workspace, as Atelier's does: workspaces turn on first when they were off, the new one comes to the front.
+    private func newWorkspace(_ message: [String: Any], rid: Int, link: FakeHostLink) {
+        guard let project = message["project"] as? String, projects.contains(where: { $0.id == project }) else {
+            return refuse(rid, "not-found", "No such project.", link)
+        }
+        var layout = layouts[project] ?? Layout()
+        var workspaces = layout.workspaces.flatMap { $0.places.contains { $0.parent == nil } ? $0 : nil }
+            ?? turnOnWorkspaces(project)
+        let count = workspaces.places.filter { $0.parent == nil }.count
+        guard count < Self.maxWorkspaces else {
+            return refuse(rid, "invalid", "This project has \(Self.maxWorkspaces) workspaces already.", link)
+        }
+        nextPlace += 1
+        let id = "w-new-\(nextPlace)"
+        let name = Self.placeName(message["name"]) ?? "Workspace \(count + 1)"
+        workspaces.places.append(Layout.Place(id: id, name: name, color: NewPlace.workspaceColor(workspaces.places)))
+        workspaces.active = id
+        layout.workspaces = workspaces
+        changed(project, layout, reply: ["t": "created", "rid": rid, "id": id], link: link)
+    }
+
+    /// Workspaces turned on in a project: one, "Workspace 1", holding every row the project has.
+    private func turnOnWorkspaces(_ project: String) -> Layout.Workspaces {
+        nextPlace += 1
+        let id = "w-new-\(nextPlace)"
+        let rows = sessions.filter { $0.project == project }.map(\.id)
+            + resumables.filter { $0.project == project }.map(\.id)
+        return Layout.Workspaces(active: id, activities: true,
+                                 places: [Layout.Place(id: id, name: "Workspace 1", color: 1)],
+                                 members: Dictionary(rows.map { ($0, id) }, uniquingKeysWith: { first, _ in first }))
+    }
+
+    /// New Activity, as Atelier's does: activities turn on, the new one (folded, in a color of its own) comes last
+    /// among its workspace's and to the front, and its workspace opens to show it.
+    private func newActivity(_ message: [String: Any], rid: Int, link: FakeHostLink) {
+        guard let project = message["project"] as? String, var layout = layouts[project],
+              var workspaces = layout.workspaces, let parent = message["workspace"] as? String,
+              let index = workspaces.places.firstIndex(where: { $0.id == parent && $0.parent == nil }) else {
+            return refuse(rid, "not-found", "No such workspace.", link)
+        }
+        let siblings = workspaces.places.filter { $0.parent == parent }
+        guard siblings.count < Self.maxActivities else {
+            return refuse(rid, "invalid", "This workspace has \(Self.maxActivities) activities already.", link)
+        }
+        nextPlace += 1
+        let id = "a-new-\(nextPlace)"
+        let name = Self.placeName(message["name"]) ?? NewPlace.activityName
+        let color = NewPlace.activityColor(in: workspaces.places[index], places: workspaces.places)
+        let last = workspaces.places.lastIndex { $0.id == parent || $0.parent == parent } ?? index
+        workspaces.places.insert(Layout.Place(id: id, name: name, color: color, parent: parent, open: false),
+                                 at: last + 1)
+        workspaces.places[index].open = true
+        workspaces.activities = true
+        workspaces.active = id
+        layout.workspaces = workspaces
+        changed(project, layout, reply: ["t": "created", "rid": rid, "id": id], link: link)
+    }
+
+    private func renamePlace(_ message: [String: Any], rid: Int, link: FakeHostLink) {
+        guard let project = message["project"] as? String, var layout = layouts[project],
+              var workspaces = layout.workspaces, let place = message["place"] as? String,
+              let index = workspaces.places.firstIndex(where: { $0.id == place }) else {
+            return refuse(rid, "not-found", "No such workspace or activity.", link)
+        }
+        guard let name = Self.placeName(message["name"]),
+              name.utf16.count <= DeviceMessage.nameLimit else {
+            return refuse(rid, "invalid", "A name needs 1 to \(DeviceMessage.nameLimit) characters.", link)
+        }
+        workspaces.places[index].name = name
+        layout.workspaces = workspaces
+        changed(project, layout, reply: ["t": "ok", "rid": rid], link: link)
+    }
+
+    /// As dragging the row there in Atelier: it joins the place, and arrives there as a new row.
+    private func move(_ id: String, to place: String?, rid: Int, link: FakeHostLink) {
+        guard let project = sessions.first(where: { $0.id == id })?.project
+                ?? resumables.first(where: { $0.id == id })?.project else {
+            return refuse(rid, "not-found", "This session has ended.", link)
+        }
+        guard var layout = layouts[project], var workspaces = layout.workspaces, let place,
+              workspaces.places.contains(where: { $0.id == place }) else {
+            return refuse(rid, "not-found", "No such workspace or activity.", link)
+        }
+        workspaces.members[id] = place
+        layout.workspaces = workspaces
+        layout.order.sessions.removeAll { $0 == id }
+        layout.order.terminals.removeAll { $0 == id }
+        changed(project, layout, reply: ["t": "ok", "rid": rid], link: link)
+    }
+
+    /// The change is made in the project's window, opened when it was closed: the answer goes first, the new layout a
+    /// moment later.
+    private func changed(_ project: String, _ layout: Layout, reply: [String: Any], link: FakeHostLink) {
+        layouts[project] = layout
+        let index = projects.firstIndex { $0.id == project }
+        let opened = index.map { !projects[$0].open } ?? false
+        if let index { projects[index].open = true }
+        link.deliver(Self.json(reply))
+        if opened { broadcastState() }
+        let lag = options.layoutLag
+        Task { [weak self] in
+            try? await Task.sleep(for: lag)
+            self?.broadcastLayout(project)
+        }
+    }
+
+    /// A name the device sent, trimmed; nil when blank.
+    private static func placeName(_ value: Any?) -> String? {
+        guard let trimmed = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty
+        else { return nil }
+        return trimmed
     }
 }
 

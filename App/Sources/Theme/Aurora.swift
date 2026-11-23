@@ -42,6 +42,9 @@ enum Aurora {
         return workspace[index - 1]
     }
 
+    /// The Move swipe action: the indigo of `--ws-5`, apart from Rename's violet and Close's rose.
+    static let move = workspace[4]
+
     /// Account colors `--person-1…8`.
     static let person: [Color] = [0xB794F6, 0x4FC3D9, 0xF28FAD, 0xA3D977, 0xF2A766, 0x7CC4FF, 0xE8A0E8, 0xE6D06E]
         .map { Color(hex: $0) }

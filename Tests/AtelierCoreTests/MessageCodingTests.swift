@@ -141,6 +141,31 @@ struct MessageCodingTests {
         #expect(try Self.object(.push(rid: 13, registration: nil)) == ["t": "push", "rid": 13, "token": NSNull()] as NSDictionary)
     }
 
+    @Test("workspaces and activities: new, renamed, a row moved, as §6.2")
+    func placeMessages() throws {
+        #expect(try Self.object(.workspace(rid: 1, project: "p1"))
+                == ["t": "workspace", "rid": 1, "project": "p1"] as NSDictionary)
+        #expect(try Self.object(.workspace(rid: 2, project: "p1", name: "  Backend "))
+                == ["t": "workspace", "rid": 2, "project": "p1", "name": "Backend"] as NSDictionary)
+        // A blank name is left out: the host gives its default.
+        #expect(try Self.object(.workspace(rid: 3, project: "p1", name: "   "))
+                == ["t": "workspace", "rid": 3, "project": "p1"] as NSDictionary)
+        #expect(try Self.object(.activity(rid: 4, project: "p1", workspace: "w1"))
+                == ["t": "activity", "rid": 4, "project": "p1", "workspace": "w1"] as NSDictionary)
+        #expect(try Self.object(.activity(rid: 5, project: "p1", workspace: "w1", name: "Review"))
+                == ["t": "activity", "rid": 5, "project": "p1", "workspace": "w1", "name": "Review"] as NSDictionary)
+        #expect(try Self.object(.renamePlace(rid: 6, project: "p1", place: "a1", name: " Hotfix "))
+                == ["t": "renamePlace", "rid": 6, "project": "p1", "place": "a1", "name": "Hotfix"] as NSDictionary)
+        #expect(try Self.object(.move(rid: 7, id: "t1", place: "a1"))
+                == ["t": "move", "rid": 7, "id": "t1", "place": "a1"] as NSDictionary)
+        // Names are cut to 60 UTF-16 units, as a rename's.
+        let long = String(repeating: "w", count: 75)
+        #expect(try Self.object(.workspace(rid: 8, project: "p1", name: long))["name"] as? String
+                == String(repeating: "w", count: 60))
+        #expect(try Self.object(.renamePlace(rid: 9, project: "p1", place: "w1", name: long))["name"] as? String
+                == String(repeating: "w", count: 60))
+    }
+
     @Test("a rename is cut to 60 UTF-16 units, never inside a character")
     func renameLimit() throws {
         let long = String(repeating: "é", count: 55) + "👩‍💻👩‍💻"

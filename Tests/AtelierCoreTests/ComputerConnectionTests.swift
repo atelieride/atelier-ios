@@ -312,6 +312,43 @@ struct ComputerConnectionTests {
         #expect(try await created.value == "t8")
     }
 
+    @Test("a new workspace and activity answer with the new place's id; rename and move answer ok")
+    func places() async throws {
+        let (connection, link) = try await Self.online()
+        let workspace = Task { try await connection.createWorkspace(in: "p1", name: "Backend") }
+        #expect(await eventually { link.sent.count == 1 })
+        guard case .workspace(let rid, "p1", "Backend")? = link.sent.last else { Issue.record("no workspace"); return }
+        link.host(.created(rid: rid, id: "w9"))
+        #expect(try await workspace.value == "w9")
+
+        let activity = Task { try await connection.createActivity(in: "p1", workspace: "w9") }
+        #expect(await eventually { link.sent.count == 2 })
+        guard case .activity(let rid2, "p1", "w9", nil)? = link.sent.last else { Issue.record("no activity"); return }
+        link.host(.created(rid: rid2, id: "a3"))
+        #expect(try await activity.value == "a3")
+
+        let renamed = Task { try await connection.renamePlace("a3", in: "p1", to: "Hotfix") }
+        #expect(await eventually { link.sent.count == 3 })
+        guard case .renamePlace(let rid3, "p1", "a3", "Hotfix")? = link.sent.last else { Issue.record("no rename"); return }
+        link.host(.ok(rid: rid3))
+        try await renamed.value
+
+        let moved = Task { try await connection.move("t2", to: "a3") }
+        #expect(await eventually { link.sent.count == 4 })
+        guard case .move(let rid4, "t2", "a3")? = link.sent.last else { Issue.record("no move"); return }
+        link.host(.error(rid: rid4, code: .notFound, message: "No such workspace or activity."))
+        await #expect(throws: RequestError.host(code: .notFound, message: "No such workspace or activity.")) {
+            try await moved.value
+        }
+
+        // A new place answered with a bare ok is a reply this app can't use.
+        let odd = Task { try await connection.createWorkspace(in: "p1") }
+        #expect(await eventually { link.sent.count == 5 })
+        guard case .workspace(let rid5, "p1", nil)? = link.sent.last else { Issue.record("no workspace"); return }
+        link.host(.ok(rid: rid5))
+        await #expect(throws: RequestError.unexpectedReply) { try await odd.value }
+    }
+
     @Test("every time the computer comes online, the app hears of it (to register for push)")
     func onOnline() async throws {
         let factory = ScriptedLinkFactory()

@@ -303,4 +303,67 @@ struct SidebarArrangementTests {
         busy.section = .working
         #expect(Self.arrange(nil, [busy]).groups[0].dot == GroupDot(kind: .working, count: 1))
     }
+
+    // MARK: Places to choose from
+
+    @Test("the places to choose: each workspace, then its activities while Atelier shows them")
+    func placeChoices() {
+        let layout = Self.workspaces(members: [:])
+        #expect(layout.placeChoices.map { "\($0.id)\($0.isActivity ? "*" : "")" } == ["w1", "w2", "a1*", "a2*"])
+        #expect(Self.workspaces(activities: false, members: [:]).placeChoices.map(\.id) == ["w1", "w2"])
+        #expect(Layout().placeChoices.isEmpty)
+    }
+
+    @Test("a row's place: its own when shown, its workspace while activities are hidden, else the one in front")
+    func home() {
+        let layout = Self.workspaces(active: "w2", members: ["s1": "a1", "s2": "missing", "s3": "w1"])
+        #expect(layout.home(of: "s1") == "a1")
+        #expect(layout.home(of: "s2") == "w2")
+        #expect(layout.home(of: "new") == "w2")
+        #expect(layout.home(of: "s3") == "w1")
+        #expect(Self.workspaces(activities: false, members: ["s1": "a1"]).home(of: "s1") == "w2")
+        #expect(Layout().home(of: "s1") == nil)
+    }
+
+    @Test("Atelier's default names: Workspace N counts the Workspace 1 that turning them on makes")
+    func defaultNames() {
+        #expect(NewPlace.workspaceName(after: nil) == "Workspace 2")
+        #expect(NewPlace.workspaceName(after: Layout()) == "Workspace 2")
+        #expect(NewPlace.workspaceName(after: Self.workspaces(members: [:])) == "Workspace 3")
+        #expect(NewPlace.turnsWorkspacesOn(nil))
+        #expect(NewPlace.turnsWorkspacesOn(Layout(workspaces: Layout.Workspaces(active: "", activities: true, places: []))))
+        #expect(!NewPlace.turnsWorkspacesOn(Self.workspaces(members: [:])))
+        #expect(NewPlace.activityName == "New activity")
+    }
+
+    @Test("a new place's color, by Atelier's rules: one nobody wears, never its workspace's own")
+    func newPlaceColors() {
+        // Off: after Workspace 1's color.
+        #expect(NewPlace.workspaceColor(after: nil) == 2)
+        // Places wear 1, 7, 4, 3, 2: the first free one.
+        #expect(NewPlace.workspaceColor(after: Self.workspaces(members: [:])) == 5)
+        // Every color worn by some place: one no workspace wears.
+        let full = (1...8).map { Layout.Place(id: "p\($0)", name: "", color: $0, parent: $0 <= 2 ? nil : "p1") }
+        #expect(NewPlace.workspaceColor(full) == 3)
+        // An activity's search starts after its workspace's color (4 for Auth): 5 is free.
+        let places = Self.places
+        #expect(NewPlace.activityColor(in: places[2], places: places) == 5)
+        // Nothing free: not its workspace's, not a sibling's, not another workspace's.
+        let busy = full + [Layout.Place(id: "a9", name: "", color: 4, parent: "p2")]
+        let color = NewPlace.activityColor(in: full[1], places: busy)
+        #expect(![1, 2, 4].contains(color))
+    }
+
+    @Test("an empty project is listed apart unless someone made places in it")
+    func bare() {
+        #expect(Self.arrange(nil, []).isBare)
+        let one = Layout(workspaces: Layout.Workspaces(active: "w1", activities: true, places: [Self.places[0]]))
+        #expect(Self.arrange(one, []).isBare)
+        #expect(!Self.arrange(Self.workspaces(members: [:]), []).isBare)
+        let withActivity = Layout(workspaces: Layout.Workspaces(
+            active: "w1", activities: true,
+            places: [Self.places[0], Layout.Place(id: "a9", name: "Spike", color: 3, parent: "w1")]))
+        #expect(!Self.arrange(withActivity, []).isBare)
+        #expect(!Self.arrange(nil, [Self.claude("s1", .idle)]).isBare)
+    }
 }

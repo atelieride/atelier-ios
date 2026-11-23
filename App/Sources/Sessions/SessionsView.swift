@@ -125,6 +125,8 @@ struct SessionsView: View {
     @State private var renaming: Session?
     @State private var renameText = ""
     @State private var closing: Session?
+    @State private var naming: PlaceNaming?
+    @State private var moving: MoveRequest?
     @State private var toast: Toast?
 
     private var online: Bool { connection.status == .online }
@@ -159,8 +161,22 @@ struct SessionsView: View {
                 .accessibilityIdentifier("open-settings")
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    router.sheet = .newSession(NewSessionTarget())
+                // The same choices as a project's "+", the project picked in the sheet (or, for a workspace, here).
+                Menu {
+                    Button("New Session", systemImage: "sparkle") { router.sheet = .newSession(NewSessionTarget()) }
+                    Button("New Terminal", systemImage: "terminal") {
+                        router.sheet = .newSession(NewSessionTarget(kind: .terminal))
+                    }
+                    let projects = projectsOpenFirst
+                    if projects.count == 1, let project = projects.first {
+                        Button("New Workspace…", systemImage: "square.on.square") { newWorkspace(in: project) }
+                    } else {
+                        Menu("New Workspace", systemImage: "square.on.square") {
+                            ForEach(projects) { project in
+                                Button(project.name) { newWorkspace(in: project) }
+                            }
+                        }
+                    }
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 15, weight: .bold))
@@ -170,7 +186,7 @@ struct SessionsView: View {
                         .shadow(color: Aurora.pink.opacity(0.4), radius: 6, y: 2)
                 }
                 .disabled(!online || connection.projects.isEmpty)
-                .accessibilityLabel("New session")
+                .accessibilityLabel("New")
                 .accessibilityIdentifier("new-session")
             }
         }
@@ -207,7 +223,31 @@ struct SessionsView: View {
                  ? "It closes on \(connection.computer.name) as closing its tab there does."
                  : "Its shell and what runs in it end on \(connection.computer.name).")
         }
+        .sheet(item: $naming) { naming in
+            PlaceNameSheet(naming: naming, layout: connection.layouts[naming.project.id],
+                           computer: connection.computer.name) { name in
+                try await commit(naming, name: name)
+            } failed: { error in
+                show(Toast(symbol: "exclamationmark.triangle.fill", tint: Aurora.textError,
+                           text: "\(Self.failure(naming)): \(Self.message(error))"))
+            }
+        }
+        .sheet(item: $moving) { request in
+            let layout = connection.layouts[request.project.id]
+            MoveSheet(request: request, choices: layout?.placeChoices ?? [], current: layout?.home(of: request.id),
+                      active: layout?.workspaces?.active) { choice in
+                try await move(request, to: choice)
+            } failed: { error in
+                show(Toast(symbol: "exclamationmark.triangle.fill", tint: Aurora.textError,
+                           text: "Couldn't move: \(Self.message(error))"))
+            }
+        }
         .sensoryFeedback(.success, trigger: answers.values.filter { if case .answered = $0 { true } else { false } }.count)
+    }
+
+    /// Projects with an open window first, in the host's order otherwise (as the new session sheet lists them).
+    private var projectsOpenFirst: [Project] {
+        connection.projects.filter(\.open) + connection.projects.filter { !$0.open }
     }
 
     @ViewBuilder
@@ -236,6 +276,10 @@ struct SessionsView: View {
             if !items.others.isEmpty {
                 OtherProjects(projects: items.others, online: online) { project in
                     router.sheet = .newSession(NewSessionTarget(project: project.id))
+                } newTerminal: { project in
+                    router.sheet = .newSession(NewSessionTarget(project: project.id, kind: .terminal))
+                } newWorkspace: { project in
+                    newWorkspace(in: project)
                 }
                 .listRowInsets(EdgeInsets(top: 22, leading: 16, bottom: 8, trailing: 16))
             }
@@ -248,18 +292,32 @@ struct SessionsView: View {
         case .projectHead(let project):
             ProjectHeadRow(project: project, canCreate: online) {
                 router.sheet = .newSession(NewSessionTarget(project: project.id))
+            } newTerminal: {
+                router.sheet = .newSession(NewSessionTarget(project: project.id, kind: .terminal))
+            } newWorkspace: {
+                newWorkspace(in: project)
             }
         case .workspaceHead(let group, let place, let project, let folded):
             WorkspaceHeadRow(group: group, place: place, folded: folded, canCreate: online) {
                 toggle(item.foldKey, folded: folded)
             } newSession: {
                 router.sheet = .newSession(NewSessionTarget(project: project.id, place: place.id))
+            } newTerminal: {
+                router.sheet = .newSession(NewSessionTarget(project: project.id, place: place.id, kind: .terminal))
+            } newActivity: {
+                naming = PlaceNaming(project: project, purpose: .newActivity(workspace: place))
+            } rename: {
+                naming = PlaceNaming(project: project, purpose: .rename(place))
             }
         case .activityHead(let group, let place, let project, let folded):
             ActivityHeadRow(group: group, place: place, folded: folded, canCreate: online) {
                 toggle(item.foldKey, folded: folded)
             } newSession: {
                 router.sheet = .newSession(NewSessionTarget(project: project.id, place: place.id))
+            } newTerminal: {
+                router.sheet = .newSession(NewSessionTarget(project: project.id, place: place.id, kind: .terminal))
+            } rename: {
+                naming = PlaceNaming(project: project, purpose: .rename(place))
             }
         case .sectionLabel(let kind, let count):
             SectionLabelRow(kind: kind, count: count)
@@ -269,6 +327,7 @@ struct SessionsView: View {
                 .foregroundStyle(Aurora.text4)
                 .padding(.vertical, 6)
                 .padding(.leading, 4)
+                .accessibilityIdentifier(item.id)
         case .row(.session(let session, let pinned)):
             sessionRow(session, pinned: pinned)
         case .row(.resumable(let resumable, let pinned)):
@@ -281,10 +340,21 @@ struct SessionsView: View {
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 Button { dismiss(resumable) } label: { Label("Dismiss", systemImage: "xmark") }
                     .tint(Aurora.error)
+                if let request = moveRequest(resumable) {
+                    Button { moving = request } label: { Label("Move", systemImage: "arrow.right.square") }
+                        .tint(Aurora.move)
+                        .accessibilityIdentifier("swipe-move-\(resumable.id)")
+                }
             }
             .contextMenu {
                 Button("Resume", systemImage: "arrow.clockwise") { resume(resumable) }
+                if let request = moveRequest(resumable) {
+                    Button("Move to…", systemImage: "arrow.right.square") { moving = request }
+                }
                 Button("Dismiss", systemImage: "xmark", role: .destructive) { dismiss(resumable) }
+            }
+            .accessibilityActions {
+                if let request = moveRequest(resumable) { Button("Move") { moving = request } }
             }
         }
     }
@@ -316,6 +386,11 @@ struct SessionsView: View {
             } label: { Label("Rename", systemImage: "pencil") }
                 .tint(Aurora.violet)
                 .accessibilityIdentifier("swipe-rename-\(session.id)")
+            if let request = moveRequest(session) {
+                Button { moving = request } label: { Label("Move", systemImage: "arrow.right.square") }
+                    .tint(Aurora.move)
+                    .accessibilityIdentifier("swipe-move-\(session.id)")
+            }
         }
         .contextMenu {
             Button("Open", systemImage: "terminal") { router.openTerminal(session.id) }
@@ -327,6 +402,9 @@ struct SessionsView: View {
             Button("Rename…", systemImage: "pencil") {
                 renameText = session.title
                 renaming = session
+            }
+            if let request = moveRequest(session) {
+                Button("Move to…", systemImage: "arrow.right.square") { moving = request }
             }
             Button(session.claude ? "Close Session…" : "Close Terminal…", systemImage: "xmark", role: .destructive) {
                 closing = session
@@ -341,7 +419,73 @@ struct SessionsView: View {
                 renameText = session.title
                 renaming = session
             }
+            if let request = moveRequest(session) { Button("Move") { moving = request } }
             Button("Close") { closing = session }
+        }
+    }
+
+    // MARK: Workspaces and activities
+
+    private func newWorkspace(in project: Project) {
+        naming = PlaceNaming(project: project, purpose: .newWorkspace)
+    }
+
+    /// A row of a project with somewhere else to go: two places at least.
+    private func moveRequest(_ session: Session) -> MoveRequest? {
+        moveRequest(id: session.id, title: session.title, kind: session.claude ? .claude : .terminal,
+                    color: session.color, project: session.project)
+    }
+
+    private func moveRequest(_ resumable: Resumable) -> MoveRequest? {
+        moveRequest(id: resumable.id, title: resumable.title, kind: .resumable, color: resumable.color,
+                    project: resumable.project)
+    }
+
+    private func moveRequest(id: String, title: String, kind: MoveRequest.Kind, color: String?,
+                             project: String) -> MoveRequest? {
+        guard online, let project = connection.projects.first(where: { $0.id == project }),
+              (connection.layouts[project.id]?.placeChoices.count ?? 0) > 1 else { return nil }
+        return MoveRequest(id: id, title: title, kind: kind, color: color, project: project)
+    }
+
+    /// What the naming sheet sends. A new place opens on this device (its workspace too, for an activity), so it
+    /// shows as soon as the computer's layout has it.
+    private func commit(_ naming: PlaceNaming, name: String) async throws {
+        let project = naming.project
+        switch naming.purpose {
+        case .newWorkspace:
+            let id = try await connection.createWorkspace(in: project.id, name: name)
+            unfold(id, in: project)
+        case .newActivity(let workspace):
+            let id = try await connection.createActivity(in: project.id, workspace: workspace.id, name: name)
+            unfold(workspace.id, in: project)
+            unfold(id, in: project)
+        case .rename(let place):
+            try await connection.renamePlace(place.id, in: project.id, to: name)
+        }
+    }
+
+    private static func failure(_ naming: PlaceNaming) -> String {
+        switch naming.purpose {
+        case .newWorkspace: "Couldn't create the workspace"
+        case .newActivity: "Couldn't create the activity"
+        case .rename: "Couldn't rename"
+        }
+    }
+
+    /// Moves the row, then opens where it went (and that activity's workspace), so it is seen arriving there.
+    private func move(_ request: MoveRequest, to choice: PlaceChoice) async throws {
+        try await connection.move(request.id, to: choice.id)
+        if let parent = choice.place.parent { unfold(parent, in: request.project) }
+        unfold(choice.id, in: request.project)
+        show(Toast(symbol: "arrow.right.square.fill", tint: Aurora.projectColor(choice.place.color),
+                   text: "Moved to \(choice.place.name)"))
+    }
+
+    /// Opens a place's group on this device (folding is the device's own).
+    private func unfold(_ place: String, in project: Project) {
+        withAnimation(Aurora.medium) {
+            router.folds["\(connection.id.uuidString)/\(project.id)/\(place)"] = false
         }
     }
 
@@ -459,7 +603,7 @@ struct SidebarItems {
         var others: [Project] = []
         for project in connection.projects {
             let arrangement = connection.arrangement(for: project)
-            if arrangement.isEmpty {
+            if arrangement.isBare {
                 others.append(project)
                 continue
             }
@@ -718,11 +862,13 @@ private struct WaitingBanner: View {
     }
 }
 
-/// Projects with nothing in them yet: a tap starts something there.
+/// Projects with nothing in them yet: a tap offers what a project's "+" does.
 private struct OtherProjects: View {
     let projects: [Project]
     let online: Bool
     let newSession: (Project) -> Void
+    let newTerminal: (Project) -> Void
+    let newWorkspace: (Project) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -730,8 +876,9 @@ private struct OtherProjects: View {
             VStack(spacing: 0) {
                 ForEach(Array(projects.enumerated()), id: \.element.id) { index, project in
                     if index > 0 { Divider().overlay(Aurora.lineSoft).padding(.leading, 40) }
-                    Button {
-                        newSession(project)
+                    Menu {
+                        NewItems(newSession: { newSession(project) }, newTerminal: { newTerminal(project) },
+                                 newPlace: ("New Workspace…", "square.on.square", { newWorkspace(project) }))
                     } label: {
                         HStack(spacing: 12) {
                             ProjectDot(color: project.color)
@@ -747,9 +894,10 @@ private struct OtherProjects: View {
                         .frame(minHeight: 48)
                         .contentShape(Rectangle())
                     }
+                    .menuStyle(.button)
                     .buttonStyle(RowButtonStyle())
                     .disabled(!online)
-                    .accessibilityLabel("New session in \(project.name)")
+                    .accessibilityLabel("New in \(project.name)")
                     .accessibilityIdentifier("other-project-\(project.id)")
                 }
             }

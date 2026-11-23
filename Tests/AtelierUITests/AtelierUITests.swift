@@ -96,7 +96,10 @@ final class AtelierUITests: XCTestCase {
     /// Back to the list: the navigation bar's button, or the rail's on a folded Duo.
     private func back() {
         let rail = element("rail-back")
-        if rail.exists { rail.tap() } else { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        let bar = app.navigationBars.buttons.element(boundBy: 0)
+        // The terminal can be on screen a moment before its rail is laid out.
+        waitUntil({ rail.exists || bar.exists }, "no way back to the list")
+        if rail.exists { rail.tap() } else { bar.tap() }
     }
 
     // MARK: Pairing
@@ -338,6 +341,8 @@ final class AtelierUITests: XCTestCase {
         waitFor(app.buttons["Rename…"])
         XCTAssertTrue(app.buttons["Close Session…"].exists)
         shot("17-row-menu")
+        // A row of a project with somewhere else to go can move there.
+        XCTAssertTrue(app.buttons["Move to…"].exists)
         app.buttons["Rename…"].tap()
         waitFor(alertField)
         app.alerts.buttons["Cancel"].tap()
@@ -438,13 +443,20 @@ final class AtelierUITests: XCTestCase {
 
     // MARK: New sessions
 
+    /// The bar's "+" (the rail's on a folded Duo) offers what a project's does: a terminal from it.
     func testNewSession() {
         openSessions()
         waitFor(element("new-session"))
         waitUntil({ self.element("new-session").isEnabled }, "+ stayed disabled")
         element("new-session").tap()
+        waitFor(app.buttons["New Terminal"])
+        XCTAssertTrue(app.buttons["New Session"].exists)
+        XCTAssertTrue(app.buttons["New Workspace"].exists)
+        shot("40-plus-menu")
+        app.buttons["New Terminal"].tap()
         waitFor(element("new-session-start"))
-        element("kind-terminal").tap()
+        // The menu chose the kind.
+        XCTAssertTrue(element("kind-terminal").isSelected)
         element("project-p-notes").tap()
         shot("24-new-session")
         element("new-session-start").tap()
@@ -456,8 +468,9 @@ final class AtelierUITests: XCTestCase {
 
     func testNewSessionInAWorkspaceWithAnAccount() {
         openSessions()
-        scrollTo("workspace-w-sidebar")
-        app.buttons["New session in Sidebar v2"].tap()
+        scrollTo("plus-w-sidebar").tap()
+        waitFor(app.buttons["New Activity…"])
+        app.buttons["New Session"].tap()
         waitFor(element("new-session-start"))
         // The workspace whose "+" opened it is chosen; the account is the default one until another is picked.
         waitFor(element("place-w-sidebar"))
@@ -472,6 +485,121 @@ final class AtelierUITests: XCTestCase {
         let created = scrollTo("session-s-new-101")
         XCTAssertTrue(created.label.contains("account Work"))
         XCTAssertTrue(element("activity-a-review").exists)
+    }
+
+    // MARK: Workspaces and activities
+
+    /// The naming sheet's field.
+    private var placeName: XCUIElement { app.textFields["place-name-field"] }
+
+    /// A project without workspaces: its "+" makes the first one. Workspace 1 keeps what was there, the new one (its
+    /// default name, as the placeholder said) comes to the front, empty.
+    func testNewWorkspaceInAProjectWithoutWorkspaces() {
+        openSessions()
+        scrollTo("plus-p-relay").tap()
+        waitFor(app.buttons["New Workspace…"])
+        XCTAssertTrue(app.buttons["New Session"].exists)
+        XCTAssertTrue(app.buttons["New Terminal"].exists)
+        shot("41-project-plus-menu")
+        app.buttons["New Workspace…"].tap()
+        waitFor(placeName)
+        XCTAssertEqual(placeName.placeholderValue, "Workspace 2")
+        XCTAssertTrue(element("place-name-note").label.contains("Workspaces turn on in relay"))
+        shot("42-new-workspace")
+        element("place-name-confirm").tap()
+
+        let first = element("workspace-w-new-101")
+        waitFor(first)
+        XCTAssertTrue(first.label.contains("Workspace 1"))
+        XCTAssertFalse(placeName.exists, "the sheet stayed")
+        // relay's rows sit in Workspace 1, right under its head.
+        let question = element("session-s-question")
+        waitUntil({ question.exists && question.frame.minY > first.frame.maxY }, "relay's rows aren't in Workspace 1")
+        shot("43-workspace-created")
+        let created = scrollTo("workspace-w-new-102")
+        XCTAssertTrue(created.label.contains("Workspace 2"))
+        XCTAssertTrue(created.label.contains("in front"))
+        // The new one is empty.
+        scrollTo("empty-p-relay-w-new-102")
+        shot("43b-workspace-created-end")
+    }
+
+    /// From the bar's "+" (the rail's on a folded Duo): a workspace in a project with nothing in it yet. The project
+    /// leaves "Other projects" to show its workspaces.
+    func testNewWorkspaceFromTheBar() {
+        openSessions()
+        element("new-session").tap()
+        waitFor(app.buttons["New Workspace"])
+        app.buttons["New Workspace"].tap()
+        waitFor(app.buttons["design-system"])
+        app.buttons["design-system"].tap()
+        waitFor(placeName)
+        placeName.tap()
+        placeName.typeText("Tokens")
+        element("place-name-confirm").tap()
+        let created = scrollTo("workspace-w-new-102")
+        XCTAssertTrue(created.label.contains("Tokens"))
+        XCTAssertTrue(element("project-head-p-design").exists)
+        XCTAssertFalse(element("other-project-p-design").exists)
+    }
+
+    /// A new activity in a workspace, named; renamed from its head's menu; then a session swiped into it.
+    func testNewActivityRenameItAndMoveASessionIntoIt() {
+        openSessions()
+        element("plus-w-main").tap()
+        waitFor(app.buttons["New Activity…"])
+        app.buttons["New Activity…"].tap()
+        waitFor(placeName)
+        XCTAssertEqual(placeName.placeholderValue, "New activity")
+        placeName.tap()
+        placeName.typeText("Hotfix")
+        shot("44-new-activity")
+        element("place-name-confirm").tap()
+        // It opens on the phone, with nothing in it yet.
+        let activity = element("activity-a-new-101")
+        waitFor(activity)
+        XCTAssertTrue(activity.label.contains("Hotfix"))
+        waitUntil({ activity.value as? String == "open" }, "the new activity is folded")
+        waitFor(element("empty-p-aurora-a-new-101"))
+        shot("45-activity-created")
+
+        // Rename, from the head's long-press.
+        activity.press(forDuration: 1.2)
+        waitFor(app.buttons["Rename…"])
+        XCTAssertTrue(app.buttons["New Session"].exists)
+        app.buttons["Rename…"].tap()
+        waitFor(placeName)
+        XCTAssertEqual(placeName.value as? String, "Hotfix")
+        app.buttons["Clear the name"].tap()
+        // A rename needs a name.
+        waitUntil({ !self.element("place-name-confirm").isEnabled }, "Rename stays enabled without a name")
+        placeName.typeText("Release prep")
+        shot("46-rename-activity")
+        element("place-name-confirm").tap()
+        waitUntil({ activity.label.contains("Release prep") }, "not renamed: \(activity.label)")
+
+        // Move a session into it: the row's swipe, then the place.
+        let polish = scrollTo("session-s-polish")
+        polish.swipeLeft()
+        let swipe = element("swipe-move-s-polish")
+        waitFor(swipe)
+        shot("47-row-swipe-move")
+        swipe.tap()
+        let target = element("move-to-a-new-101")
+        waitFor(target)
+        XCTAssertEqual(element("move-to-w-main").value as? String, "here now")
+        XCTAssertTrue(element("move-to-a-review").exists)
+        shot("48-move-to")
+        target.tap()
+        waitFor(element("toast"))
+        XCTAssertTrue(element("toast").label.contains("Moved to Release prep"), element("toast").label)
+        // Now in the activity: under its head, above what stays in Main.
+        waitUntil({
+            polish.exists && polish.frame.minY > activity.frame.maxY
+                && polish.frame.maxY < self.element("resume-r-auth").frame.minY
+        }, "the session didn't move into the activity")
+        XCTAssertFalse(element("empty-p-aurora-a-new-101").exists)
+        shot("49-moved")
     }
 
     // MARK: Settings

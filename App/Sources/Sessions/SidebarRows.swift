@@ -10,6 +10,8 @@ struct ProjectHeadRow: View {
     let project: Project
     let canCreate: Bool
     let newSession: () -> Void
+    let newTerminal: () -> Void
+    let newWorkspace: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
@@ -26,8 +28,11 @@ struct ProjectHeadRow: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
-            PlusButton(label: "New session in \(project.name)", action: newSession)
-                .disabled(!canCreate)
+            PlusMenu(label: "New in \(project.name)", id: "plus-\(project.id)") {
+                NewItems(newSession: newSession, newTerminal: newTerminal,
+                         newPlace: ("New Workspace…", "square.on.square", newWorkspace))
+            }
+            .disabled(!canCreate)
         }
         .padding(.top, 14)
         .accessibilityElement(children: .contain)
@@ -43,6 +48,9 @@ struct WorkspaceHeadRow: View {
     let canCreate: Bool
     let toggle: () -> Void
     let newSession: () -> Void
+    let newTerminal: () -> Void
+    let newActivity: () -> Void
+    let rename: () -> Void
 
     var body: some View {
         let color = Aurora.projectColor(place.color)
@@ -80,9 +88,23 @@ struct WorkspaceHeadRow: View {
             .accessibilityValue(folded ? "folded" : "open")
             .accessibilityHint(folded ? "Shows its sessions" : "Hides its sessions")
             .accessibilityIdentifier("workspace-\(place.id)")
-            PlusButton(label: "New session in \(place.name)", action: newSession)
+            .accessibilityActions {
+                if canCreate { Button("Rename", action: rename) }
+            }
+            PlusMenu(label: "New in \(place.name)", id: "plus-\(place.id)") { items }
                 .disabled(!canCreate)
         }
+        .contextMenu {
+            Button("Rename…", systemImage: "pencil", action: rename)
+                .disabled(!canCreate)
+            Divider()
+            items.disabled(!canCreate)
+        }
+    }
+
+    private var items: NewItems {
+        NewItems(newSession: newSession, newTerminal: newTerminal,
+                 newPlace: ("New Activity…", "rectangle.stack", newActivity))
     }
 
     private var accessibilityLabel: String {
@@ -101,6 +123,8 @@ struct ActivityHeadRow: View {
     let canCreate: Bool
     let toggle: () -> Void
     let newSession: () -> Void
+    let newTerminal: () -> Void
+    let rename: () -> Void
 
     var body: some View {
         let color = Aurora.projectColor(place.color)
@@ -129,10 +153,23 @@ struct ActivityHeadRow: View {
             .accessibilityLabel("Activity \(place.name)\(folded ? group.dot.map { ", " + GroupDotView.label($0) } ?? "" : "")")
             .accessibilityValue(folded ? "folded" : "open")
             .accessibilityIdentifier("activity-\(place.id)")
-            PlusButton(label: "New session in \(place.name)", action: newSession, size: 28)
+            .accessibilityActions {
+                if canCreate { Button("Rename", action: rename) }
+            }
+            PlusMenu(label: "New in \(place.name)", id: "plus-\(place.id)", size: 28) { items }
                 .disabled(!canCreate)
         }
         .padding(.leading, 4)
+        .contextMenu {
+            Button("Rename…", systemImage: "pencil", action: rename)
+                .disabled(!canCreate)
+            Divider()
+            items.disabled(!canCreate)
+        }
+    }
+
+    private var items: NewItems {
+        NewItems(newSession: newSession, newTerminal: newTerminal)
     }
 }
 
@@ -646,26 +683,5 @@ struct SmallButtonStyle: ButtonStyle {
             .opacity(isEnabled ? 1 : 0.5)
             .contentShape(Capsule())
             .animation(Aurora.fast, value: configuration.isPressed)
-    }
-}
-
-/// "+" on heads.
-struct PlusButton: View {
-    let label: String
-    let action: () -> Void
-    var size: CGFloat = 32
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "plus")
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(Aurora.text3)
-                .frame(width: size, height: size)
-                .background(Circle().fill(Aurora.bg3.opacity(0.8)))
-                .overlay(Circle().strokeBorder(Aurora.line, lineWidth: 1))
-                .contentShape(Circle())
-        }
-        .buttonStyle(HeadButtonStyle())
-        .accessibilityLabel(label)
     }
 }

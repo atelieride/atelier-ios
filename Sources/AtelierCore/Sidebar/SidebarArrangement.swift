@@ -136,6 +136,12 @@ public struct ProjectArrangement: Hashable, Sendable {
     public var hasWorkspaces: Bool
     /// No sessions, terminals or resumables at all.
     public var isEmpty: Bool
+
+    /// Nothing in it and no more than one place: the list names it among the other projects instead of showing
+    /// its groups. A project whose places someone made (two workspaces, an activity) shows them even while empty.
+    public var isBare: Bool {
+        isEmpty && groups.count + groups.reduce(0) { $0 + $1.activities.count } <= 1
+    }
 }
 
 /// The grouping of protocol §6.5, from `layout`, `sessions` and `resumables`. Pure: the views only draw it.
@@ -173,7 +179,7 @@ public enum SidebarArrangement {
     }
 
     /// The places Atelier shows and where each row lives.
-    private struct Places {
+    struct Places {
         let workspaces: [Layout.Place]
         let shownActivities: [Layout.Place]
         /// The place in front, resolved to one that is shown.

@@ -6,6 +6,8 @@ struct NewSessionTarget: Hashable {
     var project: String?
     /// A workspace or activity of the project's layout.
     var place: String?
+    /// What the menu item chose: a Claude session or a terminal.
+    var kind: SessionKind = .claude
 }
 
 /// "+": project, then workspace or activity, then Claude session or Terminal, then account; started exactly as
@@ -22,6 +24,13 @@ struct NewSessionSheet: View {
     @State private var creating = false
     @State private var error: String?
 
+    init(connection: ComputerConnection, target: NewSessionTarget, onCreated: @escaping (String) -> Void) {
+        self.connection = connection
+        self.target = target
+        self.onCreated = onCreated
+        _kind = State(initialValue: target.kind)
+    }
+
     /// Projects with an open window first, in the host's order otherwise.
     private var projects: [Project] {
         connection.projects.filter(\.open) + connection.projects.filter { !$0.open }
@@ -33,24 +42,10 @@ struct NewSessionSheet: View {
         return workspaces
     }
 
-    private struct PlaceOption: Identifiable {
-        let place: AtelierCore.Layout.Place
-        let isActivity: Bool
-        var id: String { place.id }
-    }
-
     /// Workspaces in sidebar order, each followed by its activities when Atelier shows them.
-    private var places: [PlaceOption] {
-        guard let workspaces else { return [] }
-        var options: [PlaceOption] = []
-        for root in workspaces.places where root.parent == nil {
-            options.append(PlaceOption(place: root, isActivity: false))
-            if workspaces.activities {
-                options += workspaces.places.filter { $0.parent == root.id }
-                    .map { PlaceOption(place: $0, isActivity: true) }
-            }
-        }
-        return options
+    private var places: [PlaceChoice] {
+        guard let project, workspaces != nil else { return [] }
+        return connection.layouts[project]?.placeChoices ?? []
     }
 
     private var accounts: [Account] { connection.accounts }
@@ -162,7 +157,7 @@ struct NewSessionSheet: View {
                 .accessibilityIdentifier("new-session-start")
             }
             .background(Aurora.bg1.ignoresSafeArea())
-            .navigationTitle("New session")
+            .navigationTitle(kind == .claude ? "New session" : "New terminal")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
