@@ -10,6 +10,9 @@ import UIKit
 ///   -DisableAppLock YES   no app lock
 ///   -DisableNotifications YES   never ask for notification permission
 ///   -FakeHostAppLock YES  keep the app lock with the fake host (to see it ask for Face ID or Touch ID)
+///   -FakeAuthentication YES     the lock asks a stand-in instead of Face ID (UI tests): it cancels the lock
+///                               screen's own ask and approves a tap on Unlock
+///   -AppLockRelockAfter <s>     lock again after that many seconds in the background instead of a minute
 ///   -FakeHostPushKey <b64url>   with -FakeHostPaired: the paired computer's push key, in the shared keychain, so a
 ///                               simulated push sealed with it opens (scripts/push-check.sh)
 ///   -FakeHostComputerID <uuid>  with -FakeHostPaired: that computer's id (a tapped push names it)
@@ -20,6 +23,8 @@ struct LaunchOptions {
     var fakeHostFast = false
     var disableAppLock = false
     var disableNotifications = false
+    var authenticator = AppLock.Authenticator.system
+    var relockAfter = AppLock.relockAfter
     var fakePushKey: String?
     var fakeComputerID: UUID?
     /// Hosting the unit tests: no UI, no connection.
@@ -35,6 +40,10 @@ struct LaunchOptions {
         options.disableAppLock = defaults.bool(forKey: "DisableAppLock")
             || (options.useFakeHost && !defaults.bool(forKey: "FakeHostAppLock"))
         options.disableNotifications = defaults.bool(forKey: "DisableNotifications")
+        if defaults.bool(forKey: "FakeAuthentication") { options.authenticator = .standIn }
+        if let seconds = defaults.string(forKey: "AppLockRelockAfter").flatMap(TimeInterval.init) {
+            options.relockAfter = seconds
+        }
         options.fakePushKey = defaults.string(forKey: "FakeHostPushKey")
         options.fakeComputerID = defaults.string(forKey: "FakeHostComputerID").flatMap(UUID.init(uuidString:))
         #endif

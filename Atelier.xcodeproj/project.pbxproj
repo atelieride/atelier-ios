@@ -65,6 +65,7 @@
 		8924F33A8AE9E3C95D269FB8 /* PairingInvite.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25AD1E3EF72FE41AA5FCA7B3 /* PairingInvite.swift */; };
 		8A7504240296A8134069BA56 /* Hellos.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15C506C924DE8D616D4FC04A /* Hellos.swift */; };
 		8A984B68F86218B41E04DE18 /* AtelierApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDB1CC948E86CEA8D3A49421 /* AtelierApp.swift */; };
+		8FF4C806119C22BD7F9F8C45 /* AppLockTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 363FC38A7288816E3BFA81BC /* AppLockTests.swift */; };
 		9A7D7F61031A744CB93FCD48 /* AtelierCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2B391970CD238DF95005FC38 /* AtelierCore.framework */; };
 		A76296403F374BE9D746AA97 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56E8A87E5B59029F1FC63D9A /* NotificationService.swift */; };
 		AEDAF8F70BFCAFD129B58174 /* Push.swift in Sources */ = {isa = PBXBuildFile; fileRef = 937A266085E7FC3F3AF08E1B /* Push.swift */; };
@@ -198,6 +199,7 @@
 		2FCA605DB662D9871DB526D3 /* JetBrainsMonoNL-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "JetBrainsMonoNL-Bold.ttf"; sourceTree = "<group>"; };
 		31538079300BD75DF29046FA /* JetBrainsMonoNL-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "JetBrainsMonoNL-Regular.ttf"; sourceTree = "<group>"; };
 		35468CFA009B2FA4F22EA5BD /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		363FC38A7288816E3BFA81BC /* AppLockTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLockTests.swift; sourceTree = "<group>"; };
 		37B667F3EC9FD348F66A4B66 /* AppModelPushTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModelPushTests.swift; sourceTree = "<group>"; };
 		3A15E04C978961622E40D51A /* AtelierLiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AtelierLiveTests.swift; sourceTree = "<group>"; };
 		3AD9A98452B7E277EA323D6A /* HostLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostLink.swift; sourceTree = "<group>"; };
@@ -586,6 +588,7 @@
 			isa = PBXGroup;
 			children = (
 				79E7AF207A1374E6DBE73971 /* Support */,
+				363FC38A7288816E3BFA81BC /* AppLockTests.swift */,
 				37B667F3EC9FD348F66A4B66 /* AppModelPushTests.swift */,
 				D762972C920AC1CC72D304CB /* ComputerConnectionTests.swift */,
 				CEE9A4AEFC42F199E6091CFE /* FakeHostTests.swift */,
@@ -886,6 +889,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				8FF4C806119C22BD7F9F8C45 /* AppLockTests.swift in Sources */,
 				51D256C9AAC9F363211CDC31 /* AppModelPushTests.swift in Sources */,
 				AFA2CE039047F2C6D1C53353 /* ComputerConnectionTests.swift in Sources */,
 				1DBC7A1739049751C7075962 /* FakeHostTests.swift in Sources */,

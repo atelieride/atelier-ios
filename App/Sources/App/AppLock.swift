@@ -2,13 +2,33 @@ import LocalAuthentication
 import Observation
 import SwiftUI
 
-/// Face ID / passcode in front of the app: at launch, and when it comes back after a minute or more in the
-/// background. Without a device passcode iOS can't authenticate, so the lock stays off (Settings says why).
+/// Face ID / passcode in front of the app once a computer is paired: at launch, and when it comes back after a minute
+/// or more in the background. Before the first pairing (and after the last computer is unpaired) there is nothing to
+/// protect, so nothing locks and the app switcher isn't covered. Without a device passcode iOS can't authenticate, so
+/// the lock stays off (Settings says why).
 @MainActor
 @Observable
 final class AppLock {
     static let enabledKey = "appLockEnabled"
-    static let relockAfter: TimeInterval = 60
+    nonisolated static let relockAfter: TimeInterval = 60
+
+    /// Who answers the lock: the system's prompt, or a stand-in for UI tests.
+    struct Authenticator: Sendable {
+        /// Whether asking is possible at all (a device passcode is set).
+        var isAvailable: @Sendable () -> Bool
+        /// Asks; `automatic` when the lock screen asks by itself rather than on a tap of Unlock.
+        var authenticate: @Sendable (_ reason: String, _ automatic: Bool) async -> Outcome
+
+        static let system = Authenticator(isAvailable: { AppLock.systemCanAuthenticate },
+                                          authenticate: { reason, _ in await AppLock.authenticate(reason: reason) })
+
+        #if DEBUG
+        /// UI tests: always available; cancels the lock screen's own ask (so the lock screen stays to be seen) and
+        /// approves a tap on Unlock.
+        static let standIn = Authenticator(isAvailable: { true },
+                                           authenticate: { _, automatic in automatic ? .failure(nil) : .success })
+        #endif
+    }
 
     private(set) var isLocked: Bool
     private(set) var isAuthenticating = false
@@ -19,21 +39,39 @@ final class AppLock {
             if !isEnabled { isLocked = false }
         }
     }
+    /// Whether any computer is paired. Pairing the first one doesn't lock at once (the person is right there); the
+    /// next launch or return from the background does. Unpairing the last one lifts the lock.
+    var hasPairedComputer: Bool {
+        didSet { if !hasPairedComputer { isLocked = false } }
+    }
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let suppressed: Bool
+    @ObservationIgnored private let authenticator: Authenticator
+    @ObservationIgnored private let relockDelay: TimeInterval
     @ObservationIgnored private var backgroundedAt: Date?
 
-    init(defaults: UserDefaults = .standard, suppressed: Bool) {
+    init(defaults: UserDefaults = .standard, suppressed: Bool, paired: Bool, authenticator: Authenticator = .system,
+         relockAfter: TimeInterval = AppLock.relockAfter) {
         self.defaults = defaults
         self.suppressed = suppressed
+        self.authenticator = authenticator
+        relockDelay = relockAfter
+        hasPairedComputer = paired
         let enabled = defaults.object(forKey: Self.enabledKey) as? Bool ?? true
         isEnabled = enabled
-        isLocked = enabled && !suppressed && Self.canAuthenticate
+        isLocked = enabled && !suppressed && paired && authenticator.isAvailable()
     }
 
+    /// Whether the lock can ask on this device (Settings greys its toggle out otherwise).
+    var canAuthenticate: Bool { authenticator.isAvailable() }
+
+    /// Whether the privacy cover hides the app while it isn't active (the app switcher): only once there are
+    /// sessions to hide, whether or not the lock is on.
+    var coversWhenInactive: Bool { hasPairedComputer }
+
     /// Whether this device has a passcode (and so Face ID / Touch ID / passcode can be asked).
-    static var canAuthenticate: Bool {
+    nonisolated static var systemCanAuthenticate: Bool {
         LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
     }
 
@@ -66,16 +104,17 @@ final class AppLock {
 
     func willEnterForeground() {
         defer { backgroundedAt = nil }
-        guard isEnabled, !suppressed, Self.canAuthenticate, let since = backgroundedAt,
-              Date().timeIntervalSince(since) >= Self.relockAfter else { return }
+        guard isEnabled, !suppressed, hasPairedComputer, authenticator.isAvailable(), let since = backgroundedAt,
+              Date().timeIntervalSince(since) >= relockDelay else { return }
         isLocked = true
     }
 
-    func unlock() async {
+    /// `automatic`: the lock screen asking by itself as it appears, not a tap on Unlock.
+    func unlock(automatic: Bool = false) async {
         guard isLocked, !isAuthenticating else { return }
         isAuthenticating = true
         lastError = nil
-        let result = await Self.authenticate(reason: "Unlock Atelier to see your sessions.")
+        let result = await authenticator.authenticate("Unlock Atelier to see your sessions.", automatic)
         isAuthenticating = false
         switch result {
         case .success:
@@ -154,7 +193,7 @@ struct LockScreen: View {
                 .padding(.bottom, 24)
             }
         }
-        .task { await lock.unlock() }
+        .task { await lock.unlock(automatic: true) }
         .accessibilityIdentifier("lock-screen")
     }
 }

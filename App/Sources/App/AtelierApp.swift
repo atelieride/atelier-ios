@@ -49,7 +49,10 @@ struct AtelierApp: App {
 
     private func boot() {
         let model = AppServices.makeModel(options)
-        lock = AppLock(suppressed: options.disableAppLock)
+        // The model's defaults: the fake host's are wiped at each launch, so a UI test's toggle never outlives it.
+        lock = AppLock(defaults: model.environment.defaults, suppressed: options.disableAppLock,
+                       paired: !model.computers.isEmpty, authenticator: options.authenticator,
+                       relockAfter: options.relockAfter)
         router.showsOnboarding = model.computers.isEmpty
         self.model = model
         delegate.notifications.attach(model: model, router: router, enabled: !options.disableNotifications)

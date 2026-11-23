@@ -13,11 +13,16 @@ final class AtelierUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launch(paired: Bool, notifications: Bool = false) {
+    /// `appLock`: the lock stays on, answered by the stand-in for Face ID (it cancels the lock screen's own ask and
+    /// approves a tap on Unlock), and it locks again after a second in the background instead of a minute.
+    private func launch(paired: Bool, notifications: Bool = false, appLock: Bool = false) {
         app = XCUIApplication()
         app.launchArguments = ["-UseFakeHost", "YES", "-FakeHostFast", "YES"]
         if paired { app.launchArguments += ["-FakeHostPaired", "YES"] }
         if !notifications { app.launchArguments += ["-DisableNotifications", "YES"] }
+        if appLock {
+            app.launchArguments += ["-FakeHostAppLock", "YES", "-FakeAuthentication", "YES", "-AppLockRelockAfter", "1"]
+        }
         app.launch()
     }
 
@@ -477,6 +482,12 @@ final class AtelierUITests: XCTestCase {
         waitFor(element("pair-another"))
         XCTAssertTrue(element("notifications-state").exists)
         shot("26-settings")
+        unpairStudioMac()
+        waitFor(element("welcome-enter-code"), timeout: 8)
+    }
+
+    /// In Settings: swipes the computer's row and confirms.
+    private func unpairStudioMac() {
         let row = element("computer-Studio Mac")
         waitFor(row)
         row.swipeLeft()
@@ -485,7 +496,96 @@ final class AtelierUITests: XCTestCase {
         let confirm = app.sheets.buttons["Unpair"].exists ? app.sheets.buttons["Unpair"] : app.buttons["Unpair"].firstMatch
         waitFor(confirm)
         confirm.tap()
+    }
+
+    // MARK: App lock
+
+    private var lockScreen: XCUIElement { element("lock-screen") }
+
+    /// The lock screen's button: its label names the method ("Unlock with Face ID", "… with Passcode").
+    private var unlockButton: XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Unlock with'")).firstMatch
+    }
+
+    /// Out to the Home Screen for longer than the lock waits (a second with `appLock`), and back.
+    private func leaveAndComeBack() {
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 2)
+        app.activate()
+    }
+
+    /// No lock screen appears now (given time to animate in).
+    private func expectUnlocked(_ message: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertFalse(lockScreen.waitForExistence(timeout: 2), message, file: file, line: line)
+    }
+
+    private func unlock() {
+        waitFor(unlockButton)
+        unlockButton.tap()
+        waitUntil({ !self.lockScreen.exists }, "still locked")
+    }
+
+    /// Nothing to protect before a pairing: no lock at launch or on coming back. The first pairing doesn't lock at
+    /// once; from then on a return from the background does, until the last computer is unpaired.
+    func testTheLockWaitsForAPairing() {
+        launch(paired: false, appLock: true)
+        waitFor(element("welcome-enter-code"))
+        expectUnlocked("locked at launch with nothing paired")
+        leaveAndComeBack()
+        expectUnlocked("locked on coming back with nothing paired")
+
+        element("welcome-enter-code").tap()
+        let field = app.textFields["code-field"]
+        waitFor(field)
+        field.typeText("7K4Q9MXD2HTR")
+        element("code-pair").tap()
+        waitFor(element("session-s-polish"), timeout: 15)
+        expectUnlocked("locked right after the first pairing")
+
+        leaveAndComeBack()
+        waitFor(lockScreen)
+        XCTAssertTrue(app.staticTexts["Atelier is locked"].exists)
+        shot("30-locked")
+        unlock()
+        waitFor(element("session-s-polish"))
+
+        element("open-settings").tap()
+        unpairStudioMac()
         waitFor(element("welcome-enter-code"), timeout: 8)
+        leaveAndComeBack()
+        expectUnlocked("locked after the last computer was unpaired")
+        XCTAssertTrue(element("welcome-enter-code").exists)
+    }
+
+    /// Paired: locked at launch, and the Settings toggle turns the lock off and on again.
+    func testLockedAtLaunchOncePairedAndTheToggle() {
+        launch(paired: true, appLock: true)
+        waitFor(lockScreen, timeout: 10)
+        unlock()
+        waitFor(element("session-s-polish"))
+
+        func setLock(_ on: Bool) {
+            element("open-settings").tap()
+            let toggle = app.switches["app-lock-toggle"]
+            waitFor(toggle)
+            XCTAssertTrue(toggle.isEnabled, "the toggle is off limits")
+            if (toggle.value as? String == "1") != on {
+                // The switch itself: the row's middle isn't always on it.
+                let control = toggle.switches.firstMatch
+                (control.exists ? control : toggle).tap()
+                waitUntil({ (toggle.value as? String == "1") == on }, "the toggle didn't change")
+            }
+            element("settings-done").tap()
+            waitFor(element("session-s-polish"))
+        }
+
+        setLock(false)
+        leaveAndComeBack()
+        expectUnlocked("locked with the lock turned off")
+        setLock(true)
+        leaveAndComeBack()
+        waitFor(lockScreen)
+        unlock()
     }
 
     // MARK: Layout

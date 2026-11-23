@@ -53,13 +53,13 @@ struct SettingsView: View {
                         Label("Require \(AppLock.methodName)", systemImage: AppLock.methodSymbol)
                     }
                     .tint(Aurora.violet)
-                    .disabled(!AppLock.canAuthenticate)
+                    .disabled(!lock.canAuthenticate)
                     .accessibilityIdentifier("app-lock-toggle")
                     .listRowBackground(Aurora.bg2)
                 } header: {
                     Text("Privacy").sectionLabelStyle()
                 } footer: {
-                    Text(AppLock.canAuthenticate
+                    Text(lock.canAuthenticate
                          ? "Asked when Atelier opens and after a minute in the background. The app switcher never shows your sessions."
                          : "Set a passcode in the Settings app to lock Atelier.")
                 }

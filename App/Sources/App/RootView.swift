@@ -40,16 +40,17 @@ struct RootView: View {
             Text(router.alert ?? "")
         }
         .overlay {
-            // The lock comes first; the cover hides everything from the app switcher.
+            // The lock comes first; the cover hides the sessions from the app switcher (none before a pairing).
             if lock.isLocked {
                 LockScreen().transition(.opacity)
-            } else if scenePhase != .active {
+            } else if scenePhase != .active, lock.coversWhenInactive {
                 PrivacyCover().transition(.opacity)
             }
         }
         .animation(Aurora.medium, value: lock.isLocked)
         .animation(Aurora.medium, value: scenePhase)
         .onChange(of: model.computers.isEmpty) { _, empty in
+            lock.hasPairedComputer = !empty
             if empty {
                 router.sessionsPath = []
                 router.sheet = nil
