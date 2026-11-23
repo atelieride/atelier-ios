@@ -71,6 +71,34 @@ struct WidgetSnapshotTests {
         #expect(Self.snapshot([]).defaultPinned == nil)
     }
 
+    @Test func requestAtWrapsAroundTheWaitingOnes() {
+        let snap = Self.snapshot([Self.session("a", .needs), Self.session("b", .needs), Self.session("c", .working)],
+                                 entries: ["a": 100, "b": 300, "c": 400])
+        #expect(snap.request(at: 0)?.id == "b")
+        #expect(snap.request(at: 1)?.id == "a")
+        // The arrow keeps counting: past the last request it comes back to the first.
+        #expect(snap.request(at: 2)?.id == "b")
+        // A damaged index still lands on one of them.
+        #expect(snap.request(at: -1)?.id == "a")
+        #expect(snap.position(of: 5) == 1)
+        #expect(Self.snapshot([Self.session("c", .working)]).request(at: 0) == nil)
+    }
+
+    @Test func onlyAPermissionWithItsWaitIsAnswerable() throws {
+        let snap = Self.snapshot([Self.session("a", .needs, wait: "w1")])
+        var item = try #require(snap.item("a"))
+        #expect(item.answerableWait == "w1")
+        // Patched in from a notice: no wait to repeat.
+        item.wait = nil
+        #expect(item.answerableWait == nil)
+        item.wait = "w1"
+        item.waitingFor = .question
+        #expect(item.answerableWait == nil)
+        item.waitingFor = .permission
+        item.state = .error
+        #expect(item.answerableWait == nil)
+    }
+
     @Test func staleAfterTenMinutes() {
         let snap = Self.snapshot([])
         #expect(!snap.isStale(at: Self.now.addingTimeInterval(599)))

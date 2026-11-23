@@ -20,6 +20,9 @@ import UIKit
 ///   -FakeHostUnreachable YES    the paired fake computer never comes online (asleep): links wait for it, then say so
 ///   -LinkWaitSeconds <s>        how long a link from outside waits for its computer, instead of 15 seconds
 ///   -OpenLinkAtLaunch <url>     a link handed over as the app starts, as when a widget's tap launches it
+///   -WidgetGallery YES          every widget at its real size for each fixture, instead of the app (no model, no
+///                               connection)
+///   -WidgetGallerySection <widget>   with -WidgetGallery: that widget alone (needs-you, overview…)
 /// Release builds ignore them: the fake host isn't compiled in.
 struct LaunchOptions {
     var useFakeHost = false
@@ -34,6 +37,8 @@ struct LaunchOptions {
     var fakeHostUnreachable = false
     var linkWait = Router.linkWait
     var openLinkAtLaunch: URL?
+    var widgetGallery = false
+    var widgetGallerySection: String?
     /// Hosting the unit tests: no UI, no connection.
     var isUnitTestHost = false
 
@@ -59,6 +64,8 @@ struct LaunchOptions {
             options.linkWait = .seconds(seconds)
         }
         options.openLinkAtLaunch = defaults.string(forKey: "OpenLinkAtLaunch").flatMap(URL.init(string:))
+        options.widgetGallery = defaults.bool(forKey: "WidgetGallery")
+        options.widgetGallerySection = defaults.string(forKey: "WidgetGallerySection")
         #endif
         options.isUnitTestHost = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
             && !options.useFakeHost

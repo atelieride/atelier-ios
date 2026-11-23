@@ -69,6 +69,13 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
 
         /// The last thing that happened to it, in milliseconds.
         var activityAt: Double { max(lastMessageAt ?? 0, enteredAt) }
+
+        /// The wait an Allow or Deny from a widget repeats: only a permission request that still carries its wait
+        /// (one patched in from a notice doesn't, so it can only be opened).
+        public var answerableWait: String? {
+            guard state == .waiting, waitingFor == .permission, let wait else { return nil }
+            return wait
+        }
     }
 
     /// A session without a color of its own: the violet the app's rows use.
@@ -120,6 +127,19 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
 
     public func count(_ section: SessionSection) -> Int {
         sessions.count { $0.section == section }
+    }
+
+    /// The waiting request the Needs you widget shows for `index` (its arrow counts up from 0): past the last one it
+    /// comes back to the first. Nil when nobody waits.
+    public func request(at index: Int) -> Item? {
+        let waiting = waiting
+        return waiting.isEmpty ? nil : waiting[position(of: index)]
+    }
+
+    /// Where `index` lands among the waiting requests (0 when none waits); a negative one still lands on one.
+    public func position(of index: Int) -> Int {
+        let n = count(.needs)
+        return n == 0 ? 0 : (index % n + n) % n
     }
 
     /// The `n` sessions with the latest activity.

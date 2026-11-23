@@ -21,6 +21,11 @@ struct AtelierApp: App {
                 if options.isUnitTestHost {
                     // Hosting the unit tests: no UI, no Keychain reads, no connection.
                     Aurora.bg0.ignoresSafeArea()
+                } else if options.widgetGallery {
+                    // Every widget drawn from fixtures, for the UI tests' screenshots: the app never boots.
+                    #if DEBUG
+                    WidgetGallery(section: options.widgetGallerySection)
+                    #endif
                 } else if let model, let lock {
                     RootView()
                         .environment(model)

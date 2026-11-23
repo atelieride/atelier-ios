@@ -1,0 +1,90 @@
+import XCTest
+
+/// The Debug gallery of every widget (`-WidgetGallery YES`): each widget view at its family's real size, for each
+/// fixture, as the Home Screen would show it. `-WidgetGallerySection <widget>` shows one widget alone.
+@MainActor
+final class WidgetGalleryUITests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+    }
+
+    private func launch(section: String) {
+        app = XCUIApplication()
+        app.launchArguments = ["-UseFakeHost", "YES", "-DisableNotifications", "YES", "-WidgetGallery", "YES",
+                               "-WidgetGallerySection", section]
+        app.launch()
+    }
+
+    /// Keeps a screenshot in the result bundle (scripts export them to look at).
+    private func shot(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    /// One widget of the gallery: `gallery-<widget>-<family>-<fixture>`.
+    private func widget(_ id: String, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let element = app.descendants(matching: .any)[id].firstMatch
+        XCTAssertTrue(element.waitForExistence(timeout: 10), "\(id) isn't in the gallery", file: file, line: line)
+        return element
+    }
+
+    /// Drags the gallery up, without the fling a swipe adds, until the widget `id` sits near the top of the screen or
+    /// the gallery ends: the next screenshot shows it and what follows whole.
+    private func reveal(_ id: String) {
+        let target = widget(id)
+        let window = app.windows.firstMatch
+        for _ in 0..<6 {
+            let distance = target.frame.minY - (window.frame.minY + 110)
+            guard distance > 20 else { return }
+            let from = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9))
+            let to = from.withOffset(CGVector(dx: 0, dy: -min(distance, window.frame.height * 0.75)))
+            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
+    }
+
+    /// Whether something inside `container` reads `text` (alone or within a longer label).
+    private func shows(_ text: String, in container: XCUIElement) -> Bool {
+        container.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch.exists
+    }
+
+    func testNeedsYouAndOverview() {
+        launch(section: "needs-you")
+        // The count and the first in line; "All clear" when nobody waits; "Pair your Mac" before any pairing.
+        XCTAssertTrue(shows("Refactor the sidebar", in: widget("gallery-needs-you-small-sample")))
+        XCTAssertTrue(shows("All clear", in: widget("gallery-needs-you-small-allClear")))
+        XCTAssertTrue(shows("Pair your Mac", in: widget("gallery-needs-you-small-empty")))
+        XCTAssertTrue(shows("Updated 25m ago", in: widget("gallery-needs-you-small-stale")))
+        // A permission with its wait is answered from the widget (links into the app's Face ID confirmation)…
+        let medium = widget("gallery-needs-you-medium-sample")
+        XCTAssertTrue(medium.links["Allow"].exists)
+        XCTAssertTrue(medium.links["Deny"].exists)
+        // …one patched in from a notice has no wait to answer: it only opens the session.
+        let patched = widget("gallery-needs-you-medium-patchedWaiting")
+        XCTAssertTrue(patched.links["Open"].exists)
+        XCTAssertFalse(shows("Allow", in: patched))
+        // A question is read in the widget and answered in the session.
+        let question = widget("gallery-needs-you-medium-question")
+        XCTAssertTrue(shows("Cap the retry backoff", in: question))
+        XCTAssertTrue(question.links["Answer"].exists)
+        shot("40-needs-you")
+        // The cases a widget must survive, to look at: a patched request, 30 waiting with long titles, stale data,
+        // nothing paired.
+        reveal("gallery-needs-you-small-patchedWaiting")
+        shot("40-needs-you-2")
+        reveal("gallery-needs-you-small-stale")
+        shot("40-needs-you-3")
+        reveal("gallery-needs-you-medium-empty")
+        shot("40-needs-you-4")
+
+        launch(section: "overview")
+        let overview = widget("gallery-overview-small-sample")
+        XCTAssertTrue(shows("Studio Mac", in: overview))
+        XCTAssertTrue(shows("Ready for review", in: overview))
+        XCTAssertTrue(shows("Pair your Mac", in: widget("gallery-overview-small-empty")))
+        shot("41-overview")
+    }
+}

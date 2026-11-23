@@ -74,6 +74,27 @@ enum Aurora {
     static let brand = LinearGradient(colors: [violet, pink], startPoint: .topLeading, endPoint: .bottomTrailing)
     static let brandHorizontal = LinearGradient(colors: [violet, pink], startPoint: .leading, endPoint: .trailing)
 
+    /// Text and glyphs on the brand gradient.
+    static let onBrand = Color.white
+
+    // Widgets: their own background whatever the wallpaper, and white veils over it.
+    /// Indigo night at 165°, bg-3 to bg-1.
+    static let widgetBackground = LinearGradient(
+        stops: [.init(color: bg3, location: 0), .init(color: bg1, location: 0.8)],
+        startPoint: UnitPoint(x: 0.37, y: 0), endPoint: UnitPoint(x: 0.63, y: 1))
+    /// The hairline round a widget no state tints.
+    static let widgetRim = Color.white.opacity(0.07)
+    /// The line between a widget's count and the first in line.
+    static let widgetDivider = Color.white.opacity(0.09)
+    /// Quiet controls on a widget (Deny, the arrow's disc) and empty tracks.
+    static let widgetControl = Color.white.opacity(0.08)
+    /// The well a request sits in.
+    static let widgetWell = bg0.opacity(0.45)
+    /// Under a widget in the gallery, as the Home Screen lifts it.
+    static let widgetShadow = bg0.opacity(0.6)
+    /// The Home Screen's corner radius for widgets (the system clips real ones itself).
+    static let widgetRadius: CGFloat = 22
+
     // Shape.
     static let radiusSmall: CGFloat = 6
     static let radius: CGFloat = 10

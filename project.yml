@@ -73,9 +73,12 @@ targets:
         buildPhase: none
       - path: App/Support/Info-Debug.plist
         buildPhase: none
+      # The widgets' views, for the Debug gallery the UI tests screenshot.
+      - path: Extensions/Widgets/Shared
     dependencies:
       - target: AtelierCore
       - target: AtelierNotifications
+      - target: AtelierWidgets
       - package: SwiftTerm
         product: SwiftTerm
     settings:
@@ -132,6 +135,33 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Atelier Notifications
         CODE_SIGN_ENTITLEMENTS: Config/AtelierNotifications.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
+
+  # The Home Screen widgets, drawn from the snapshot the app keeps in the App Group (docs/design.md, v1.2).
+  AtelierWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Extensions/Widgets
+        excludes:
+          - "*.plist"
+      # Aurora's tokens and fonts, without the rest of the app.
+      - path: App/Sources/Theme/Aurora.swift
+      - path: App/Resources/Fonts
+    dependencies:
+      # Embedded once, in the app; the extension finds it there.
+      - target: AtelierCore
+        embed: false
+    settings:
+      base:
+        PRODUCT_NAME: AtelierWidgets
+        PRODUCT_BUNDLE_IDENTIFIER: dev.useatelier.ios.widgets
+        INFOPLIST_FILE: Extensions/Widgets/Info.plist
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Atelier
+        CODE_SIGN_ENTITLEMENTS: Config/AtelierWidgets.entitlements
         APPLICATION_EXTENSION_API_ONLY: YES
         SKIP_INSTALL: YES
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
