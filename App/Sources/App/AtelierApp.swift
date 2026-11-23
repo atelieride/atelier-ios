@@ -10,6 +10,8 @@ struct AtelierApp: App {
     /// Keeps the widgets' snapshot current; nil without an App Group container.
     @State private var widgets: WidgetFeed?
     @State private var router = Router()
+    /// A link that arrived before the app had started (the tap that launched it); only the latest is kept.
+    @State private var earlyLink: URL?
     @Environment(\.scenePhase) private var scenePhase
     private let options = LaunchOptions.current()
 
@@ -25,12 +27,16 @@ struct AtelierApp: App {
                         .environment(lock)
                         .environment(router)
                         .environment(delegate.notifications)
-                        .onOpenURL { router.open($0, model: model) }
                 } else {
                     Aurora.bg0.ignoresSafeArea()
-                        .onAppear(perform: boot)
+                        .onAppear {
+                            if let url = options.openLinkAtLaunch { receive(url) }
+                            boot()
+                        }
                 }
             }
+            // Here, on the view there from the first frame: a link that launches the app arrives while it starts.
+            .onOpenURL(perform: receive)
             .preferredColorScheme(.dark)
             .tint(Aurora.violet)
         }
@@ -73,6 +79,19 @@ struct AtelierApp: App {
             self.widgets = widgets
         }
         model.startSelected()
+        if let earlyLink {
+            self.earlyLink = nil
+            router.open(earlyLink, model: model)
+        }
+    }
+
+    /// A link from outside: followed right away once the app has started, kept until then.
+    private func receive(_ url: URL) {
+        if let model {
+            router.open(url, model: model)
+        } else {
+            earlyLink = url
+        }
     }
 }
 

@@ -62,6 +62,13 @@ final class WidgetLinkUITests: XCTestCase {
         shot("30-link-open")
     }
 
+    /// A widget's tap while the app isn't running: the link arrives before the app has finished starting.
+    func testLinkAtLaunchOpensTheTerminal() {
+        launch(["-OpenLinkAtLaunch", "atelier://open?c=\(computer)&s=s-refactor"])
+        waitFor(element("terminal"), timeout: 10)
+        waitUntil({ self.element("terminal-title").label.contains("Refactor the sidebar") }, "not that session's terminal")
+    }
+
     func testNewSessionLinkCreatesAndOpensIt() throws {
         launch()
         waitFor(element("session-s-polish"), timeout: 10)

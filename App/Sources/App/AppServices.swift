@@ -18,6 +18,7 @@ import UIKit
 ///   -FakeHostComputerID <uuid>  with -FakeHostPaired: that computer's id (a tapped push or a link names it)
 ///   -FakeHostUnreachable YES    the paired fake computer never comes online (asleep): links wait for it, then say so
 ///   -LinkWaitSeconds <s>        how long a link from outside waits for its computer, instead of 15 seconds
+///   -OpenLinkAtLaunch <url>     a link handed over as the app starts, as when a widget's tap launches it
 /// Release builds ignore them: the fake host isn't compiled in.
 struct LaunchOptions {
     var useFakeHost = false
@@ -31,6 +32,7 @@ struct LaunchOptions {
     var fakeComputerID: UUID?
     var fakeHostUnreachable = false
     var linkWait = Router.linkWait
+    var openLinkAtLaunch: URL?
     /// Hosting the unit tests: no UI, no connection.
     var isUnitTestHost = false
 
@@ -54,6 +56,7 @@ struct LaunchOptions {
         if let seconds = defaults.string(forKey: "LinkWaitSeconds").flatMap(Double.init) {
             options.linkWait = .seconds(seconds)
         }
+        options.openLinkAtLaunch = defaults.string(forKey: "OpenLinkAtLaunch").flatMap(URL.init(string:))
         #endif
         options.isUnitTestHost = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
             && !options.useFakeHost
