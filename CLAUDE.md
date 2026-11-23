@@ -14,6 +14,8 @@ copy of the relay's: change it there first, then here and in Atelier. Why things
 - **Two simulators only:** "Atelier Test" (an iPhone 17 Pro; the scripts create it on first use) and "Atelier Test
   Duo" (a folded iPhone Duo, `--duo`, e.g. `scripts/test.sh --duo`; the scripts never create it). Never boot, erase or
   install on any other simulator, nor on a connected device outside `try-local.sh --device`: they belong to other work.
+  Other worktrees of this repo (another session's feature branch) use the same two simulators: before a run, check
+  that no `xcodebuild` or live script of theirs is using it.
 - **Silent tests** (a simulator plays its sounds through the Mac's speakers): test pushes carry no `sound`, keyboard
   clicks go off before anything types, the live relay runs with blank APNs credentials (`wrangler dev --var` beats
   `.dev.vars`), and since the notification permission survives until the app is removed, `push-check.sh` removes it.
@@ -23,7 +25,14 @@ copy of the relay's: change it there first, then here and in Atelier. Why things
   builds.
 - **The Mac side is never yours to touch:** the live scripts start their own Atelier from source with a temporary
   home and a fresh project; `live-e2e.sh` runs the e2e stand-in for Claude Code, `try-local.sh` the real one on the
-  default account (`--fake-claude` for the stand-in).
+  default account (`--fake-claude` for the stand-in). That Atelier's test environment points the real relay address
+  at a closed port, so nothing reaches `relay.useatelier.dev` by accident; only `try-local.sh --relay` lifts it.
+- **Builds and their names:** Debug installs as "Atelier Local" (`AppIconLocal`), Release as "Atelier Dev"
+  (`AppIconDev`), the TestFlight app; `AppIcon` waits for the App Store app, a separate app later. Same bundle id: on a
+  phone one replaces the other. `scripts/icon-badge.py` draws the variants.
+- **Uploads are the owner's:** `scripts/testflight.sh` uploads to App Store Connect, which writes to the owner's Apple
+  account, so the owner runs it (`! scripts/testflight.sh` in the session); `--archive-only` asks nothing of the
+  account.
 
 ## Layout
 
@@ -47,15 +56,18 @@ scripts/screenshots.sh        # the UI tests' screenshots into .scratch/screens/
 scripts/push-check.sh         # a sealed push on a simulator, then a tap opens its session (--duo)
 scripts/live-e2e.sh           # real relay + real hidden Atelier + this app, end to end (--link, --duo, --no-build)
 scripts/try-local.sh          # the same pieces to try by hand, Atelier visible, Claude sessions on your real
-                              # Claude Code (--lan, --duo, --hidden, --fake-claude, --device <UDID or name>)
+                              # Claude Code (--lan, --duo, --hidden, --fake-claude, --device <UDID or name>,
+                              # --relay https://relay.useatelier.dev: the live relay, phone on any network)
+scripts/testflight.sh         # Release "Atelier Dev": archive, check, upload to TestFlight (README "TestFlight";
+                              # --archive-only: nothing leaves this Mac; --check <archive>)
 ```
 
 The live scripts find `../atelier-relay` and Atelier's iPhone worktree by themselves (`RELAY_DIR`, `ATELIER_DIR`
 override them), stop everything they started on exit or Ctrl+C, and leave screenshots in `.scratch/live/`.
 `try-local.sh --device` (implies `--lan`) builds for a real iPhone signed for the team in `Config/Local.xcconfig`
 (copy the example, set `DEVELOPMENT_TEAM`), installs and opens it with `devicectl`, and leaves it there on Ctrl+C. It
-is the only place that passes `-allowProvisioningUpdates`: the first build registers the App IDs, the App Group and
-the iPhone on that team's account.
+and `testflight.sh`'s full run are the only places that pass `-allowProvisioningUpdates`: the first device build
+registered the App IDs, the App Group and the iPhone on that team's account, the first upload the App Store profiles.
 
 ## Pitfalls we already hit
 
@@ -70,7 +82,22 @@ the iPhone on that team's account.
 - The terminal caret is steady: with a blinking one the app never goes idle and XCTest waits 60 s per keystroke.
 - Fake-host markers the UI tests type or search for contain no I, L or O: they normalise to 1 and 0.
 - The core's `Layout` type clashes with SwiftUI's: write `AtelierCore.Layout` in the app.
-- List rows are lazy: a UI test scrolls to a row (`scrollTo`) and waits for the list to stop before tapping it.
+- List rows are lazy: a UI test scrolls to a row (`scrollTo`) and waits for the list to stop before tapping it; a row
+  past the screen's edge doesn't exist for the test, so give rows an identifier rather than searching for their text.
+- A `Label` reads as its icon's name ("Info", "Warning") in UI tests: give it `.accessibilityElement(children: .ignore)`
+  and its text as the label.
+- `return` followed by an expression on the next line returns that expression: a deliberate break of a `Void` function
+  (to watch a test fail) needs `if true { return }`.
+- The app lock's UI tests switch it with launch arguments: `-FakeHostAppLock`, `-FakeAuthentication`,
+  `-AppLockRelockAfter`.
+- Every bundle whose executable calls a required-reason API carries its own `PrivacyInfo.xcprivacy` (the app, for
+  SwiftTerm's `fstat` too; AtelierCore.framework): uploads without one are refused. For a new target, check `nm -u` and
+  `otool -s __TEXT __objc_methname` on its binary.
+- A Debug build keeps the app's code in `Atelier.debug.dylib` (previews), beside a stub `Atelier`.
+- `Config/Local.xcconfig` and `.tools/` are git-ignored: a new worktree needs copies.
+- Under `set -euo pipefail`, `x=$(cmd | sed …)` ends the script silently when `cmd` fails: add `|| true`.
+  `strings f | grep -q` can fail on SIGPIPE: grep a process substitution instead. `plutil -extract <dict> raw` fails as
+  if the key were missing: use `xml1`.
 - Alert text fields drop accessibility identifiers (`app.alerts.textFields`), and an identifier on a container
   overrides its children's.
 - Async notification-center delegate callbacks crash on a tap: use the completion-handler forms, answered on the main
