@@ -80,6 +80,23 @@ final class WidgetLinkUITests: XCTestCase {
         shot("31-link-new")
     }
 
+    /// Any app can open a link: behind the app lock it waits, and only an unlock lets it act.
+    func testNewSessionLinkWaitsForTheAppLock() throws {
+        // The stand-in for Face ID cancels the lock screen's own ask and approves a tap on Unlock.
+        launch(["-FakeHostAppLock", "YES", "-FakeAuthentication", "YES"])
+        let lockScreen = element("lock-screen")
+        waitFor(lockScreen, timeout: 10)
+        try follow("atelier://new?c=\(computer)&p=p-notes&k=claude")
+        waitFor(lockScreen)
+        XCTAssertFalse(element("terminal").waitForExistence(timeout: 4), "the link acted behind the lock")
+        let unlock = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Unlock with'")).firstMatch
+        waitFor(unlock)
+        unlock.tap()
+        waitUntil({ !lockScreen.exists }, "still locked")
+        waitFor(element("terminal"), timeout: 10)
+        waitUntil({ self.element("terminal-title").label.contains("New session") }, "not the new session's terminal")
+    }
+
     func testNewSessionLinkWhileOfflineSaysSo() throws {
         launch(["-FakeHostUnreachable", "YES", "-LinkWaitSeconds", "2"])
         waitFor(element("connection-status"), timeout: 10)

@@ -1,12 +1,14 @@
 import AtelierCore
 import Foundation
 
-/// Following a link from outside the app (`AtelierLink`): widgets, controls and shortcuts can't act themselves. The
-/// link's computer comes on screen, the app waits for its connection to bring a fresh state (never acting on the one
-/// kept from before the background), then acts. A computer that can't be reached in time is said so, and nothing is
-/// kept to do later.
+/// Following a link from outside the app (`AtelierLink`): widgets, controls and shortcuts can't act themselves. Any app
+/// can open a link, so nothing happens until the app lock is open. Then the link's computer comes on screen, the app
+/// waits for its connection to bring a fresh state (never acting on the one kept from before the background), and
+/// acts, only on what that computer lists. A computer that can't be reached in time is said so, and nothing is kept
+/// to do later.
 extension Router {
     func handle(_ link: AtelierLink, model: AppModel) async {
+        guard await waitUntilUnlocked() else { return }
         // The link takes over the screen: while it waits, the list shows how the connection is going, and what it
         // has to say isn't hidden behind a sheet.
         sheet = nil
@@ -17,7 +19,9 @@ extension Router {
             model.select(connection.id)
         }
         let name = connection.computer.name
-        guard await waitForFreshState(connection) else {
+        // Counted from the unlock: the lock screen may have stayed up for a while.
+        let deadline = ContinuousClock.now + linkWait
+        guard await wait(until: deadline, for: { connection.status == .online && connection.hasFreshState }) else {
             if !Task.isCancelled { alert = Alert(title: "Can't connect", message: "Couldn't reach \(name).") }
             return
         }
@@ -32,7 +36,7 @@ extension Router {
             sheet = nil
             openSessionID = nil
         case .new(_, let project, let kind, let account):
-            await create(in: project, kind: kind, account: account, on: connection)
+            await create(in: project, kind: kind, account: account, on: connection, model: model, deadline: deadline)
         }
     }
 
@@ -49,11 +53,19 @@ extension Router {
         return connection
     }
 
-    /// Whether the connection came online with a state of its own before `linkWait` ran out; false too when a newer
-    /// link took over.
-    private func waitForFreshState(_ connection: ComputerConnection) async -> Bool {
-        let deadline = ContinuousClock.now + linkWait
-        while !(connection.status == .online && connection.hasFreshState) {
+    /// Waits, with no time limit, while the app lock is up (its own Face ID is the gate); false when a newer link took
+    /// over or the app went to the background.
+    private func waitUntilUnlocked() async -> Bool {
+        while lock?.isLocked == true {
+            guard !Task.isCancelled else { return false }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return !Task.isCancelled
+    }
+
+    /// Whether `condition` came true before `deadline`; false too when a newer link took over.
+    private func wait(until deadline: ContinuousClock.Instant, for condition: () -> Bool) async -> Bool {
+        while !condition() {
             guard !Task.isCancelled, ContinuousClock.now < deadline else { return false }
             try? await Task.sleep(for: .milliseconds(50))
         }
@@ -69,11 +81,33 @@ extension Router {
         openTerminal(session)
     }
 
-    private func create(in project: String, kind: SessionKind, account: String?,
-                        on connection: ComputerConnection) async {
+    /// Starts a session as the New session sheet does: only in a project the computer lists, and on an account it
+    /// lists (named only when it isn't the default one; Claude sessions only).
+    private func create(in project: String, kind: SessionKind, account: String?, on connection: ComputerConnection,
+                        model: AppModel, deadline: ContinuousClock.Instant) async {
+        let name = connection.computer.name
+        let title = kind == .claude ? "Can't start the session" : "Can't start the terminal"
+        guard connection.projects.contains(where: { $0.id == project }) else {
+            alert = Alert(title: title, message: "That project isn't on \(name) any more.")
+            return
+        }
+        var named: String?
+        if kind == .claude, let account {
+            // The accounts come with `usage`, after the state: they are waited for within the same time.
+            if connection.accounts.isEmpty {
+                _ = await wait(until: deadline, for: { !connection.accounts.isEmpty })
+                guard !Task.isCancelled, model.selectedConnection === connection else { return }
+            }
+            // Another account than the one asked for would start the session elsewhere: refused, not replaced.
+            guard let listed = connection.accounts.first(where: { $0.id == account }) else {
+                alert = Alert(title: title, message: "That account isn't set up on \(name).")
+                return
+            }
+            // The default account is what Atelier uses anyway: only another one is named.
+            named = listed.isDefault ? nil : listed.id
+        }
         do {
-            // Accounts are for Claude sessions only.
-            let id = try await connection.create(project: project, kind: kind, account: kind == .claude ? account : nil)
+            let id = try await connection.create(project: project, kind: kind, account: named)
             guard !Task.isCancelled else { return }
             sheet = nil
             openTerminal(id)
@@ -82,10 +116,9 @@ extension Router {
             let message = switch error {
             case RequestError.host(_, let text) where !text.isEmpty: text
             case RequestError.host(_, _): "The computer couldn't start it."
-            default: "Couldn't reach \(connection.computer.name)."
+            default: "Couldn't reach \(name)."
             }
-            alert = Alert(title: kind == .claude ? "Can't start the session" : "Can't start the terminal",
-                          message: message)
+            alert = Alert(title: title, message: message)
         }
     }
 }

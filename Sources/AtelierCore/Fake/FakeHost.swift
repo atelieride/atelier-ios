@@ -23,6 +23,8 @@ public final class FakeHost {
         /// The computer never comes to the relay (asleep): a paired device waits for it for good. Pairing isn't
         /// affected.
         public var unreachable = false
+        /// How long after the first `state` the accounts' `usage` comes (a real host may read the limits later).
+        public var usageLag: Duration = .zero
         public init() {}
     }
 
@@ -116,11 +118,12 @@ public final class FakeHost {
 
     var stateJSON: String { Self.encode(StatePayload(projects: projects, sessions: sessions, resumables: resumables)) }
 
-    /// What follows the first `state`: each project's layout, then the accounts' usage.
-    var followUpJSON: [String] {
+    /// What follows the first `state`: each project's layout, then (`usageJSON`) the accounts' usage.
+    var layoutsJSON: [String] {
         projects.map { Self.encode(LayoutPayload(project: $0.id, layout: layouts[$0.id])) }
-            + [Self.encode(UsagePayload(accounts: accounts))]
     }
+
+    var usageJSON: String { Self.encode(UsagePayload(accounts: accounts)) }
 
     static func json(_ object: [String: Any]) -> String {
         let data = try! JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
@@ -535,7 +538,14 @@ public final class FakeHostLink: HostLink {
     /// The first `state`, then each project's layout and the usage, as a real host sends them.
     private func sendState() {
         deliver(host.stateJSON)
-        host.followUpJSON.forEach(deliver)
+        host.layoutsJSON.forEach(deliver)
+        let lag = host.options.usageLag
+        guard lag > .zero else { return deliver(host.usageJSON) }
+        Task { [weak self] in
+            try? await Task.sleep(for: lag)
+            guard let self else { return }
+            self.deliver(self.host.usageJSON)
+        }
     }
 
     private func pair(code: String, options: FakeHost.Options) async {

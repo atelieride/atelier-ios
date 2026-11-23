@@ -7,9 +7,10 @@ import Testing
 @Suite("Links into the app: the router waits for the computer's fresh state, then acts")
 struct LinkActionsTests {
     /// A model paired with a fake host, its connection started.
-    static func paired(unreachable: Bool = false) -> (AppModel, UUID) {
+    static func paired(unreachable: Bool = false, usageLag: Duration = .zero) -> (AppModel, UUID) {
         var options = FakeHostTests.options()
         options.unreachable = unreachable
+        options.usageLag = usageLag
         let host = FakeHost(options: options)
         let id = UUID()
         let record = VaultRecord(
@@ -99,5 +100,62 @@ struct LinkActionsTests {
         try await Task.sleep(for: .milliseconds(400))
         #expect(router.alert == nil)
         #expect(router.openSessionID == nil)
+    }
+
+    // MARK: New sessions: only in listed projects, on listed accounts
+
+    @Test("new: a project the computer doesn't list is refused, and nothing starts")
+    func unknownProjectSaysSo() async throws {
+        let (model, id) = Self.paired()
+        let connection = try #require(model.selectedConnection)
+        let router = Router()
+        await router.handle(.new(computer: id, project: "p-gone", kind: .claude, account: nil), model: model)
+        #expect(router.alert?.message == "That project isn't on Studio Mac any more.")
+        #expect(router.openSessionID == nil)
+        #expect(!connection.sessions.contains { $0.id.hasPrefix("s-new") })
+    }
+
+    @Test("new: an account the computer doesn't list is refused, and nothing starts on another one")
+    func unknownAccountSaysSo() async throws {
+        let (model, id) = Self.paired()
+        let connection = try #require(model.selectedConnection)
+        let router = Router()
+        await router.handle(.new(computer: id, project: "p-notes", kind: .claude, account: "a-gone"), model: model)
+        #expect(router.alert?.message == "That account isn't set up on Studio Mac.")
+        #expect(router.openSessionID == nil)
+        #expect(!connection.sessions.contains { $0.id.hasPrefix("s-new") })
+    }
+
+    @Test("new: the accounts come after the state; a listed one is waited for, then used")
+    func waitsForTheAccounts() async throws {
+        let (model, id) = Self.paired(usageLag: .milliseconds(300))
+        let connection = try #require(model.selectedConnection)
+        let router = Router()
+        await router.handle(.new(computer: id, project: "p-notes", kind: .claude, account: "a-work"), model: model)
+        #expect(router.alert == nil)
+        let opened = try #require(router.openSessionID)
+        #expect(await eventually { connection.sessions.first { $0.id == opened }?.account == "a-work" })
+    }
+
+    // MARK: The app lock
+
+    @Test("a link waits, with no time limit, for the app lock to open; then the connection's wait starts")
+    func waitsForTheAppLock() async throws {
+        let (model, id) = Self.paired()
+        let connection = try #require(model.selectedConnection)
+        let lock = AppLockTests.lock(paired: true)
+        #expect(lock.isLocked)
+        let router = Router()
+        router.lock = lock
+        router.linkWait = .milliseconds(300)
+        router.open(AtelierLink.new(computer: id, project: "p-notes", kind: .claude, account: nil).url, model: model)
+        // Longer than the connection's wait: still nothing done, nothing said.
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(router.alert == nil)
+        #expect(router.openSessionID == nil)
+        #expect(!connection.sessions.contains { $0.id.hasPrefix("s-new") })
+        await lock.unlock()
+        #expect(await eventually { router.openSessionID?.hasPrefix("s-new") == true })
+        #expect(router.alert == nil)
     }
 }

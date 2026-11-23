@@ -63,11 +63,13 @@ struct AtelierApp: App {
     private func boot() {
         let model = AppServices.makeModel(options)
         // The model's defaults: the fake host's are wiped at each launch, so a UI test's toggle never outlives it.
-        lock = AppLock(defaults: model.environment.defaults, suppressed: options.disableAppLock,
-                       paired: !model.computers.isEmpty, authenticator: options.authenticator,
-                       relockAfter: options.relockAfter)
+        let lock = AppLock(defaults: model.environment.defaults, suppressed: options.disableAppLock,
+                           paired: !model.computers.isEmpty, authenticator: options.authenticator,
+                           relockAfter: options.relockAfter)
+        self.lock = lock
         router.showsOnboarding = model.computers.isEmpty
         router.linkWait = options.linkWait
+        router.lock = lock
         self.model = model
         delegate.notifications.attach(model: model, router: router, enabled: !options.disableNotifications)
         if let store = AppServices.widgetStore(options) {
@@ -144,6 +146,8 @@ final class Router {
     var pairingAnotherPath: [PairingRoute] = []
     var alert: Alert?
     @ObservationIgnored var linkWait = Router.linkWait
+    /// The app lock: a link acts only once it is open.
+    @ObservationIgnored var lock: AppLock?
     /// The link from outside being followed; a newer one replaces it.
     @ObservationIgnored private var following: Task<Void, Never>?
     /// The explanation before asking for notification permission, after the first pairing.
