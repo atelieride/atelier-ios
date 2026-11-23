@@ -43,6 +43,11 @@ extension Router {
             sheet = nil
             openSessionID = nil
         case .new(_, let project, let kind, let account):
+            // No project named: the app asks, as its own "+" does, and starts nothing by itself.
+            guard !project.isEmpty else {
+                sheet = .newSession(NewSessionTarget(kind: kind))
+                return
+            }
             await create(in: project, kind: kind, account: account, on: connection, model: model, deadline: deadline)
         }
     }

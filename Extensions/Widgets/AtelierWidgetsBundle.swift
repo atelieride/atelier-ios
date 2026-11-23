@@ -10,6 +10,8 @@ struct AtelierWidgetsBundle: WidgetBundle {
         OverviewWidget()
         SessionsWidget()
         SessionWidget()
+        NewSessionWidget()
+        UsageWidget()
     }
 }
 
@@ -88,5 +90,56 @@ struct SessionWidget: Widget {
         .description("One session: what it does now and how it ended.")
         .supportedFamilies([.systemSmall])
         .contentMarginsDisabled()
+    }
+}
+
+/// Shortcuts that start Claude or a terminal in a project (the first projects until the choice of tiles comes with the
+/// configurable widgets); "Other…" asks in the app.
+struct NewSessionWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: WidgetKind.newSession, provider: SnapshotProvider()) { entry in
+            NewSessionFace(entry: entry)
+        }
+        .configurationDisplayName("New session")
+        .description("Start Claude or a terminal in a project with one tap.")
+        .supportedFamilies([.systemSmall, .systemMedium])
+        .contentMarginsDisabled()
+    }
+}
+
+private struct NewSessionFace: View {
+    let entry: SnapshotEntry
+    @Environment(\.widgetFamily) private var family
+
+    var body: some View {
+        switch family {
+        case .systemMedium: LauncherMedium(entry: entry, family: family)
+        default: LauncherSmall(entry: entry, family: family)
+        }
+    }
+}
+
+/// The five-hour and seven-day limits of Claude: the default account (small), or two accounts (medium).
+struct UsageWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: WidgetKind.usage, provider: SnapshotProvider()) { entry in
+            UsageFace(entry: entry)
+        }
+        .configurationDisplayName("Claude usage")
+        .description("How much of your Claude limits is used, and when they reset.")
+        .supportedFamilies([.systemSmall, .systemMedium])
+        .contentMarginsDisabled()
+    }
+}
+
+private struct UsageFace: View {
+    let entry: SnapshotEntry
+    @Environment(\.widgetFamily) private var family
+
+    var body: some View {
+        switch family {
+        case .systemMedium: UsageMedium(entry: entry, family: family)
+        default: UsageSmall(entry: entry, family: family)
+        }
     }
 }

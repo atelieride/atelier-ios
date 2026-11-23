@@ -107,6 +107,17 @@ final class WidgetLinkUITests: XCTestCase {
         shot("31-link-new")
     }
 
+    /// "Other…" on a widget opens `atelier://new` without a project: the app asks, in the New session sheet, and
+    /// starts nothing by itself.
+    func testNewLinkWithoutProjectOpensTheSheet() throws {
+        launch()
+        waitFor(element("session-s-polish"), timeout: 10)
+        try follow("atelier://new?c=\(computer)&k=claude")
+        waitFor(element("new-session-start"), timeout: 10)
+        XCTAssertFalse(element("terminal-title").waitForExistence(timeout: 2), "the link started a session by itself")
+        shot("31c-link-new-ask")
+    }
+
     /// Any app can open a link: behind the app lock it waits, and only an unlock lets it act.
     func testNewSessionLinkWaitsForTheAppLock() throws {
         // The stand-in for Face ID cancels the lock screen's own ask and approves a tap on Unlock.

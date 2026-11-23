@@ -17,6 +17,11 @@ enum WidgetFixtures {
         case "crowded": crowded(at: now)
         case "stale": stale(at: now)
         case "noSessions": noSessions(at: now)
+        case "longNames": longNames(at: now)
+        case "nearLimit": nearLimit(at: now)
+        case "oneWindow": oneWindow(at: now)
+        case "noLimits": noLimits(at: now)
+        case "oneAccount": oneAccount(at: now)
         default: nil
         }
     }
@@ -126,6 +131,60 @@ enum WidgetFixtures {
         snapshot.sessions = []
         return snapshot
     }
+
+    /// Projects with long names, and a long account name: tiles must truncate, not overflow.
+    static func longNames(at now: Date) -> WidgetSnapshot {
+        var snapshot = sample(at: now)
+        snapshot.projects = [
+            Project(id: "p-aurora", name: "aurora-web-design-system", color: 1, open: true),
+            Project(id: "p-relay", name: "relay", color: 2, open: true),
+            Project(id: "p-ios", name: "ios-app-for-the-whole-team", color: nil, open: true),
+            Project(id: "p-site", name: "site", color: 3, open: false),
+        ]
+        snapshot.accounts[1].name = "Work account with a long name"
+        return snapshot
+    }
+
+    /// The default account close to both limits.
+    static func nearLimit(at now: Date) -> WidgetSnapshot {
+        var snapshot = sample(at: now)
+        snapshot.accounts[0].fiveHour?.pct = 91
+        snapshot.accounts[0].sevenDay?.pct = 80
+        return snapshot
+    }
+
+    /// The default account without its seven-day limit.
+    static func oneWindow(at now: Date) -> WidgetSnapshot {
+        var snapshot = sample(at: now)
+        snapshot.accounts[0].sevenDay = nil
+        return snapshot
+    }
+
+    /// Accounts that reported no limit yet.
+    static func noLimits(at now: Date) -> WidgetSnapshot {
+        var snapshot = sample(at: now)
+        for index in snapshot.accounts.indices {
+            snapshot.accounts[index].fiveHour = nil
+            snapshot.accounts[index].sevenDay = nil
+        }
+        return snapshot
+    }
+
+    /// One account only.
+    static func oneAccount(at now: Date) -> WidgetSnapshot {
+        var snapshot = sample(at: now)
+        snapshot.accounts = [snapshot.accounts[0]]
+        return snapshot
+    }
+
+    /// A New session widget's six tiles: Claude in three projects (one on the Work account), terminals in two.
+    static let mediumShortcuts = [
+        LaunchShortcut(project: "p-aurora", kind: .claude, account: nil),
+        LaunchShortcut(project: "p-relay", kind: .claude, account: "a-work"),
+        LaunchShortcut(project: "p-ios", kind: .claude, account: nil),
+        LaunchShortcut(project: "p-site", kind: .terminal, account: nil),
+        LaunchShortcut(project: "p-aurora", kind: .terminal, account: nil),
+    ]
 
     /// The sample as it was 25 minutes ago, the computer offline since.
     static func stale(at now: Date) -> WidgetSnapshot {

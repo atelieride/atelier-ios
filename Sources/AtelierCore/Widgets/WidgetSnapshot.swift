@@ -157,6 +157,12 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
 
     public func project(_ id: String) -> Project? { projects.first { $0.id == id } }
 
+    /// The shortcuts a New session widget shows before the person picks: Claude, on the default account, in each of
+    /// the first `n` projects.
+    public func defaultShortcuts(_ n: Int) -> [LaunchShortcut] {
+        projects.prefix(max(n, 0)).map { LaunchShortcut(project: $0.id, kind: .claude, account: nil) }
+    }
+
     public var defaultAccount: Account? { accounts.first { $0.isDefault } ?? accounts.first }
 
     public func isStale(at date: Date) -> Bool {
@@ -197,5 +203,19 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
                 section: section, detail: notice.body, lastMessageAt: notice.at, enteredAt: nowMs))
         }
         return next
+    }
+}
+
+/// One tile of a New session widget: a project, Claude or a terminal there, and the account Claude starts on (nil: the
+/// default one).
+public struct LaunchShortcut: Hashable, Codable, Sendable {
+    public var project: String
+    public var kind: SessionKind
+    public var account: String?
+
+    public init(project: String, kind: SessionKind, account: String? = nil) {
+        self.project = project
+        self.kind = kind
+        self.account = account
     }
 }

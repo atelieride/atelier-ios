@@ -91,6 +91,9 @@ enum Aurora {
     static let widgetDivider = Color.white.opacity(0.09)
     /// Quiet controls on a widget (Deny, the arrow's disc) and empty tracks.
     static let widgetControl = Color.white.opacity(0.08)
+    /// A shortcut's tile on a widget, and the outline of the one that asks instead (Other…).
+    static let widgetTile = Color.white.opacity(0.05)
+    static let widgetOutline = Color.white.opacity(0.10)
     /// The well a request sits in.
     static let widgetWell = bg0.opacity(0.45)
     /// Under a widget in the gallery, as the Home Screen lifts it.

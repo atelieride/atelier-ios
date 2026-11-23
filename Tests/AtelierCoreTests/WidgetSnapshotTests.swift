@@ -99,6 +99,16 @@ struct WidgetSnapshotTests {
         #expect(item.answerableWait == nil)
     }
 
+    @Test func defaultShortcutsTakeTheFirstProjects() {
+        let projects = (1...8).map { Project(id: "p\($0)", name: "n\($0)", color: $0, open: true) }
+        var snapshot = Self.snapshot([])
+        snapshot.projects = projects
+        #expect(snapshot.defaultShortcuts(5) == projects.prefix(5).map { LaunchShortcut(project: $0.id, kind: .claude, account: nil) })
+        // Fewer projects than asked: all of them; none asked: none.
+        #expect(Self.snapshot([]).defaultShortcuts(6).count == 1)
+        #expect(snapshot.defaultShortcuts(0).isEmpty)
+    }
+
     @Test func staleAfterTenMinutes() {
         let snap = Self.snapshot([])
         #expect(!snap.isStale(at: Self.now.addingTimeInterval(599)))

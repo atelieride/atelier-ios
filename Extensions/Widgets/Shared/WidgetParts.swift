@@ -16,6 +16,8 @@ struct SnapshotEntry: TimelineEntry {
     var requestIndex = 0
     /// The session a Session widget shows (its id); nil: `defaultPinned`.
     var pinned: String?
+    /// The tiles a New session widget shows; nil: Claude in the first projects (`defaultShortcuts`).
+    var shortcuts: [LaunchShortcut]?
 }
 
 enum WidgetKind {
@@ -23,6 +25,8 @@ enum WidgetKind {
     static let overview = "dev.useatelier.ios.widget.overview"
     static let sessions = "dev.useatelier.ios.widget.sessions"
     static let session = "dev.useatelier.ios.widget.session"
+    static let newSession = "dev.useatelier.ios.widget.new-session"
+    static let usage = "dev.useatelier.ios.widget.usage"
 }
 
 // MARK: Time
@@ -38,6 +42,20 @@ enum WidgetTime {
         case ..<86_400: return "\(Int(seconds / 3600))h"
         default: return "\(Int(seconds / 86_400))d"
         }
+    }
+
+    /// What is left until `ms` (milliseconds since 1970): "3d 4h", "2h 14m", "47m"; whole units stand alone ("5d",
+    /// "2h"); "now" once it has passed or is under a minute away.
+    static func remaining(until ms: Double, at date: Date) -> String {
+        let minutes = Int(((ms / 1000 - date.timeIntervalSince1970) / 60).rounded())
+        guard minutes >= 1 else { return "now" }
+        let (days, hours, rest) = (minutes / 1440, minutes % 1440 / 60, minutes % 60)
+        func pair(_ big: Int, _ bigUnit: String, _ small: Int, _ smallUnit: String) -> String {
+            small == 0 ? "\(big)\(bigUnit)" : "\(big)\(bigUnit) \(small)\(smallUnit)"
+        }
+        if days > 0 { return pair(days, "d", hours, "h") }
+        if hours > 0 { return pair(hours, "h", rest, "m") }
+        return "\(rest)m"
     }
 
     /// "Updated 25m ago": how old the snapshot is.
@@ -256,13 +274,15 @@ struct PairYourMac: View {
 /// What a widget's background says: amber while sessions wait, green when all is clear, violet before a pairing.
 enum WidgetTone {
     case plain, waiting, clear, pairing
+    /// The one big New session button: a violet rim.
+    case launch
     /// A pinned session's state: its color glows from the top-trailing corner and tints the rim.
     case session(Color)
 
     /// The glow in the widget's top corner (leading, or trailing for a session) and its strength.
     var glow: (color: Color, opacity: Double, trailing: Bool)? {
         switch self {
-        case .plain: nil
+        case .plain, .launch: nil
         case .waiting: (Aurora.waiting, 0.22, false)
         case .clear: (Aurora.done, 0.16, false)
         case .pairing: (Aurora.violet, 0.24, false)
@@ -273,6 +293,7 @@ enum WidgetTone {
     var rim: Color {
         switch self {
         case .waiting: Aurora.waiting.opacity(0.28)
+        case .launch: Aurora.violetSoft.opacity(0.24)
         case .session(let color): color.opacity(0.22)
         default: Aurora.widgetRim
         }

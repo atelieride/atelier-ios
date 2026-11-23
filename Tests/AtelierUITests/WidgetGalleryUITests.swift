@@ -125,4 +125,39 @@ final class WidgetGalleryUITests: XCTestCase {
         XCTAssertTrue(shows("Pair your Mac", in: widget("gallery-session-small-empty")))
         shot("43-session")
     }
+
+    func testLaunchersAndUsage() {
+        launch(section: "new-session")
+        // Medium: up to six tiles, each a link; the last, "Other…", asks in the app.
+        let medium = widget("gallery-new-session-medium-sample")
+        XCTAssertEqual(medium.links.count, 6)
+        XCTAssertTrue(medium.links["Other…"].exists)
+        XCTAssertTrue(shows("Claude · Work", in: medium))
+        XCTAssertTrue(shows("Terminal", in: medium))
+        // Small: four tiles, or one big button.
+        XCTAssertEqual(widget("gallery-new-session-small-sample").links.count, 4)
+        let one = widget("gallery-new-session-small-oneButton")
+        XCTAssertEqual(one.links.count, 1)
+        XCTAssertTrue(shows("aurora-web · Claude", in: one))
+        XCTAssertTrue(shows("Pair your Mac", in: widget("gallery-new-session-small-empty")))
+        shot("44-new-session")
+        reveal("gallery-new-session-medium-longNames")
+        shot("44-new-session-2")
+
+        launch(section: "usage")
+        // The rings of one account, the bars of two; amber from 80%; reset times from the entry's date.
+        let small = widget("gallery-usage-small-sample")
+        XCTAssertTrue(shows("34%", in: small))
+        XCTAssertTrue(shows("2h 14m", in: small))
+        let usage = widget("gallery-usage-medium-sample")
+        XCTAssertTrue(shows("82%", in: usage))
+        XCTAssertTrue(shows("47m", in: usage))
+        XCTAssertTrue(shows("Work", in: usage))
+        XCTAssertTrue(shows("No data yet", in: widget("gallery-usage-small-noLimits")))
+        XCTAssertTrue(shows("No data yet", in: widget("gallery-usage-medium-noLimits")))
+        XCTAssertTrue(shows("Pair your Mac", in: widget("gallery-usage-small-empty")))
+        shot("45-usage")
+        reveal("gallery-usage-medium-oneAccount")
+        shot("45-usage-2")
+    }
 }

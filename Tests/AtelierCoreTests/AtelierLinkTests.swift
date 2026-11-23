@@ -49,6 +49,17 @@ struct AtelierLinkTests {
             == .new(computer: nil, project: "p-notes", kind: .terminal, account: nil))
     }
 
+    @Test("a new link without a project asks in the app: the project may be absent or empty")
+    func newWithoutProjectAsksInTheApp() throws {
+        let asking = AtelierLink.new(computer: nil, project: "", kind: .claude, account: nil)
+        #expect(asking.url.absoluteString == "atelier://new?k=claude")
+        #expect(AtelierLink.parse(asking.url) == asking)
+        #expect(AtelierLink.parse(try #require(URL(string: "atelier://new?p=&k=claude"))) == asking)
+        #expect(AtelierLink.parse(try #require(URL(string: "atelier://new?k=claude"))) == asking)
+        // The kind is still needed.
+        #expect(AtelierLink.parse(try #require(URL(string: "atelier://new"))) == nil)
+    }
+
     @Test("pairing links, other links and other schemes aren't widget links", arguments: [
         "atelier://pair?v=1&c=7K4Q9MXD2HTR&r=http%3A%2F%2Flocalhost%3A8787&k=\(String(repeating: "A", count: 43))",
         "atelier://settings",
@@ -65,8 +76,6 @@ struct AtelierLinkTests {
         "atelier://open?c=6F9619FF-8B86-D011-B42D-00C04FC964FF&s=",
         "atelier://open?c=not-a-uuid&s=s-1",
         "atelier://needs?c=not-a-uuid",
-        "atelier://new?k=claude",
-        "atelier://new?p=&k=claude",
         "atelier://new?p=p-1",
         "atelier://new?p=p-1&k=vim",
         "atelier://answer?c=6F9619FF-8B86-D011-B42D-00C04FC964FF&s=s-1&choice=allow",

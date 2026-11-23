@@ -48,6 +48,27 @@ struct WidgetGallery: View {
             ]) { entry, family in
                 AnyView(SessionSmall(entry: entry, family: family))
             },
+            GalleryWidget(id: "new-session", title: "New session", variants: [
+                (.systemSmall, "sample", 0), (.systemSmall, "oneButton", 0),
+                (.systemMedium, "sample", 0), (.systemSmall, "longNames", 0), (.systemSmall, "empty", 0),
+                (.systemMedium, "longNames", 0), (.systemMedium, "noSessions", 0), (.systemMedium, "empty", 0),
+            ]) { entry, family in
+                family == .systemMedium
+                    ? AnyView(LauncherMedium(entry: entry, family: family))
+                    : AnyView(LauncherSmall(entry: entry, family: family))
+            },
+            GalleryWidget(id: "usage", title: "Claude usage", variants: [
+                (.systemSmall, "sample", 0), (.systemSmall, "nearLimit", 0),
+                (.systemMedium, "sample", 0), (.systemMedium, "oneAccount", 0),
+                (.systemSmall, "oneWindow", 0), (.systemSmall, "noLimits", 0),
+                (.systemMedium, "oneWindow", 0), (.systemMedium, "noLimits", 0),
+                (.systemSmall, "stale", 0), (.systemSmall, "empty", 0),
+                (.systemMedium, "stale", 0), (.systemMedium, "empty", 0),
+            ]) { entry, family in
+                family == .systemMedium
+                    ? AnyView(UsageMedium(entry: entry, family: family))
+                    : AnyView(UsageSmall(entry: entry, family: family))
+            },
         ]
     }
 
@@ -106,10 +127,19 @@ private struct GalleryWidget: Identifiable {
         variants.map { family, name, requestIndex in
             // "question" is the sample with its arrow moved on once: the canvas's second request.
             // "ready" is the sample with the finished session pinned.
-            let fixture = ["question", "ready"].contains(name) ? "sample" : name
+            // "oneButton" is the sample with one shortcut, which makes the small launcher one big button.
+            let fixture = ["question", "ready", "oneButton"].contains(name) ? "sample" : name
+            var shortcuts: [LaunchShortcut]?
+            if id == "new-session" {
+                if name == "oneButton" {
+                    shortcuts = Array(WidgetFixtures.mediumShortcuts.prefix(1))
+                } else if family == .systemMedium {
+                    shortcuts = WidgetFixtures.mediumShortcuts
+                }
+            }
             return GalleryCase(widget: id, family: family, name: name, entry: SnapshotEntry(
                 date: now, snapshot: WidgetFixtures.named(fixture, at: now), requestIndex: requestIndex,
-                pinned: name == "ready" ? "s-reconnect" : nil))
+                pinned: name == "ready" ? "s-reconnect" : nil, shortcuts: shortcuts))
         }
     }
 }
