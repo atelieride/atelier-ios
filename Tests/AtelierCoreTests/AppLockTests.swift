@@ -139,16 +139,25 @@ struct AppLockTests {
                 relockAfter: 0, confirmGrace: confirmGrace)
     }
 
+    static let reason = "Allow Bash npm test for Refactor the sidebar?"
+
     @Test("an answer from outside the app asks even while unlocked, and the prompt decides")
     func confirmAsksWhileUnlocked() async {
         let asks = Asks()
         let approving = Self.counting(asks, paired: false)
         #expect(!approving.isLocked)
-        #expect(await approving.confirm("Allow Bash npm test for Refactor the sidebar?"))
+        #expect(await approving.confirm(Self.reason) == .success)
         #expect(await asks.count == 1)
         let cancelling = Self.counting(asks, paired: false, answer: .failure(nil))
-        #expect(await cancelling.confirm("Allow Bash npm test for Refactor the sidebar?") == false)
+        #expect(await cancelling.confirm(Self.reason) == .failure(nil))
         #expect(await asks.count == 2)
+    }
+
+    @Test("a prompt that fails (not a cancel) hands its message to the sheet")
+    func confirmFailureSaysWhy() async {
+        let asks = Asks()
+        let lock = Self.counting(asks, paired: false, answer: .failure("Couldn't unlock. Try again."))
+        #expect(await lock.confirm(Self.reason) == .failure("Couldn't unlock. Try again."))
     }
 
     @Test("with the lock turned off in Settings it still asks")
@@ -156,37 +165,48 @@ struct AppLockTests {
         let asks = Asks()
         let lock = Self.counting(asks, answer: .failure(nil))
         lock.isEnabled = false
-        #expect(await lock.confirm("Deny Bash npm test for Refactor the sidebar?") == false)
+        #expect(await lock.confirm(Self.reason) == .failure(nil))
         #expect(await asks.count == 1)
     }
 
-    @Test("the Face ID that just unlocked the app counts, automatic or tapped, for a while only")
-    func unlockCountsForAWhile() async {
+    @Test("the Face ID that just unlocked the app counts for one answer, automatic or tapped, for a while only")
+    func unlockCountsOnce() async {
         let asks = Asks()
         let lock = Self.counting(asks)
         await lock.unlock()
         #expect(await asks.count == 1)
-        #expect(await lock.confirm("Allow Bash npm test for Refactor the sidebar?", automatic: true))
-        #expect(await lock.confirm("Allow Bash npm test for Refactor the sidebar?"))
+        #expect(await lock.confirm(Self.reason, automatic: true) == .success)
         #expect(await asks.count == 1, "asked again right after the unlock")
+        // One Face ID per answer: the next one asks, automatic or tapped.
+        #expect(await lock.confirm(Self.reason, automatic: true) == .success)
+        #expect(await asks.count == 2, "the unlock counted twice")
+        #expect(await lock.confirm(Self.reason) == .success)
+        #expect(await asks.count == 3)
+        // A tap right after the unlock uses it up as well.
+        let tapped = Self.counting(asks)
+        await tapped.unlock()
+        #expect(await tapped.confirm(Self.reason) == .success)
+        #expect(await asks.count == 4)
+        #expect(await tapped.confirm(Self.reason) == .success)
+        #expect(await asks.count == 5)
         // Past the grace: asked again.
         let later = Self.counting(asks, confirmGrace: .zero)
         await later.unlock()
-        #expect(await later.confirm("Allow Bash npm test for Refactor the sidebar?"))
-        #expect(await asks.count == 3)
+        #expect(await later.confirm(Self.reason) == .success)
+        #expect(await asks.count == 7)
         // A failed unlock counts for nothing.
         let failed = Self.counting(asks, answer: .failure(nil))
         await failed.unlock()
-        #expect(await failed.confirm("Allow Bash npm test for Refactor the sidebar?") == false)
-        #expect(await asks.count == 5)
+        #expect(await failed.confirm(Self.reason) == .failure(nil))
+        #expect(await asks.count == 9)
     }
 
     @Test("without a device passcode iOS can't ask: a tap on the sheet confirms, its own ask on appearing doesn't")
     func confirmWithoutAPasscode() async {
         let asks = Asks()
         let lock = Self.counting(asks, available: false, answer: .failure(nil))
-        #expect(await lock.confirm("Allow Bash npm test for Refactor the sidebar?", automatic: true) == false)
-        #expect(await lock.confirm("Allow Bash npm test for Refactor the sidebar?"))
+        #expect(await lock.confirm(Self.reason, automatic: true) == .failure(nil))
+        #expect(await lock.confirm(Self.reason) == .success)
         #expect(await asks.count == 0)
     }
 
@@ -194,7 +214,15 @@ struct AppLockTests {
     func standInConfirms() async {
         let lock = AppLock(defaults: UserDefaults(suiteName: "tests.\(UUID().uuidString)")!, suppressed: true,
                            paired: true, authenticator: .standIn, relockAfter: 0)
-        #expect(await lock.confirm("Allow Bash npm test for Refactor the sidebar?", automatic: true) == false)
-        #expect(await lock.confirm("Allow Bash npm test for Refactor the sidebar?"))
+        #expect(await lock.confirm(Self.reason, automatic: true) == .failure(nil))
+        #expect(await lock.confirm(Self.reason) == .success)
+    }
+
+    @Test("the failing stand-in cancels the sheet's own ask and fails a tap with the system's message")
+    func failingStandInConfirms() async {
+        let lock = AppLock(defaults: UserDefaults(suiteName: "tests.\(UUID().uuidString)")!, suppressed: true,
+                           paired: true, authenticator: .failingStandIn, relockAfter: 0)
+        #expect(await lock.confirm(Self.reason, automatic: true) == .failure(nil))
+        #expect(await lock.confirm(Self.reason) == .failure("Couldn't unlock. Try again."))
     }
 }

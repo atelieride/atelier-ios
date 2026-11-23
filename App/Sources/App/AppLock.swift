@@ -11,8 +11,10 @@ import SwiftUI
 final class AppLock {
     static let enabledKey = "appLockEnabled"
     nonisolated static let relockAfter: TimeInterval = 60
-    /// How long the Face ID that unlocked the app also confirms an answer given from outside it.
+    /// How long the Face ID that unlocked the app also confirms the first answer given from outside it.
     nonisolated static let confirmGrace: Duration = .seconds(10)
+    /// What a prompt that failed (not a cancel) says, on the lock screen and in the answer sheet.
+    nonisolated static let failureMessage = "Couldn't unlock. Try again."
 
     /// Who answers the lock: the system's prompt, or a stand-in for UI tests.
     struct Authenticator: Sendable {
@@ -29,6 +31,10 @@ final class AppLock {
         /// seen) and approves a tap on Unlock, Allow or Deny.
         static let standIn = Authenticator(isAvailable: { true },
                                            authenticate: { _, automatic in automatic ? .failure(nil) : .success })
+        /// UI tests: as `standIn`, but a tap fails as a face that isn't recognised does.
+        static let failingStandIn = Authenticator(isAvailable: { true }, authenticate: { _, automatic in
+            .failure(automatic ? nil : AppLock.failureMessage)
+        })
         #endif
     }
 
@@ -53,7 +59,8 @@ final class AppLock {
     @ObservationIgnored private let relockDelay: TimeInterval
     @ObservationIgnored private let confirmGrace: Duration
     @ObservationIgnored private var backgroundedAt: Date?
-    /// When `unlock()` last succeeded: a monotonic clock, so setting the time back doesn't stretch the grace.
+    /// When `unlock()` last succeeded, until an answer's confirmation uses it: a monotonic clock, so setting the time
+    /// back doesn't stretch the grace.
     @ObservationIgnored private var unlockedAt: ContinuousClock.Instant?
 
     init(defaults: UserDefaults = .standard, suppressed: Bool, paired: Bool, authenticator: Authenticator = .system,
@@ -131,18 +138,22 @@ final class AppLock {
         }
     }
 
-    /// Confirms an Allow or Deny given from outside the app (a widget's): every one passes through Face ID, so this
-    /// asks even while unlocked and with the lock turned off, unless `unlock()` succeeded within the last 10 s (that
-    /// Face ID counts). Without a device passcode iOS can't ask: a tap on the sheet is the confirmation, so the
-    /// sheet's own ask as it appears confirms nothing. `automatic`: that ask, not a tap.
-    func confirm(_ reason: String, automatic: Bool = false) async -> Bool {
-        if let unlockedAt, ContinuousClock.now - unlockedAt < confirmGrace { return true }
-        guard authenticator.isAvailable() else { return !automatic }
-        if case .success = await authenticator.authenticate(reason, automatic) { return true }
-        return false
+    /// Confirms an Allow or Deny given from outside the app (a widget's): one Face ID per answer, so this asks even
+    /// while unlocked and with the lock turned off. The Face ID of an `unlock()` within the last 10 s counts for the
+    /// first answer after it only. Without a device passcode iOS can't ask: a tap on the sheet is the confirmation, so
+    /// the sheet's own ask as it appears confirms nothing. `automatic`: that ask, not a tap. A failure carries what to
+    /// say; a cancel (nil) says nothing.
+    func confirm(_ reason: String, automatic: Bool = false) async -> Outcome {
+        if let unlockedAt {
+            self.unlockedAt = nil
+            if ContinuousClock.now - unlockedAt < confirmGrace { return .success }
+        }
+        guard authenticator.isAvailable() else { return automatic ? .failure(nil) : .success }
+        return await authenticator.authenticate(reason, automatic)
     }
 
-    enum Outcome: Sendable {
+    /// `failure(nil)`: cancelled, nothing to say.
+    enum Outcome: Sendable, Equatable {
         case success
         case failure(String?)
     }
@@ -161,7 +172,7 @@ final class AppLock {
                             || error.code == .systemCancel {
                     continuation.resume(returning: .failure(nil))
                 } else {
-                    continuation.resume(returning: .failure("Couldn't unlock. Try again."))
+                    continuation.resume(returning: .failure(AppLock.failureMessage))
                 }
             }
         }

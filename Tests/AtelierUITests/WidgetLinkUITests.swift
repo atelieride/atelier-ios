@@ -24,6 +24,12 @@ final class WidgetLinkUITests: XCTestCase {
         app.open(try XCTUnwrap(URL(string: link)))
     }
 
+    /// Opens a link through the system into the app as it runs: `XCUIApplication.open` launches the app afresh,
+    /// which would drop what the running one holds (an unlock).
+    private func followInPlace(_ link: String) throws {
+        XCUIDevice.shared.system.open(try XCTUnwrap(URL(string: link)))
+    }
+
     /// Keeps a screenshot in the result bundle (scripts export them to look at).
     private func shot(_ name: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -140,9 +146,10 @@ final class WidgetLinkUITests: XCTestCase {
     }
 
     /// Follows an answer link. The stand-in for Face ID cancels the sheet's own ask (so the sheet stays to be seen)
-    /// and approves a tap.
-    private func openAnswerSheet(_ choice: String, wait: String = "w-refactor-1") throws -> XCUIElement {
-        launch(["-FakeAuthentication", "YES"])
+    /// and approves a tap (or, with `failing`, fails it as a face that isn't recognised does).
+    private func openAnswerSheet(_ choice: String, wait: String = "w-refactor-1",
+                                 failing: Bool = false) throws -> XCUIElement {
+        launch(failing ? ["-FakeAuthenticationFails", "YES"] : ["-FakeAuthentication", "YES"])
         waitFor(element("session-s-polish"), timeout: 10)
         try follow(answerLink(choice, wait: wait))
         let sheet = element("answer-sheet")
@@ -207,9 +214,26 @@ final class WidgetLinkUITests: XCTestCase {
         waitFor(element("session-bar").descendants(matching: .any)["allow-s-refactor"].firstMatch)
     }
 
-    /// Behind the app lock, the Face ID that unlocks the app counts for the answer: the sheet's own ask (which the
-    /// stand-in cancels) isn't needed, the answer goes at once.
-    func testAnswerLinkBehindTheLockCountsTheUnlock() throws {
+    /// A Face ID that fails (not a cancel) says so in the sheet, and nothing is sent: another tap can try again.
+    func testAFailedFaceIDSaysSo() throws {
+        let sheet = try openAnswerSheet("allow", failing: true)
+        let allow = element("answer-allow")
+        waitFor(allow)
+        waitUntil({ allow.isEnabled }, "Allow stayed busy")
+        XCTAssertFalse(element("answer-error").exists, "the sheet's own ask was cancelled, not failed")
+        allow.tap()
+        let error = element("answer-error")
+        waitFor(error)
+        XCTAssertEqual(error.label, "Couldn't unlock. Try again.")
+        XCTAssertTrue(sheet.exists, "the sheet went")
+        waitUntil({ allow.isEnabled }, "Allow stayed busy")
+        shot("32c-answer-failed")
+        XCTAssertFalse(element("toast").exists, "something was sent")
+    }
+
+    /// Behind the app lock, the Face ID that unlocks the app counts for one answer: the sheet's own ask (which the
+    /// stand-in cancels) isn't needed, the answer goes at once. The next answer asks for Face ID again.
+    func testAnswerLinkBehindTheLockCountsTheUnlockOnce() throws {
         launch(["-FakeHostAppLock", "YES", "-FakeAuthentication", "YES"])
         let lockScreen = element("lock-screen")
         waitFor(lockScreen, timeout: 10)
@@ -222,6 +246,28 @@ final class WidgetLinkUITests: XCTestCase {
         waitFor(toast, timeout: 10)
         XCTAssertTrue(toast.label.contains("Allowed · Refactor the sidebar"), toast.label)
         waitUntil({ !self.element("answer-sheet").exists }, "the sheet stayed")
+
+        // At once (well within the unlock's 10 s), another widget's Deny, for Migrate keychain items' request as the
+        // list shows it: the unlock was used up, so the sheet's own ask (cancelled) can't send it; it waits for a tap.
+        try followInPlace("atelier://answer?c=\(computer)&s=s-migrate&w=w-migrate-1&choice=deny")
+        let second = element("answer-sheet")
+        waitFor(second, timeout: 10)
+        XCTAssertTrue(second.label.contains("Migrate keychain items"), second.label)
+        let deny = element("answer-deny")
+        waitFor(deny)
+        waitUntil({ deny.isEnabled }, "Deny stayed busy")
+        // Long enough for an answer sent by itself to come back refused (the Mac's request has moved on).
+        RunLoop.current.run(until: Date().addingTimeInterval(2))
+        XCTAssertTrue(deny.exists && deny.isEnabled, "the second answer didn't wait for a tap")
+        XCTAssertFalse(element("answer-changed").exists, "the second answer was sent without Face ID")
+        // A tap confirms; the Mac has moved on to another request, so the sheet says the request changed.
+        deny.tap()
+        let changed = element("answer-changed")
+        waitFor(changed)
+        XCTAssertTrue(changed.label.contains("The request changed"), changed.label)
+        element("answer-cancel").tap()
+        waitUntil({ !second.exists }, "the sheet stayed")
+        // The first answer went: its row works on.
         expectAnswered("working")
     }
 }

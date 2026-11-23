@@ -12,6 +12,7 @@ import UIKit
 ///   -FakeHostAppLock YES  keep the app lock with the fake host (to see it ask for Face ID or Touch ID)
 ///   -FakeAuthentication YES     the lock asks a stand-in instead of Face ID (UI tests): it cancels the lock
 ///                               screen's and the answer sheet's own asks and approves a tap on Unlock, Allow or Deny
+///   -FakeAuthenticationFails YES   the same stand-in, but a tap fails as a face that isn't recognised does
 ///   -AppLockRelockAfter <s>     lock again after that many seconds in the background instead of a minute
 ///   -FakeHostPushKey <b64url>   with -FakeHostPaired: the paired computer's push key, in the shared keychain, so a
 ///                               simulated push sealed with it opens (scripts/push-check.sh)
@@ -47,6 +48,7 @@ struct LaunchOptions {
             || (options.useFakeHost && !defaults.bool(forKey: "FakeHostAppLock"))
         options.disableNotifications = defaults.bool(forKey: "DisableNotifications")
         if defaults.bool(forKey: "FakeAuthentication") { options.authenticator = .standIn }
+        if defaults.bool(forKey: "FakeAuthenticationFails") { options.authenticator = .failingStandIn }
         if let seconds = defaults.string(forKey: "AppLockRelockAfter").flatMap(TimeInterval.init) {
             options.relockAfter = seconds
         }

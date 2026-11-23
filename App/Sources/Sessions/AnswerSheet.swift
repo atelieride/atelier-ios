@@ -49,7 +49,7 @@ struct AnswerSheet: View {
         case ready
         case asking
         case sending(PermissionChoice)
-        /// The computer refused or couldn't be reached: another tap tries again.
+        /// Face ID failed, or the computer refused or couldn't be reached: another tap tries again.
         case failed(String)
         /// The session no longer waits for that request: nothing is asked or sent.
         case changed
@@ -159,6 +159,7 @@ struct AnswerSheet: View {
                             .foregroundStyle(Aurora.text2)
                         Text(verbatim: "·")
                             .foregroundStyle(Aurora.text4)
+                            .accessibilityHidden(true)
                     }
                     Text(connection.computer.name)
                         .foregroundStyle(Aurora.text3)
@@ -289,11 +290,12 @@ struct AnswerSheet: View {
             return
         }
         phase = .asking
-        let confirmed = await lock.confirm(AnswerRequest.reason(choice, for: session), automatic: automatic)
+        let outcome = await lock.confirm(AnswerRequest.reason(choice, for: session), automatic: automatic)
         // The sheet went meanwhile (a newer link took over): nothing is sent.
         guard !Task.isCancelled else { return }
-        guard confirmed else {
-            phase = .ready
+        if case .failure(let message) = outcome {
+            // Cancelled: back to waiting for a tap. Failed: the sheet says why.
+            phase = message.map(Phase.failed) ?? .ready
             return
         }
         // The prompt may have stayed up a while: what it confirmed must still be what is pending.
