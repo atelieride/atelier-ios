@@ -8,6 +8,8 @@ struct AtelierWidgetsBundle: WidgetBundle {
     var body: some Widget {
         NeedsYouWidget()
         OverviewWidget()
+        SessionsWidget()
+        SessionWidget()
     }
 }
 
@@ -45,6 +47,45 @@ struct OverviewWidget: Widget {
         }
         .configurationDisplayName("Overview")
         .description("Your Mac's sessions: waiting for you, working, ready for review.")
+        .supportedFamilies([.systemSmall])
+        .contentMarginsDisabled()
+    }
+}
+
+/// Every session of the computer by state (large), or the four most recent as tiles (medium).
+struct SessionsWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: WidgetKind.sessions, provider: SnapshotProvider()) { entry in
+            SessionsFace(entry: entry)
+        }
+        .configurationDisplayName("Sessions")
+        .description("Your Mac's sessions by state, or the latest four; a tap opens one.")
+        .supportedFamilies([.systemMedium, .systemLarge])
+        .contentMarginsDisabled()
+    }
+}
+
+private struct SessionsFace: View {
+    let entry: SnapshotEntry
+    @Environment(\.widgetFamily) private var family
+
+    var body: some View {
+        switch family {
+        case .systemLarge: SessionsLarge(entry: entry, family: family)
+        default: SessionsMedium(entry: entry, family: family)
+        }
+    }
+}
+
+/// One session: what it is doing now and how it ended. Shows the latest working one until the choice of a session
+/// comes with the configurable widgets.
+struct SessionWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: WidgetKind.session, provider: SnapshotProvider()) { entry in
+            SessionSmall(entry: entry, family: .systemSmall)
+        }
+        .configurationDisplayName("Session")
+        .description("One session: what it does now and how it ended.")
         .supportedFamilies([.systemSmall])
         .contentMarginsDisabled()
     }

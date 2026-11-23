@@ -87,4 +87,42 @@ final class WidgetGalleryUITests: XCTestCase {
         XCTAssertTrue(shows("Pair your Mac", in: widget("gallery-overview-small-empty")))
         shot("41-overview")
     }
+
+    func testSessionsAndSession() {
+        launch(section: "sessions")
+        // Large: sections by state, needs first, a row opens the session, "+" starts one.
+        let large = widget("gallery-sessions-large-sample")
+        for text in ["Needs you", "Working", "Ready for review", "Fix the reconnect loop"] {
+            XCTAssertTrue(shows(text, in: large), text)
+        }
+        XCTAssertTrue(large.links["New session"].exists)
+        // At most five rows in all, and the rest said in one line.
+        let crowded = widget("gallery-sessions-large-crowded")
+        let rows = crowded.links.matching(identifier: "widget-session-row").count
+        XCTAssertTrue((1...5).contains(rows), "\(rows) rows")
+        XCTAssertTrue(shows("more", in: crowded))
+        // Medium: the four most recent as tiles; none yet says so.
+        let medium = widget("gallery-sessions-medium-sample")
+        XCTAssertTrue(shows("Recent sessions", in: medium))
+        XCTAssertEqual(medium.links.matching(identifier: "widget-session-row").count, 4)
+        XCTAssertTrue(medium.links["New"].exists)
+        let none = widget("gallery-sessions-medium-noSessions")
+        XCTAssertTrue(shows("No sessions yet", in: none))
+        XCTAssertTrue(none.links["New"].exists)
+        XCTAssertTrue(shows("Pair your Mac", in: widget("gallery-sessions-large-empty")))
+        shot("42-sessions")
+        reveal("gallery-sessions-large-stale")
+        shot("42-sessions-2")
+
+        launch(section: "session")
+        let working = widget("gallery-session-small-sample")
+        XCTAssertTrue(shows("Snapshot tests for rows", in: working))
+        XCTAssertTrue(shows("Working", in: working))
+        let ready = widget("gallery-session-small-ready")
+        XCTAssertTrue(shows("Ready", in: ready))
+        XCTAssertTrue(shows("+86", in: ready))
+        XCTAssertTrue(shows("No sessions yet", in: widget("gallery-session-small-noSessions")))
+        XCTAssertTrue(shows("Pair your Mac", in: widget("gallery-session-small-empty")))
+        shot("43-session")
+    }
 }

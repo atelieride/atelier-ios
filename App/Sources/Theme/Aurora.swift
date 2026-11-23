@@ -32,6 +32,9 @@ enum Aurora {
     static let working = Color(hex: 0x60A5FA)
     static let done = Color(hex: 0x34D399)
     static let error = Color(hex: 0xFB7185)
+    /// The lighter tints of working and done: a state chip's text on its own soft fill.
+    static let workingSoft = Color(hex: 0x93C5FD)
+    static let doneSoft = Color(hex: 0x6EE7B7)
 
     /// Project window colors `--ws-1…8`.
     static let workspace: [Color] = [0xA78BFA, 0x5EEAD4, 0xBEF264, 0xE8A0E8, 0x818CF8, 0xFDBA74, 0x7DD3FC, 0xFDA4AF]

@@ -30,6 +30,24 @@ struct WidgetGallery: View {
                           variants: WidgetFixtures.names.map { (.systemSmall, $0, 0) }) { entry, family in
                 AnyView(OverviewSmall(entry: entry, family: family))
             },
+            GalleryWidget(id: "sessions", title: "Sessions", variants: [
+                (.systemLarge, "sample", 0), (.systemMedium, "sample", 0),
+                (.systemLarge, "crowded", 0), (.systemMedium, "crowded", 0),
+                (.systemMedium, "noSessions", 0), (.systemLarge, "noSessions", 0),
+                (.systemLarge, "stale", 0), (.systemMedium, "stale", 0),
+                (.systemLarge, "empty", 0), (.systemMedium, "empty", 0),
+            ]) { entry, family in
+                family == .systemLarge
+                    ? AnyView(SessionsLarge(entry: entry, family: family))
+                    : AnyView(SessionsMedium(entry: entry, family: family))
+            },
+            GalleryWidget(id: "session", title: "Session", variants: [
+                (.systemSmall, "sample", 0), (.systemSmall, "ready", 0),
+                (.systemSmall, "crowded", 0), (.systemSmall, "noSessions", 0),
+                (.systemSmall, "stale", 0), (.systemSmall, "empty", 0),
+            ]) { entry, family in
+                AnyView(SessionSmall(entry: entry, family: family))
+            },
         ]
     }
 
@@ -87,9 +105,11 @@ private struct GalleryWidget: Identifiable {
     func cases(at now: Date) -> [GalleryCase] {
         variants.map { family, name, requestIndex in
             // "question" is the sample with its arrow moved on once: the canvas's second request.
-            let fixture = name == "question" ? "sample" : name
+            // "ready" is the sample with the finished session pinned.
+            let fixture = ["question", "ready"].contains(name) ? "sample" : name
             return GalleryCase(widget: id, family: family, name: name, entry: SnapshotEntry(
-                date: now, snapshot: WidgetFixtures.named(fixture, at: now), requestIndex: requestIndex))
+                date: now, snapshot: WidgetFixtures.named(fixture, at: now), requestIndex: requestIndex,
+                pinned: name == "ready" ? "s-reconnect" : nil))
         }
     }
 }

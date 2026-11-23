@@ -14,11 +14,15 @@ struct SnapshotEntry: TimelineEntry {
     let date: Date
     let snapshot: WidgetSnapshot?
     var requestIndex = 0
+    /// The session a Session widget shows (its id); nil: `defaultPinned`.
+    var pinned: String?
 }
 
 enum WidgetKind {
     static let needsYou = "dev.useatelier.ios.widget.needs-you"
     static let overview = "dev.useatelier.ios.widget.overview"
+    static let sessions = "dev.useatelier.ios.widget.sessions"
+    static let session = "dev.useatelier.ios.widget.session"
 }
 
 // MARK: Time
@@ -252,19 +256,26 @@ struct PairYourMac: View {
 /// What a widget's background says: amber while sessions wait, green when all is clear, violet before a pairing.
 enum WidgetTone {
     case plain, waiting, clear, pairing
+    /// A pinned session's state: its color glows from the top-trailing corner and tints the rim.
+    case session(Color)
 
-    /// The glow in the widget's top-leading corner and its strength.
-    var glow: (color: Color, opacity: Double)? {
+    /// The glow in the widget's top corner (leading, or trailing for a session) and its strength.
+    var glow: (color: Color, opacity: Double, trailing: Bool)? {
         switch self {
         case .plain: nil
-        case .waiting: (Aurora.waiting, 0.22)
-        case .clear: (Aurora.done, 0.16)
-        case .pairing: (Aurora.violet, 0.24)
+        case .waiting: (Aurora.waiting, 0.22, false)
+        case .clear: (Aurora.done, 0.16, false)
+        case .pairing: (Aurora.violet, 0.24, false)
+        case .session(let color): (color, 0.19, true)
         }
     }
 
     var rim: Color {
-        self == .waiting ? Aurora.waiting.opacity(0.28) : Aurora.widgetRim
+        switch self {
+        case .waiting: Aurora.waiting.opacity(0.28)
+        case .session(let color): color.opacity(0.22)
+        default: Aurora.widgetRim
+        }
     }
 }
 
@@ -291,7 +302,7 @@ struct WidgetBackground: View {
                     EllipticalGradient(colors: [glow.color.opacity(opacity), glow.color.opacity(0)],
                                        center: .center, startRadiusFraction: 0, endRadiusFraction: 0.5)
                         .frame(width: width, height: height)
-                        .position(x: 0, y: 0)
+                        .position(x: glow.trailing ? geometry.size.width : 0, y: 0)
                 }
                 .clipped()
             }

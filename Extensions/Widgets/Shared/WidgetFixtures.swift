@@ -16,6 +16,7 @@ enum WidgetFixtures {
         case "allClear": allClear(at: now)
         case "crowded": crowded(at: now)
         case "stale": stale(at: now)
+        case "noSessions": noSessions(at: now)
         default: nil
         }
     }
@@ -116,6 +117,13 @@ enum WidgetFixtures {
         let review = (0..<8).map { item($0, .done, .review, ago: Double($0 + 1) * 5 * hour) }
         var snapshot = sample(at: now)
         snapshot.sessions = waiting + working + review
+        return snapshot
+    }
+
+    /// A computer with projects and nothing running yet.
+    static func noSessions(at now: Date) -> WidgetSnapshot {
+        var snapshot = sample(at: now)
+        snapshot.sessions = []
         return snapshot
     }
 
