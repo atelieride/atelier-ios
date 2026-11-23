@@ -1,0 +1,89 @@
+import Foundation
+import Testing
+@testable import AtelierCore
+
+@Suite("The cue book: which rows owe a state cue")
+struct CueBookTests {
+    let t0 = Date(timeIntervalSince1970: 1_000_000)
+
+    func s(_ id: String, _ state: SessionState, unread: Bool = false) -> Session {
+        Session(id: id, project: "p1", title: id, claude: true, state: state, createdAt: 0, unread: unread)
+    }
+
+    @Test func firstSightIsSilent() {
+        var b = CueBook()
+        b.observe([s("a", .done, unread: true)], at: t0, active: true)
+        #expect(b.take("a", at: t0) == nil)
+    }
+
+    @Test func finishingGivesTheWaveOnce() {
+        var b = CueBook()
+        b.observe([s("a", .running)], at: t0, active: true)
+        b.observe([s("a", .done, unread: true)], at: t0.addingTimeInterval(1), active: true)
+        #expect(b.take("a", at: t0.addingTimeInterval(30)) == .done)
+        #expect(b.take("a", at: t0.addingTimeInterval(31)) == nil)
+    }
+
+    @Test func finishingReadGivesNothing() {
+        var b = CueBook()
+        b.observe([s("a", .running)], at: t0, active: true)
+        b.observe([s("a", .done, unread: false)], at: t0.addingTimeInterval(1), active: true)
+        #expect(b.take("a", at: t0.addingTimeInterval(2)) == nil)
+    }
+
+    @Test func waitingGivesTheBreaths() {
+        var b = CueBook()
+        b.observe([s("a", .running)], at: t0, active: true)
+        b.observe([s("a", .waiting)], at: t0.addingTimeInterval(1), active: true)
+        #expect(b.take("a", at: t0.addingTimeInterval(2)) == .waiting)
+        // Still waiting: no new transition, no new cue.
+        b.observe([s("a", .waiting)], at: t0.addingTimeInterval(3), active: true)
+        #expect(b.take("a", at: t0.addingTimeInterval(4)) == nil)
+    }
+
+    @Test func cueExpiresAfterTwoMinutes() {
+        var b = CueBook()
+        b.observe([s("a", .running)], at: t0, active: true)
+        b.observe([s("a", .waiting)], at: t0.addingTimeInterval(1), active: true)
+        #expect(CueBook.expiry == 120)
+        #expect(b.take("a", at: t0.addingTimeInterval(1 + 121)) == nil)
+        // The expired cue is gone for good.
+        #expect(b.take("a", at: t0.addingTimeInterval(2)) == nil)
+    }
+
+    @Test func backgroundChangesAreSilent() {
+        var b = CueBook()
+        b.observe([s("a", .running)], at: t0, active: true)
+        b.observe([s("a", .done, unread: true)], at: t0.addingTimeInterval(1), active: false)
+        #expect(b.take("a", at: t0.addingTimeInterval(2)) == nil)
+        // The state was recorded, so staying done is no transition either.
+        b.observe([s("a", .done, unread: true)], at: t0.addingTimeInterval(3), active: true)
+        #expect(b.take("a", at: t0.addingTimeInterval(4)) == nil)
+    }
+
+    @Test func observingInTheBackgroundDropsAPendingCue() {
+        var b = CueBook()
+        b.observe([s("a", .running)], at: t0, active: true)
+        b.observe([s("a", .waiting)], at: t0.addingTimeInterval(1), active: true)
+        b.observe([s("a", .waiting)], at: t0.addingTimeInterval(2), active: false)
+        #expect(b.take("a", at: t0.addingTimeInterval(3)) == nil)
+    }
+
+    @Test func cueGoesWithItsSession() {
+        var b = CueBook()
+        b.observe([s("a", .running)], at: t0, active: true)
+        b.observe([s("a", .done, unread: true)], at: t0.addingTimeInterval(1), active: true)
+        b.observe([], at: t0.addingTimeInterval(2), active: true)
+        #expect(b.take("a", at: t0.addingTimeInterval(3)) == nil)
+        // A new "a" is a first sight: recorded, no cue.
+        b.observe([s("a", .done, unread: true)], at: t0.addingTimeInterval(4), active: true)
+        #expect(b.take("a", at: t0.addingTimeInterval(5)) == nil)
+    }
+
+    @Test func waitingAfterDoneStillBreathes() {
+        var b = CueBook()
+        b.observe([s("a", .done)], at: t0, active: true)
+        b.observe([s("a", .waiting)], at: t0.addingTimeInterval(1), active: true)
+        #expect(b.take("a", at: t0.addingTimeInterval(2)) == .waiting)
+    }
+}

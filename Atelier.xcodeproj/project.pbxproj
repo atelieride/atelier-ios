@@ -13,6 +13,7 @@
 		03E07301A0E817187D696F25 /* FakeHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0665ED49279992BE4EE8695 /* FakeHost.swift */; };
 		09E25BB34A9B2BA65AE9D40C /* SessionsSheetsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7FA580F1BE0B0DA393D2FE2 /* SessionsSheetsTests.swift */; };
 		0A8B3FF6EE0A73D921A45864 /* Aurora.swift in Sources */ = {isa = PBXBuildFile; fileRef = 932E98F02D282C882E259D91 /* Aurora.swift */; };
+		0BD3DB50F2F7AFB3DB9F16CA /* CueBookTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 346D82BF6904003A56674DA6 /* CueBookTests.swift */; };
 		0C8EE14D5A256EDA5D947A8E /* AppServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0ADE97312642720D3EA271A /* AppServices.swift */; };
 		109F2F3CFCD899C64610251D /* AtelierTerminalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5882DF9BC224D4BB8E9191D7 /* AtelierTerminalView.swift */; };
 		112144E88D09CAA5839C7DD7 /* WidgetGalleryUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9998B40AED6C5863961C27A /* WidgetGalleryUITests.swift */; };
@@ -84,6 +85,7 @@
 		6BA68358786B72408610A741 /* SessionViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41EDEA1B9B40FCE3CEE930BE /* SessionViews.swift */; };
 		6DFBD109D128683731091148 /* RelayEndpoint.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFF8C185D1C5EE3B5F9EC850 /* RelayEndpoint.swift */; };
 		707935D7326C9AF4E573A8ED /* WidgetGallery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 079E88EB01F9CFD9C3FE3B40 /* WidgetGallery.swift */; };
+		7371AF3593727FEE8D7DDD43 /* CueBook.swift in Sources */ = {isa = PBXBuildFile; fileRef = C12A966E985DEEB78D7526FA /* CueBook.swift */; };
 		73A33C3D62EC96957D4E9D5F /* InstrumentSans-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = 162A33ADAD7E273B1122ADC1 /* InstrumentSans-OFL.txt */; };
 		73BBD16A731628FC1A7C9E58 /* Base64URL.swift in Sources */ = {isa = PBXBuildFile; fileRef = D17CEE5D2BA85778E59206FA /* Base64URL.swift */; };
 		752BBD5CA6EA097D92EC44F9 /* AtelierUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E94F2647E72AB52B0D95C90 /* AtelierUITests.swift */; };
@@ -294,6 +296,7 @@
 		2FEE59C6EEA8D6D0ABE0C757 /* Intents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Intents.swift; sourceTree = "<group>"; };
 		31538079300BD75DF29046FA /* JetBrainsMonoNL-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "JetBrainsMonoNL-Regular.ttf"; sourceTree = "<group>"; };
 		32F7246245D036353EE7ECBC /* AtelierWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = AtelierWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		346D82BF6904003A56674DA6 /* CueBookTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CueBookTests.swift; sourceTree = "<group>"; };
 		35468CFA009B2FA4F22EA5BD /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		363FC38A7288816E3BFA81BC /* AppLockTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLockTests.swift; sourceTree = "<group>"; };
 		37B667F3EC9FD348F66A4B66 /* AppModelPushTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModelPushTests.swift; sourceTree = "<group>"; };
@@ -370,6 +373,7 @@
 		BE8BC58F0DD70FC6D24337A1 /* PairingInviteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingInviteTests.swift; sourceTree = "<group>"; };
 		C04FBC62C6D800CAAEF52D57 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		C07C07828D4F141BF3E406AC /* Controls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Controls.swift; sourceTree = "<group>"; };
+		C12A966E985DEEB78D7526FA /* CueBook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CueBook.swift; sourceTree = "<group>"; };
 		C2A7EC47C651EAFDFBF1DD79 /* LauncherViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LauncherViews.swift; sourceTree = "<group>"; };
 		C379093032DAFAB1D0400F42 /* AtelierLinkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AtelierLinkTests.swift; sourceTree = "<group>"; };
 		C3DB67FA4BD0966E34489508 /* FakeTerminal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FakeTerminal.swift; sourceTree = "<group>"; };
@@ -712,6 +716,7 @@
 		88A2898946BAD49DC3C0CB8D /* Motion */ = {
 			isa = PBXGroup;
 			children = (
+				C12A966E985DEEB78D7526FA /* CueBook.swift */,
 				0C2EF131A6B4228EA7375685 /* LaunchTimeline.swift */,
 				78184452D92DA1A06CB668D1 /* MotionMath.swift */,
 			);
@@ -815,6 +820,7 @@
 				C379093032DAFAB1D0400F42 /* AtelierLinkTests.swift */,
 				D762972C920AC1CC72D304CB /* ComputerConnectionTests.swift */,
 				E175F9BEFA62445FF9544645 /* ConnectionLookTests.swift */,
+				346D82BF6904003A56674DA6 /* CueBookTests.swift */,
 				CEE9A4AEFC42F199E6091CFE /* FakeHostTests.swift */,
 				9F6560A2789EEF274132F501 /* InteropVectorTests.swift */,
 				59E77684F8AFA4A6AA9258AD /* LaunchTimelineTests.swift */,
@@ -1202,6 +1208,7 @@
 				58FF18211204D89095C86914 /* AtelierLinkTests.swift in Sources */,
 				AFA2CE039047F2C6D1C53353 /* ComputerConnectionTests.swift in Sources */,
 				EA53D31C2C5A7C7359464760 /* ConnectionLookTests.swift in Sources */,
+				0BD3DB50F2F7AFB3DB9F16CA /* CueBookTests.swift in Sources */,
 				1DBC7A1739049751C7075962 /* FakeHostTests.swift in Sources */,
 				3EA80BA7E4746D73B1DC23E6 /* Fixtures.swift in Sources */,
 				4147AE170DE126179F30476A /* InMemoryWebSocket.swift in Sources */,
@@ -1240,6 +1247,7 @@
 				BD8D2524E22E0512FDE937A3 /* Backoff.swift in Sources */,
 				73BBD16A731628FC1A7C9E58 /* Base64URL.swift in Sources */,
 				64B45C3BF6221D0E6FCEF7BB /* ComputerConnection.swift in Sources */,
+				7371AF3593727FEE8D7DDD43 /* CueBook.swift in Sources */,
 				03E07301A0E817187D696F25 /* FakeHost.swift in Sources */,
 				D614215F01CBE839568B5E49 /* FakeTerminal.swift in Sources */,
 				B234401A0EA04DD77636EBCD /* FakeWorld.swift in Sources */,
