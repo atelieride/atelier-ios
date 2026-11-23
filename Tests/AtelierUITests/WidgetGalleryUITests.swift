@@ -113,6 +113,9 @@ final class WidgetGalleryUITests: XCTestCase {
         XCTAssertTrue(none.links["New"].exists)
         XCTAssertTrue(shows("Pair your Mac", in: widget("gallery-sessions-large-empty")))
         shot("72-sessions")
+        // Old data says how old, in either size.
+        XCTAssertTrue(shows("Updated 25m ago", in: widget("gallery-sessions-large-stale")))
+        XCTAssertTrue(shows("Updated 25m ago", in: widget("gallery-sessions-medium-stale")))
         reveal("gallery-sessions-large-stale")
         shot("72-sessions-2")
 
@@ -158,9 +161,14 @@ final class WidgetGalleryUITests: XCTestCase {
         XCTAssertTrue(shows("No data yet", in: widget("gallery-usage-small-noLimits")))
         XCTAssertTrue(shows("No data yet", in: widget("gallery-usage-medium-noLimits")))
         XCTAssertTrue(shows("Pair your Mac", in: widget("gallery-usage-small-empty")))
+        // Old data says how old: the small one as the others do, the medium one with its reading's time.
+        XCTAssertTrue(shows("Updated 25m ago", in: widget("gallery-usage-small-stale")))
+        XCTAssertTrue(shows("as of", in: widget("gallery-usage-medium-stale")))
         shot("75-usage")
         reveal("gallery-usage-medium-oneAccount")
         shot("75-usage-2")
+        reveal("gallery-usage-small-stale")
+        shot("75-usage-3")
     }
 
     /// The Lock Screen's widgets, drawn as iOS draws them there (monochrome) on a dark wallpaper.
@@ -185,6 +193,10 @@ final class WidgetGalleryUITests: XCTestCase {
         XCTAssertTrue(shows("34%", in: usage))
         XCTAssertTrue(shows("61%", in: usage))
         XCTAssertTrue(shows("No data yet", in: widget("gallery-usage-rectangular-noLimits")))
+        // Old data says how old on each panel.
+        for id in ["needs-you-rectangular", "overview-rectangular", "usage-rectangular"] {
+            XCTAssertTrue(shows("Updated 25m ago", in: widget("gallery-\(id)-stale")), id)
+        }
         // While the phone is locked the counts stay. The titles and commands hide: the screenshot shows it (SwiftUI
         // keeps a redacted text's words for accessibility, so the test can't read it).
         XCTAssertTrue(shows("Needs you · 2", in: widget("gallery-needs-you-rectangular-locked")))

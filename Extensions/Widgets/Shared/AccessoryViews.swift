@@ -377,7 +377,8 @@ struct UsageRectangular: View {
         // Another account than the default one says which.
         let title = account.map { $0.isDefault ? "Claude usage" : "Claude usage · \($0.name)" } ?? "Claude usage"
         return VStack(alignment: .leading, spacing: 5) {
-            Text(title)
+            // Old data: how old matters more than the title, the bars still saying what this is.
+            Text(snapshot.isStale(at: entry.date) ? WidgetTime.updated(snapshot.updatedAt, at: entry.date) : title)
                 .font(AuroraFont.ui(12, .bold, relativeTo: .caption))
                 .lineLimit(1)
             if let account {

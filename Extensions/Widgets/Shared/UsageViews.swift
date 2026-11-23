@@ -112,6 +112,7 @@ struct UsageSmall: View {
 
     private func content(_ snapshot: WidgetSnapshot) -> some View {
         let account = snapshot.usageAccount(preferring: entry.account)
+        let stale = snapshot.isStale(at: entry.date)
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 WidgetLabel("Usage")
@@ -122,12 +123,16 @@ struct UsageSmall: View {
             if let account {
                 HStack(alignment: .top, spacing: 8) {
                     ForEach(UsageWindow.pair(account, at: entry.date, long: true), id: \.label) { window in
-                        Ring(window: window)
+                        // Old data: how old it is takes the reset times' room.
+                        Ring(window: window, showsReset: !stale)
                     }
                 }
                 .frame(maxHeight: .infinity)
             } else {
                 NoUsageYet()
+            }
+            if stale {
+                UpdatedNote(snapshot: snapshot, date: entry.date)
             }
         }
         .padding(15)
@@ -137,6 +142,7 @@ struct UsageSmall: View {
 
 private struct Ring: View {
     let window: UsageWindow
+    var showsReset = true
 
     var body: some View {
         VStack(spacing: 5) {
@@ -156,10 +162,12 @@ private struct Ring: View {
                 .font(AuroraFont.ui(11, relativeTo: .caption))
                 .foregroundStyle(Aurora.text2)
                 .lineLimit(1)
-            Text(window.reset ?? " ")
-                .font(AuroraFont.mono(10, relativeTo: .caption2))
-                .foregroundStyle(Aurora.text3)
-                .lineLimit(1)
+            if showsReset {
+                Text(window.reset ?? " ")
+                    .font(AuroraFont.mono(10, relativeTo: .caption2))
+                    .foregroundStyle(Aurora.text3)
+                    .lineLimit(1)
+            }
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)

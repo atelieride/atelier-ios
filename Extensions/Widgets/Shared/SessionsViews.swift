@@ -258,6 +258,11 @@ struct SessionsMedium: View {
                 .foregroundStyle(Aurora.text)
                 .lineLimit(1)
             Spacer(minLength: 6)
+            if snapshot.isStale(at: entry.date) {
+                // Old data says how old, beside the button as the Needs you widget has it.
+                UpdatedNote(snapshot: snapshot, date: entry.date)
+                    .padding(.trailing, 4)
+            }
             Link(destination: sessionsNewSessionLink(snapshot)) {
                 HStack(spacing: 4) {
                     Image(systemName: "plus").font(.system(size: 10, weight: .heavy))
