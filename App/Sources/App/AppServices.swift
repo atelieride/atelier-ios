@@ -90,6 +90,21 @@ enum AppServices {
             defaults: .standard, pushKeys: KeychainPushKeyStore(accessGroup: SharedGroup.identifier)))
     }
 
+    /// Where the widget snapshot goes: the App Group container, read by the widgets; nil without one. With the fake
+    /// host, a folder in the app's own caches emptied at each launch, so a UI test never sees an earlier one's
+    /// snapshot and the real one is never overwritten.
+    static func widgetStore(_ options: LaunchOptions) -> WidgetStore? {
+        #if DEBUG
+        if options.useFakeHost {
+            let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            let store = WidgetStore(directory: caches.appending(path: "WidgetsFake", directoryHint: .isDirectory))
+            try? store.clear()
+            return store
+        }
+        #endif
+        return WidgetStore.shared
+    }
+
     #if DEBUG
     /// Everything in memory, so each UI test starts from scratch.
     private static func fakeModel(_ options: LaunchOptions) -> AppModel {

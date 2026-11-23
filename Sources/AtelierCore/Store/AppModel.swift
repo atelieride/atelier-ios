@@ -226,6 +226,16 @@ public final class AppModel {
         return connections[id] == nil ? nil : id
     }
 
+    // MARK: Widgets
+
+    /// What widgets show: the computer on screen, as its connection lists it now; nil when none is shown.
+    public func widgetSnapshot(now: Date) -> WidgetSnapshot? {
+        guard let connection = selectedConnection else { return nil }
+        return WidgetSnapshot.make(
+            computer: connection.computer, online: connection.status == .online, projects: connection.projects,
+            sessions: connection.sessions, entries: connection.sectionEntries, accounts: connection.accounts, now: now)
+    }
+
     // MARK: Foreground and background
 
     public func setActive(_ active: Bool) {

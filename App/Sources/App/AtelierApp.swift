@@ -1,11 +1,14 @@
 import AtelierCore
 import SwiftUI
+import WidgetKit
 
 @main
 struct AtelierApp: App {
     @UIApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var model: AppModel?
     @State private var lock: AppLock?
+    /// Keeps the widgets' snapshot current; nil without an App Group container.
+    @State private var widgets: WidgetFeed?
     @State private var router = Router()
     @Environment(\.scenePhase) private var scenePhase
     private let options = LaunchOptions.current()
@@ -41,6 +44,8 @@ struct AtelierApp: App {
             case .background:
                 lock.didEnterBackground()
                 model.setActive(false)
+                // What the person sees next is the Home Screen: its widgets get the latest, dated now.
+                widgets?.flush()
             default:
                 break
             }
@@ -56,6 +61,14 @@ struct AtelierApp: App {
         router.showsOnboarding = model.computers.isEmpty
         self.model = model
         delegate.notifications.attach(model: model, router: router, enabled: !options.disableNotifications)
+        if let store = AppServices.widgetStore(options) {
+            let widgets = WidgetFeed(model: model, store: store) {
+                WidgetCenter.shared.reloadAllTimelines()
+                ControlCenter.shared.reloadAllControls()
+            }
+            widgets.start()
+            self.widgets = widgets
+        }
         model.startSelected()
     }
 }
