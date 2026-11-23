@@ -2,13 +2,16 @@
 # Try iPhone access by hand, all on this Mac: the relay, a fresh Atelier on a fresh project, and this app on the
 # "Atelier Test" simulator. Nothing of yours is used: Atelier runs from source with a temporary home of its own
 # (settings, atelierd, sessions), iPhone access already on and pointed at the local relay, and the test stand-in for
-# Claude Code, so a Claude session started from the phone never runs on your account. Ctrl+C (or quitting that
-# Atelier) stops everything this started and removes its temporary folders.
+# Claude Code (unless --real-claude), so a Claude session started from the phone never runs on your account. Ctrl+C
+# (or quitting that Atelier) stops everything this started and removes its temporary folders.
 #   scripts/try-local.sh             the relay on 127.0.0.1: this Mac and the Simulator
 #   scripts/try-local.sh --lan       the relay on every interface, for an iPhone on the same Wi-Fi running a Debug
 #                                    build (macOS may ask whether to accept incoming connections); Atelier's QR code
 #                                    then names the Mac's address on the local network
 #   scripts/try-local.sh --no-build  install the app as last built
+#   scripts/try-local.sh --real-claude
+#                                    Claude sessions run your real Claude Code (the one on PATH, your default
+#                                    account) instead of the stand-in: on your account, in the throwaway project
 # The other checkouts: RELAY_DIR (default ../atelier-relay) and ATELIER_DIR (see scripts/live-common.sh).
 set -euo pipefail
 
@@ -17,11 +20,17 @@ cd "$IOS_DIR"
 
 lan=0
 build=1
+claude_bin=""
 for arg in "$@"; do
   case "$arg" in
     --lan) lan=1 ;;
     --no-build) build=0 ;;
-    *) fail "Unknown option $arg (--lan, --no-build)." ;;
+    --real-claude)
+      # Installed by Claude Code's installer in ~/.local/bin, or anywhere else on PATH.
+      claude_bin=$(PATH="$PATH:$HOME/.local/bin" command -v claude || true)
+      [[ -n "$claude_bin" ]] || fail "No claude on PATH or in ~/.local/bin."
+      ;;
+    *) fail "Unknown option $arg (--lan, --no-build, --real-claude)." ;;
   esac
 done
 
@@ -97,12 +106,13 @@ say "Starting Atelier from $ATELIER_DIR (log: $TRY/atelier.log)…"
 # test URLs for every service), minus what hides the window and keeps copies off the clipboard; then iPhone access on,
 # with the local relay, before the first launch.
 (cd "$ATELIER_DIR" && TMPDIR="$TRY" TRY_RELAY="$RELAY_URL" TRY_PROJECT="$PROJECT" TRY_HOME_FILE="$HOME_FILE" \
+  TRY_CLAUDE="$claude_bin" \
   exec node --experimental-strip-types --no-warnings --input-type=module -e '
     import { spawn } from "node:child_process";
     import { writeFileSync } from "node:fs";
     import { join, resolve } from "node:path";
     const { e2eEnv } = await import("./tests/e2e/env.ts");
-    const { env, home } = e2eEnv({ ATELIER_CLAUDE_BIN: resolve("tests/e2e/fake-claude.pl") });
+    const { env, home } = e2eEnv({ ATELIER_CLAUDE_BIN: process.env.TRY_CLAUDE || resolve("tests/e2e/fake-claude.pl") });
     delete env.ATELIER_TEST_BACKGROUND;
     delete env.ATELIER_TEST_CLIPBOARD_LOG;
     writeFileSync(join(home, "preferences.json"), JSON.stringify({ remoteAccess: true, remoteRelay: process.env.TRY_RELAY }), { mode: 0o600 });
@@ -122,6 +132,9 @@ $(printf '\033[1m')Ready.$(printf '\033[0m') Atelier opens on the project "iphon
 EOF
 if (( lan )); then
   printf '  On an iPhone on this Wi-Fi (a Debug build): scan the QR code, or type the code with Relay set to %s.\n' "$RELAY_URL"
+fi
+if [[ -n "$claude_bin" ]]; then
+  printf '  Claude sessions run your real Claude Code (%s), on your default account.\n' "$claude_bin"
 fi
 printf '\nCtrl+C stops everything.\n'
 
