@@ -10,7 +10,6 @@ struct SettingsView: View {
     @Environment(\.openURL) private var openURL
     @State private var unpairing: PairedComputer?
     @State private var relay = ""
-    @State private var launchAnimation = true
 
     var body: some View {
         @Bindable var lock = lock
@@ -66,7 +65,9 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Toggle("Launch animation", isOn: $launchAnimation)
+                    Toggle("Launch animation", isOn: Binding(
+                        get: { LaunchAnimationSetting.isOn(in: model.environment.defaults) },
+                        set: { LaunchAnimationSetting.set($0, in: model.environment.defaults) }))
                         .tint(Aurora.violet)
                         .accessibilityIdentifier("launch-animation-toggle")
                         .listRowBackground(Aurora.bg2)
@@ -159,11 +160,8 @@ struct SettingsView: View {
             }
         }
         .presentationBackground(Aurora.bg1)
-        .onAppear {
-            relay = model.relayForCodes
-            launchAnimation = LaunchAnimationSetting.isOn(in: model.environment.defaults)
-        }
-        .onChange(of: launchAnimation) { _, on in LaunchAnimationSetting.set(on, in: model.environment.defaults) }
+        .onAppear { relay = model.relayForCodes }
+        .motionProbe("settings")
     }
 
     private var notificationState: String {

@@ -100,8 +100,12 @@ struct LaunchOptions {
         options.runStartSessionIntent = defaults.string(forKey: "RunStartSessionIntent")
         options.widgetGallery = defaults.bool(forKey: "WidgetGallery")
         options.widgetGallerySection = defaults.string(forKey: "WidgetGallerySection")
-        if defaults.object(forKey: "LaunchAnimation") != nil { options.launchAnimation = defaults.bool(forKey: "LaunchAnimation") }
-        if let scale = defaults.string(forKey: "MotionScale").flatMap(Double.init), scale > 0 { options.motionScale = scale }
+        if defaults.object(forKey: "LaunchAnimation") != nil {
+            options.launchAnimation = defaults.bool(forKey: "LaunchAnimation")
+        }
+        if let scale = defaults.string(forKey: "MotionScale").flatMap(Double.init), scale > 0 {
+            options.motionScale = scale
+        }
         options.reduceMotion = defaults.bool(forKey: "ReduceMotion")
         options.exposeMotion = defaults.bool(forKey: "ExposeMotion")
         options.forceSplit = defaults.bool(forKey: "ForceSplit")

@@ -42,12 +42,12 @@ class AtelierUITestCase: XCTestCase {
     }
 
     func waitFor(_ element: XCUIElement, timeout: TimeInterval = 8, file: StaticString = #filePath,
-                         line: UInt = #line) {
+                 line: UInt = #line) {
         XCTAssertTrue(element.waitForExistence(timeout: timeout), "\(element) didn't appear", file: file, line: line)
     }
 
     func waitUntil(timeout: TimeInterval = 8, _ condition: @escaping () -> Bool, _ message: String,
-                           file: StaticString = #filePath, line: UInt = #line) {
+                   file: StaticString = #filePath, line: UInt = #line) {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             if condition() { return }
@@ -59,7 +59,7 @@ class AtelierUITestCase: XCTestCase {
     /// The list is lazy: scrolls until the row is on screen (in `container`, the list by default).
     @discardableResult
     func scrollTo(_ id: String, in container: XCUIElement? = nil, file: StaticString = #filePath,
-                          line: UInt = #line) -> XCUIElement {
+                  line: UInt = #line) -> XCUIElement {
         let target = element(id)
         let list = container ?? app.collectionViews.firstMatch
         // A row the list hasn't laid out yet (or one gliding in) has no frame: asking whether it can be hit then

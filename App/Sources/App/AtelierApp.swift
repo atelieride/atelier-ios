@@ -13,7 +13,6 @@ struct AtelierApp: App {
     /// A link that arrived before the app had started (the tap that launched it); only the latest is kept.
     @State private var earlyLink: URL?
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     private let options = LaunchOptions.current()
 
     var body: some Scene {
@@ -50,8 +49,7 @@ struct AtelierApp: App {
             }
             // Here, on the view there from the first frame: a link that launches the app arrives while it starts.
             .onOpenURL(perform: receive)
-            .environment(\.motionReduced, systemReduceMotion || options.reduceMotion)
-            .environment(\.exposesMotion, options.exposeMotion)
+            .modifier(MotionEnvironment(options: options))
             .preferredColorScheme(.dark)
             .tint(Aurora.violet)
         }
@@ -119,6 +117,18 @@ struct AtelierApp: App {
         Task { _ = try? await intent.perform() }
     }
     #endif
+}
+
+/// Sets the motion environment at the root, from a view so the system's Reduce Motion is tracked live.
+private struct MotionEnvironment: ViewModifier {
+    let options: LaunchOptions
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.motionReduced, systemReduceMotion || options.reduceMotion)
+            .environment(\.exposesMotion, options.exposeMotion)
+    }
 }
 
 /// Where the app is: onboarding or sessions, the open terminal, sheets and alerts, and which groups are folded.
