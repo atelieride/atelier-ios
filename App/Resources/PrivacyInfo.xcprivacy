@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The app's privacy manifest: the required-reason APIs its executable calls, SwiftTerm's included (linked statically).
+  App Store Connect refuses an upload whose binaries call one without a reason here. AtelierCore.framework has its own
+  (Sources/AtelierCore/PrivacyInfo.xcprivacy): each bundle declares what its own executable calls.
+  - UserDefaults, CA92.1: the app's own settings (app lock, notifications) and, in Debug builds, the launch arguments
+    and the fake host's suite; nothing shared with other apps or the App Group.
+  - File timestamps, C617.1: SwiftTerm's Kitty graphics read the size and type of an image file the terminal names
+    (fstat), which iOS confines to the app's container.
+  No tracking, and nothing collected: what leaves the phone goes end-to-end encrypted to the user's own computer, and
+  the relay keeps no push tokens or payloads.
+-->
+<plist version="1.0">
+<dict>
+	<key>NSPrivacyTracking</key>
+	<false/>
+	<key>NSPrivacyTrackingDomains</key>
+	<array/>
+	<key>NSPrivacyCollectedDataTypes</key>
+	<array/>
+	<key>NSPrivacyAccessedAPITypes</key>
+	<array>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>CA92.1</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>C617.1</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>
