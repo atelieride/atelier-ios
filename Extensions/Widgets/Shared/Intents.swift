@@ -248,7 +248,9 @@ struct LauncherConfig: SnapshotConfiguration {
     func configured(_ entry: SnapshotEntry) -> SnapshotEntry {
         var entry = entry
         guard let snapshot = entry.snapshot, let shortcuts else { return entry }
-        let listed = shortcuts.map(\.shortcut).filter { LaunchShortcutEntity.resolve($0, in: snapshot) != nil }
+        // One picked twice shows once: a widget with one shortcut is one big button.
+        let listed = shortcuts.map(\.shortcut).uniqued()
+            .filter { LaunchShortcutEntity.resolve($0, in: snapshot) != nil }
         entry.shortcuts = listed.isEmpty ? nil : listed
         return entry
     }

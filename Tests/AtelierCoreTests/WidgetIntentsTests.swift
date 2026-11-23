@@ -108,6 +108,24 @@ struct WidgetIntentsTests {
         #expect(usage.configured(Self.entry).account == nil)
     }
 
+    @Test("a shortcut set up twice shows once")
+    func duplicateShortcuts() {
+        let launcher = LauncherConfig()
+        launcher.shortcuts = [Self.shortcut("p-relay", .claude), Self.shortcut("p-ios", .terminal),
+                              Self.shortcut("p-relay", .claude)]
+        #expect(launcher.configured(Self.entry).shortcuts == [
+            LaunchShortcut(project: "p-relay", kind: .claude, account: nil),
+            LaunchShortcut(project: "p-ios", kind: .terminal, account: nil),
+        ])
+        // However they come, the tiles are each a link of their own.
+        let twice = [LaunchShortcut(project: "p-aurora", kind: .claude),
+                     LaunchShortcut(project: "p-relay", kind: .terminal),
+                     LaunchShortcut(project: "p-aurora", kind: .claude)]
+        let tiles = LaunchTile.tiles(twice, in: Self.sample)
+        #expect(tiles.map(\.name) == ["aurora-web", "relay"])
+        #expect(Set(tiles.map(\.id)).count == tiles.count)
+    }
+
     @Test("before the accounts arrive, a shortcut on an account is kept: the app checks it when it starts")
     func shortcutsBeforeTheAccounts() {
         var snapshot = Self.sample

@@ -6,7 +6,7 @@ import WidgetKit
 // the session on the computer and opens it. "Other…" opens the app's own New session sheet.
 
 /// One tile, resolved against the snapshot.
-private struct LaunchTile: Identifiable {
+struct LaunchTile: Identifiable {
     let name: String
     let subtitle: String
     let tint: Color
@@ -16,10 +16,10 @@ private struct LaunchTile: Identifiable {
     var id: String { url.absoluteString }
     var label: String { "\(name), \(subtitle)" }
 
-    /// The tiles `shortcuts` make: a shortcut whose project the computer no longer lists is left out. A Claude
-    /// shortcut on another account than the default says which.
+    /// The tiles `shortcuts` make: a shortcut whose project the computer no longer lists is left out, and one given
+    /// twice shows once (each tile is its own link). A Claude shortcut on another account than the default says which.
     static func tiles(_ shortcuts: [LaunchShortcut], in snapshot: WidgetSnapshot) -> [LaunchTile] {
-        shortcuts.compactMap { shortcut in
+        shortcuts.uniqued().compactMap { shortcut in
             guard let project = snapshot.project(shortcut.project) else { return nil }
             var subtitle = "Terminal"
             if shortcut.kind == .claude {
@@ -35,6 +35,14 @@ private struct LaunchTile: Identifiable {
                 url: AtelierLink.new(computer: snapshot.computer.id, project: shortcut.project, kind: shortcut.kind,
                                      account: shortcut.account).url)
         }
+    }
+}
+
+extension Array where Element == LaunchShortcut {
+    /// Each shortcut once, where it first comes.
+    func uniqued() -> [LaunchShortcut] {
+        var seen = Set<LaunchShortcut>()
+        return filter { seen.insert($0).inserted }
     }
 }
 
