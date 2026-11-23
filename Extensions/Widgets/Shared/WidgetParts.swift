@@ -320,7 +320,7 @@ struct WidgetBackground: View {
                 GeometryReader { geometry in
                     let width = geometry.size.width * spread.x * spread.fade * 2
                     let height = geometry.size.height * spread.y * spread.fade * 2
-                    // A medium glows a little softer than a small, as the canvas draws them.
+                    // A medium's glow covers more of it: a little softer, it looks as strong as a small's.
                     let opacity = family == .systemSmall ? glow.opacity : glow.opacity * 0.82
                     EllipticalGradient(colors: [glow.color.opacity(opacity), glow.color.opacity(0)],
                                        center: .center, startRadiusFraction: 0, endRadiusFraction: 0.5)

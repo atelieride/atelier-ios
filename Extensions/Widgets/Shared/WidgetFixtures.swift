@@ -2,8 +2,8 @@ import AtelierCore
 import Foundation
 
 /// Snapshots to draw widgets from without a computer: the widget's placeholder, the system's widget gallery before
-/// any pairing, and the app's Debug gallery. `sample` is the approved canvas's world; the others are the cases a
-/// widget must survive.
+/// any pairing, and the app's Debug gallery. `sample` is the everyday case every widget is designed around; the
+/// others are the cases a widget must survive.
 enum WidgetFixtures {
     /// Every fixture's name, in the order the gallery shows them.
     static let names = ["sample", "patchedWaiting", "allClear", "crowded", "stale", "empty"]

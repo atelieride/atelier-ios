@@ -11,7 +11,8 @@ struct WidgetGallery: View {
     /// One clock for every fixture and entry, so the times they show agree.
     private let now = Date()
 
-    /// Every widget the gallery draws, with its cases in the order they show: the approved canvas's first.
+    /// Every widget the gallery draws, with its cases in the order they show: the everyday ones first, then the cases
+    /// a widget must survive.
     private var widgets: [GalleryWidget] {
         [
             GalleryWidget(id: "needs-you", title: "Needs you", variants: [
@@ -133,7 +134,7 @@ private struct GalleryWidget: Identifiable {
 
     func cases(at now: Date) -> [GalleryCase] {
         variants.map { family, name, requestIndex in
-            // "question" is the sample with its arrow moved on once: the canvas's second request.
+            // "question" is the sample with its arrow moved on once: its second waiting request, a question.
             // "ready" is the sample with the finished session pinned.
             // "oneButton" is the sample with one shortcut, which makes the small launcher one big button.
             let fixture = ["question", "ready", "oneButton"].contains(name) ? "sample" : name
@@ -222,7 +223,7 @@ private struct GalleryCell: View {
 // MARK: Lock Screen
 
 /// The Lock Screen's widgets as iOS draws them there, in one color (vibrant), on a dark wallpaper: for each case the
-/// line above the clock, then the two rows under it as the canvas lays them out (the first in line, the count and New
+/// line above the clock, then the two rows under it as a Lock Screen holds them (the first in line, the count and New
 /// session; the overview and usage). "locked" is the sample while the phone is locked: titles hidden, counts kept.
 private struct LockScreenGallery: View {
     static let section = "lock-screen"
@@ -256,7 +257,7 @@ private struct LockScreenScene: View {
             VStack(spacing: 2) {
                 cell("needs-you", .accessoryInline) { NeedsYouInline(entry: entry) }
                 if name == "sample" {
-                    // The clock the widgets sit around, as the canvas fades it.
+                    // The clock the widgets sit around, faded so that the widgets are what the eye lands on.
                     Text("9:41")
                         .font(AuroraFont.ui(80, .semibold, relativeTo: .largeTitle))
                         .tracking(-1.6)
@@ -294,7 +295,7 @@ private struct LockScreenScene: View {
     }
 }
 
-/// The canvas's Lock Screen wallpaper: indigo night, violet from the top, pink from the bottom corner.
+/// A Lock Screen wallpaper in Aurora's colors: indigo night, violet from the top, pink from the bottom corner.
 private struct LockWallpaper: View {
     var body: some View {
         ZStack {

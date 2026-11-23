@@ -27,7 +27,7 @@ private struct AccessoryPanel<Shape: SwiftUI.Shape>: View {
     }
 }
 
-/// The rectangular widgets' panel, as the canvas rounds it.
+/// The rectangular widgets' panel, rounded about as the Lock Screen's own panels are.
 private let panel = RoundedRectangle(cornerRadius: 16, style: .continuous)
 
 private struct AccessoryChrome: ViewModifier {
@@ -93,7 +93,8 @@ private struct AccessoryPairYourMac: View {
     }
 }
 
-/// A rectangular widget's content on its panel, at the canvas's margins.
+/// A rectangular widget's content on its panel, 11 pt in from its sides and 8 pt from its top and bottom: three lines
+/// fit, none touching the panel's rounded corners.
 private struct RectangularFace<Content: View>: View {
     let url: URL?
     @ViewBuilder let content: Content

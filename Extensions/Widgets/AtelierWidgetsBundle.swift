@@ -2,8 +2,8 @@ import SwiftUI
 import WidgetKit
 
 /// Atelier's widgets and controls. The widgets draw the snapshot the app keeps in the App Group, at their own margins
-/// (the canvas's), and every tap is a link into the app; the controls open the app through intents that hand it the
-/// same links.
+/// (the system's are off: each view pads itself, so rows and tiles can reach closer to the edge), and every tap is a
+/// link into the app; the controls open the app through intents that hand it the same links.
 @main
 struct AtelierWidgetsBundle: WidgetBundle {
     var body: some Widget {

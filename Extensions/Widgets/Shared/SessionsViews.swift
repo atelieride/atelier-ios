@@ -195,7 +195,8 @@ private struct SessionRow: View {
             .frame(height: 40)
             .background(shape.fill(waiting ? Aurora.waiting.opacity(0.07) : Color.white.opacity(0.03)))
             .overlay { if waiting { shape.strokeBorder(Aurora.waiting.opacity(0.24), lineWidth: 1) } }
-            // The canvas lets a row reach 6 pt past the widget's margin on each side.
+            // A row's tint reaches 6 pt past the widget's margin on each side, so its avatar and text sit near the
+            // margin the header keeps.
             .padding(.horizontal, -6)
         }
         .accessibilityElement(children: .combine)

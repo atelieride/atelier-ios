@@ -229,7 +229,8 @@ open, and starting a session, at a glance, outside the app.
     model and context, or how it ended.
   - *New session*: small (four shortcuts, or one big button), medium (up to six shortcuts). A shortcut is a project,
     Claude or Terminal, and an account; by default the first listed projects, Claude, the default account.
-  - *Claude usage*: small (one account's 5-hour and 7-day rings), medium (every account's bars, amber near the limit).
+  - *Claude usage*: small (one account's 5-hour and 7-day rings), medium (every account's bars, amber near the limit
+    and rose at it, as the app's usage); a tap opens the app's usage.
 - **Lock Screen widgets** (monochrome there): inline ("2 waiting · 3 working"), circular (the count; New session),
   rectangular (the first waiting session; the overview; usage). Session titles are privacy-sensitive: hidden while
   the phone is locked, counts stay.
@@ -255,9 +256,11 @@ paired computers (widgets follow the computer the app shows); answering a questi
   at most once a second, only when what widgets show changed, then asks WidgetKit to reload. The notification service
   extension patches it from each notice it opens (a session now waiting, finished or stopped) and reloads too.
 - **Taps are links into the app**: `atelier://open` (a session), `atelier://needs` (the list), `atelier://new` (start
-  a session, then open it), `atelier://answer` (the Face ID confirmation). Each names the computer; the app waits for
-  its connection (up to 15 s) before acting and says so when it can't. The only intents that run without opening the
-  app change nothing on the computer (the arrow to the next request).
+  a session, then open it), `atelier://answer` (the Face ID confirmation), `atelier://usage` (every account's limits).
+  Each names the computer; the app waits for the app lock (also while it comes back from the background, before the
+  relock is decided), then for the computer's connection (up to 15 s) before acting, and says so when it can't. The
+  only intents that run without opening the app change nothing on the computer (the arrow to the next request). The
+  snapshot also notes which computer it shows: a notice from another paired computer leaves it alone.
 - **A widget extension target** (`AtelierWidgets`) links AtelierCore like the notification extension and bundles the
   Aurora fonts. The widget views are compiled into the app too, for a Debug-only gallery the UI tests screenshot.
 

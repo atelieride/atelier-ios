@@ -30,11 +30,11 @@ It archives a Release build ("Atelier Dev") for `generic/platform=iOS`, signed a
 (`ATELIER_BUILD_NUMBER` overrides it), so build from a commit: uncommitted changes are refused (`ATELIER_ALLOW_DIRTY=1`
 overrides). The archive and its logs stay in `build/TestFlight/<build>-<commit>/`.
 
-- **The check before the upload** reads the archive itself: bundle ids (the app's, the notification extension's and
-  the widget extension's, each embedded once), the name "Atelier Dev", the build number (the
-  extension's too), the `AppIconDev` set alone in the asset catalog, the two privacy manifests, the signature and the
-  App Group, and none of the Debug build's extras (the ATS exception for local networking, the local network prompt,
-  the fake host and its launch arguments). `scripts/testflight.sh --check <archive>` runs it alone.
+- **The check before the upload** reads the archive itself: bundle ids (the app's, the notification extension's and the
+  widget extension's, each embedded once), the name "Atelier Dev", the build number (the extension's too), the
+  `AppIconDev` set alone in the asset catalog, the two privacy manifests, the signature and the App Group, and none of
+  the Debug build's extras (the ATS exception for local networking, the local network prompt, the fake host and its
+  launch arguments). `scripts/testflight.sh --check <archive>` runs it alone.
 - **`--archive-only` asks the Apple account for nothing**: without `-allowProvisioningUpdates` it signs with the
   development certificate and profiles already on this Mac (those `try-local.sh --device` made), and stops if one is
   missing. The full run passes `-allowProvisioningUpdates`, so Xcode can make what distribution needs on the account:
@@ -48,11 +48,11 @@ overrides). The archive and its logs stay in `build/TestFlight/<build>-<commit>/
   encryption questions for every build (TestFlight › the build › Manage) and shows it as "Missing Compliance" until
   they're answered. The app encrypts its own traffic end to end (Noise on CryptoKit, PBKDF2 from CommonCrypto), so the
   answers are the owner's to settle; once they are, the key in `project.yml` spares the question.
-- **Privacy manifests**: `App/Resources/PrivacyInfo.xcprivacy` (the app, SwiftTerm included: user defaults, and
-  `fstat` in SwiftTerm's Kitty graphics) and `Sources/AtelierCore/PrivacyInfo.xcprivacy` (user defaults). App Store
-  Connect refuses an upload whose binaries call a required-reason API without a declared reason, and each bundle
-  declares what its own executable calls: the widget extension calls none itself (the snapshot file goes through AtelierCore, which has its manifest), so it has
-  no manifest; a new call in its own code gets one.
+- **Privacy manifests**: `App/Resources/PrivacyInfo.xcprivacy` (the app, SwiftTerm included: user defaults, and `fstat`
+  in SwiftTerm's Kitty graphics) and `Sources/AtelierCore/PrivacyInfo.xcprivacy` (user defaults). App Store Connect
+  refuses an upload whose binaries call a required-reason API without a declared reason, and each bundle declares what
+  its own executable calls: the widget extension calls none itself (the snapshot file goes through AtelierCore, which
+  has its manifest), so it has no manifest; a new call in its own code gets one.
 - **Pushes**: the upload is signed for distribution, so the app gets production APNs tokens, and a Release build
   registers them as `production` with the computer. The relay then sends them through `api.push.apple.com` with the
   topic `dev.useatelier.ios`: its APNs key must be enabled for production, not only the sandbox.

@@ -152,7 +152,7 @@ struct LauncherSmall: View {
             .padding(15)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background {
-                // The brand glow behind the plus, as the canvas draws it.
+                // The brand glow behind the plus: the one big button reads as the widget's whole action.
                 EllipticalGradient(colors: [Aurora.violet.opacity(0.30), Aurora.pink.opacity(0.10), Aurora.pink.opacity(0)],
                                    center: UnitPoint(x: 0.5, y: 0.35), startRadiusFraction: 0, endRadiusFraction: 0.6)
             }
