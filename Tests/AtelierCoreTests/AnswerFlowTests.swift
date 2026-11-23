@@ -35,7 +35,7 @@ struct AnswerFlowTests {
         flow.tap(.allow, lock: lock, router: router)
         #expect(await eventually { !flow.isBusy })
         try await Task.sleep(for: .milliseconds(200))
-        #expect(flow.phase == .failed("Face not recognised"), "stuck in \(flow.phase)")
+        #expect(flow.phase == .failed("Couldn't confirm it's you. Try again."), "stuck in \(flow.phase)")
         #expect(await asks.count == 1)
         // Not stuck: another tap asks again.
         flow.tap(.allow, lock: lock, router: router)

@@ -297,7 +297,7 @@ final class WidgetLinkUITests: XCTestCase {
         allow.tap()
         let error = element("answer-error")
         waitFor(error)
-        XCTAssertEqual(error.label, "Couldn't unlock. Try again.")
+        XCTAssertEqual(error.label, "Couldn't confirm it's you. Try again.")
         XCTAssertTrue(sheet.exists, "the sheet went")
         waitUntil({ allow.isEnabled }, "Allow stayed busy")
         shot("62c-answer-failed")

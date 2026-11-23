@@ -13,8 +13,10 @@ final class AppLock {
     nonisolated static let relockAfter: TimeInterval = 60
     /// How long the Face ID that unlocked the app also confirms the first answer given from outside it.
     nonisolated static let confirmGrace: Duration = .seconds(10)
-    /// What a prompt that failed (not a cancel) says, on the lock screen and in the answer sheet.
+    /// What a prompt that failed (not a cancel) says on the lock screen.
     nonisolated static let failureMessage = "Couldn't unlock. Try again."
+    /// What it says in the answer sheet, where nothing is being unlocked.
+    nonisolated static let confirmFailureMessage = "Couldn't confirm it's you. Try again."
 
     /// Who answers the lock: the system's prompt, or a stand-in for UI tests.
     struct Authenticator: Sendable {
@@ -146,15 +148,20 @@ final class AppLock {
     /// Confirms an Allow or Deny given from outside the app (a widget's): one Face ID per answer, so this asks even
     /// while unlocked and with the lock turned off. The Face ID of an `unlock()` within the last 10 s counts for the
     /// first answer after it only. Without a device passcode iOS can't ask: a tap on the sheet is the confirmation, so
-    /// the sheet's own ask as it appears confirms nothing. `automatic`: that ask, not a tap. A failure carries what to
-    /// say; a cancel (nil) says nothing.
-    func confirm(_ reason: String, automatic: Bool = false) async -> Outcome {
+    /// the sheet's own ask as it appears confirms nothing. `automatic`: that ask, not a tap; no default, since a tap
+    /// confirms by itself without a passcode. A failure carries what to say; a cancel (nil) says nothing.
+    func confirm(_ reason: String, automatic: Bool) async -> Outcome {
         if let unlockedAt {
             self.unlockedAt = nil
             if ContinuousClock.now - unlockedAt < confirmGrace { return .success }
         }
         guard authenticator.isAvailable() else { return automatic ? .failure(nil) : .success }
-        return await authenticator.authenticate(reason, automatic)
+        switch await authenticator.authenticate(reason, automatic) {
+        case .success: return .success
+        case .failure(nil): return .failure(nil)
+        // The prompt's own words are about unlocking.
+        case .failure: return .failure(Self.confirmFailureMessage)
+        }
     }
 
     /// `failure(nil)`: cancelled, nothing to say.

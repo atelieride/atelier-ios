@@ -146,18 +146,18 @@ struct AppLockTests {
         let asks = Asks()
         let approving = Self.counting(asks, paired: false)
         #expect(!approving.isLocked)
-        #expect(await approving.confirm(Self.reason) == .success)
+        #expect(await approving.confirm(Self.reason, automatic: false) == .success)
         #expect(await asks.count == 1)
         let cancelling = Self.counting(asks, paired: false, answer: .failure(nil))
-        #expect(await cancelling.confirm(Self.reason) == .failure(nil))
+        #expect(await cancelling.confirm(Self.reason, automatic: false) == .failure(nil))
         #expect(await asks.count == 2)
     }
 
-    @Test("a prompt that fails (not a cancel) hands its message to the sheet")
+    @Test("a prompt that fails (not a cancel) says the sheet couldn't confirm it's you, not that it couldn't unlock")
     func confirmFailureSaysWhy() async {
         let asks = Asks()
         let lock = Self.counting(asks, paired: false, answer: .failure("Couldn't unlock. Try again."))
-        #expect(await lock.confirm(Self.reason) == .failure("Couldn't unlock. Try again."))
+        #expect(await lock.confirm(Self.reason, automatic: false) == .failure("Couldn't confirm it's you. Try again."))
     }
 
     @Test("with the lock turned off in Settings it still asks")
@@ -165,7 +165,7 @@ struct AppLockTests {
         let asks = Asks()
         let lock = Self.counting(asks, answer: .failure(nil))
         lock.isEnabled = false
-        #expect(await lock.confirm(Self.reason) == .failure(nil))
+        #expect(await lock.confirm(Self.reason, automatic: false) == .failure(nil))
         #expect(await asks.count == 1)
     }
 
@@ -180,24 +180,24 @@ struct AppLockTests {
         // One Face ID per answer: the next one asks, automatic or tapped.
         #expect(await lock.confirm(Self.reason, automatic: true) == .success)
         #expect(await asks.count == 2, "the unlock counted twice")
-        #expect(await lock.confirm(Self.reason) == .success)
+        #expect(await lock.confirm(Self.reason, automatic: false) == .success)
         #expect(await asks.count == 3)
         // A tap right after the unlock uses it up as well.
         let tapped = Self.counting(asks)
         await tapped.unlock()
-        #expect(await tapped.confirm(Self.reason) == .success)
+        #expect(await tapped.confirm(Self.reason, automatic: false) == .success)
         #expect(await asks.count == 4)
-        #expect(await tapped.confirm(Self.reason) == .success)
+        #expect(await tapped.confirm(Self.reason, automatic: false) == .success)
         #expect(await asks.count == 5)
         // Past the grace: asked again.
         let later = Self.counting(asks, confirmGrace: .zero)
         await later.unlock()
-        #expect(await later.confirm(Self.reason) == .success)
+        #expect(await later.confirm(Self.reason, automatic: false) == .success)
         #expect(await asks.count == 7)
         // A failed unlock counts for nothing.
         let failed = Self.counting(asks, answer: .failure(nil))
         await failed.unlock()
-        #expect(await failed.confirm(Self.reason) == .failure(nil))
+        #expect(await failed.confirm(Self.reason, automatic: false) == .failure(nil))
         #expect(await asks.count == 9)
     }
 
@@ -206,7 +206,7 @@ struct AppLockTests {
         let asks = Asks()
         let lock = Self.counting(asks, available: false, answer: .failure(nil))
         #expect(await lock.confirm(Self.reason, automatic: true) == .failure(nil))
-        #expect(await lock.confirm(Self.reason) == .success)
+        #expect(await lock.confirm(Self.reason, automatic: false) == .success)
         #expect(await asks.count == 0)
     }
 
@@ -215,14 +215,14 @@ struct AppLockTests {
         let lock = AppLock(defaults: UserDefaults(suiteName: "tests.\(UUID().uuidString)")!, suppressed: true,
                            paired: true, authenticator: .standIn, relockAfter: 0)
         #expect(await lock.confirm(Self.reason, automatic: true) == .failure(nil))
-        #expect(await lock.confirm(Self.reason) == .success)
+        #expect(await lock.confirm(Self.reason, automatic: false) == .success)
     }
 
-    @Test("the failing stand-in cancels the sheet's own ask and fails a tap with the system's message")
+    @Test("the failing stand-in cancels the sheet's own ask and fails a tap as the system's prompt does")
     func failingStandInConfirms() async {
         let lock = AppLock(defaults: UserDefaults(suiteName: "tests.\(UUID().uuidString)")!, suppressed: true,
                            paired: true, authenticator: .failingStandIn, relockAfter: 0)
         #expect(await lock.confirm(Self.reason, automatic: true) == .failure(nil))
-        #expect(await lock.confirm(Self.reason) == .failure("Couldn't unlock. Try again."))
+        #expect(await lock.confirm(Self.reason, automatic: false) == .failure("Couldn't confirm it's you. Try again."))
     }
 }
