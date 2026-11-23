@@ -80,8 +80,9 @@ if [[ -n "$device" && $duo == 1 ]]; then fail "--duo picks a simulator: leave it
 
 if [[ -n "$device" ]]; then
   # The signing team: Config/Local.xcconfig (git-ignored), never the example's placeholder.
+  # `|| true`: without the file, sed fails and pipefail would end the script before the message below.
   team=$(sed -n 's/^[[:space:]]*DEVELOPMENT_TEAM[[:space:]]*=[[:space:]]*\([A-Z0-9]\{10\}\).*/\1/p' \
-    Config/Local.xcconfig 2>/dev/null | tail -1)
+    Config/Local.xcconfig 2>/dev/null | tail -1 || true)
   [[ -n "$team" && "$team" != ABCDE12345 ]] \
     || fail "No signing team: copy Config/Local.xcconfig.example to Config/Local.xcconfig and set DEVELOPMENT_TEAM."
   # xcodebuild finds a device by its UDID (00008110-001A2B3C4D5E801E, or 40 hex digits on older iPhones) or its
