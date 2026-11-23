@@ -5,8 +5,10 @@
 # Needs, once (README "TestFlight"): the paid membership for the team in Config/Local.xcconfig (DEVELOPMENT_TEAM, as
 # try-local.sh reads it) with your Apple ID in Xcode › Settings › Accounts; the App Store Connect app "Atelier Dev"
 # with the bundle id dev.useatelier.ios; the App IDs and the App Group group.dev.useatelier.ios (try-local.sh --device
-# registered them). The upload's -allowProvisioningUpdates lets Xcode make what distribution needs on that account:
-# the App Store profiles of the app and its extension, and a cloud-managed distribution certificate.
+# registered them), and the widget extension's App ID dev.useatelier.ios.widgets with the same App Group (the first
+# try-local.sh --device build after the widgets landed registers it). The upload's -allowProvisioningUpdates lets Xcode
+# make what distribution needs on that account: the App Store profiles of the app and its two extensions (notifications,
+# widgets), and a cloud-managed distribution certificate.
 #
 # Usage:
 #   scripts/testflight.sh                  archive, check the archive, upload
@@ -24,6 +26,7 @@ cd "$(dirname "$0")/.."
 
 BUNDLE_ID="dev.useatelier.ios"
 EXTENSION_ID="dev.useatelier.ios.notifications"
+WIDGETS_ID="dev.useatelier.ios.widgets"
 APP_GROUP="group.dev.useatelier.ios"
 DISPLAY_NAME="Atelier Dev"
 ICON_SET="AppIconDev"
@@ -53,8 +56,9 @@ check_archive() {
   local archive="$1" build="$2" team="$3"
   local app="$archive/Products/Applications/Atelier.app"
   local appex="$app/PlugIns/AtelierNotifications.appex"
+  local widgets="$app/PlugIns/AtelierWidgets.appex"
   local core="$app/Frameworks/AtelierCore.framework"
-  local problems=() value version entitlements signed_team extension
+  local problems=() value version count entitlements signed_team extension
   [[ -d "$app" ]] || fail "No Atelier.app in $archive."
   plist() { plutil -extract "$2" raw -o - "$1/Info.plist" 2>/dev/null || true; }
 
@@ -62,6 +66,13 @@ check_archive() {
   [[ "$value" == "$BUNDLE_ID" ]] || problems+=("bundle id is \"$value\", not $BUNDLE_ID")
   value=$(plist "$appex" CFBundleIdentifier)
   [[ "$value" == "$EXTENSION_ID" ]] || problems+=("the notification extension's bundle id is \"$value\", not $EXTENSION_ID")
+  value=$(plist "$widgets" CFBundleIdentifier)
+  [[ "$value" == "$WIDGETS_ID" ]] || problems+=("the widget extension's bundle id is \"$value\", not $WIDGETS_ID")
+  # Each extension embedded once: a second copy (or a stray one) would be rejected by App Store Connect.
+  for value in "$EXTENSION_ID" "$WIDGETS_ID"; do
+    count=$(for extension in "$app"/PlugIns/*.appex; do plist "$extension" CFBundleIdentifier; done | grep -cx "$value" || true)
+    [[ "$count" == 1 ]] || problems+=("$value is embedded $count times in PlugIns, not once")
+  done
   value=$(plist "$app" CFBundleDisplayName)
   [[ "$value" == "$DISPLAY_NAME" ]] || problems+=("Home Screen name is \"$value\", not \"$DISPLAY_NAME\"")
 

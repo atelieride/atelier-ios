@@ -260,3 +260,17 @@ paired computers (widgets follow the computer the app shows); answering a questi
   app change nothing on the computer (the arrow to the next request).
 - **A widget extension target** (`AtelierWidgets`) links AtelierCore like the notification extension and bundles the
   Aurora fonts. The widget views are compiled into the app too, for a Debug-only gallery the UI tests screenshot.
+
+### Checked on a device
+
+Only a real iPhone can confirm these (the simulator can't add widgets from the gallery, run the notification
+extension, or show Control Center and the Action button for an app). Unchecked until the product owner ticks them.
+
+- [ ] Each widget can be added from the Home Screen gallery, in every size listed above, and shows the computer's data.
+- [ ] A widget tap with the app closed opens the right place (a session, the list, a new session).
+- [ ] Allow from a widget asks Face ID once, then answers; a Face ID that just unlocked the app is not asked again.
+- [ ] Lock Screen widgets hide session titles while the phone is locked and keep the counts.
+- [ ] The controls in Control Center, the Lock Screen's two buttons and the Action button start a session through the
+      app.
+- [ ] A notice updates a widget while the app is closed (the notification extension patches the snapshot).
+- [ ] Shortcuts lists "Start a session" once, and Siri runs it.

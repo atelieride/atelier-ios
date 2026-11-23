@@ -30,18 +30,20 @@ It archives a Release build ("Atelier Dev") for `generic/platform=iOS`, signed a
 (`ATELIER_BUILD_NUMBER` overrides it), so build from a commit: uncommitted changes are refused (`ATELIER_ALLOW_DIRTY=1`
 overrides). The archive and its logs stay in `build/TestFlight/<build>-<commit>/`.
 
-- **The check before the upload** reads the archive itself: bundle ids, the name "Atelier Dev", the build number (the
+- **The check before the upload** reads the archive itself: bundle ids (the app's, the notification extension's and
+  the widget extension's, each embedded once), the name "Atelier Dev", the build number (the
   extension's too), the `AppIconDev` set alone in the asset catalog, the two privacy manifests, the signature and the
   App Group, and none of the Debug build's extras (the ATS exception for local networking, the local network prompt,
   the fake host and its launch arguments). `scripts/testflight.sh --check <archive>` runs it alone.
 - **`--archive-only` asks the Apple account for nothing**: without `-allowProvisioningUpdates` it signs with the
   development certificate and profiles already on this Mac (those `try-local.sh --device` made), and stops if one is
   missing. The full run passes `-allowProvisioningUpdates`, so Xcode can make what distribution needs on the account:
-  the App Store profiles of the app and its extension, and a cloud-managed distribution certificate.
+  the App Store profiles of the app and its two extensions, and a cloud-managed distribution certificate.
 - **Set up once** (done 2026-11-23): the App Store Connect app "Atelier Dev" with the bundle id `dev.useatelier.ios`,
   and its internal testing group "Atelier Dev Team". The App IDs (`dev.useatelier.ios`,
   `dev.useatelier.ios.notifications`) with push, and the App Group `group.dev.useatelier.ios`, were registered by the
-  first `try-local.sh --device` build.
+  first `try-local.sh --device` build. The widget extension's App ID `dev.useatelier.ios.widgets`, in the same App
+  Group, is registered by the first `try-local.sh --device` (or full `testflight.sh`) run after the widgets landed.
 - **Export compliance**: the build carries no `ITSAppUsesNonExemptEncryption` yet, so App Store Connect asks its
   encryption questions for every build (TestFlight › the build › Manage) and shows it as "Missing Compliance" until
   they're answered. The app encrypts its own traffic end to end (Noise on CryptoKit, PBKDF2 from CommonCrypto), so the
@@ -49,7 +51,8 @@ overrides). The archive and its logs stay in `build/TestFlight/<build>-<commit>/
 - **Privacy manifests**: `App/Resources/PrivacyInfo.xcprivacy` (the app, SwiftTerm included: user defaults, and
   `fstat` in SwiftTerm's Kitty graphics) and `Sources/AtelierCore/PrivacyInfo.xcprivacy` (user defaults). App Store
   Connect refuses an upload whose binaries call a required-reason API without a declared reason, and each bundle
-  declares what its own executable calls: a new extension (widgets) gets one of its own if it calls any.
+  declares what its own executable calls: the widget extension calls none itself (the snapshot file goes through AtelierCore, which has its manifest), so it has
+  no manifest; a new call in its own code gets one.
 - **Pushes**: the upload is signed for distribution, so the app gets production APNs tokens, and a Release build
   registers them as `production` with the computer. The relay then sends them through `api.push.apple.com` with the
   topic `dev.useatelier.ios`: its APNs key must be enabled for production, not only the sandbox.

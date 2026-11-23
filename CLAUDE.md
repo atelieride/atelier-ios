@@ -32,7 +32,8 @@ copy of the relay's: change it there first, then here and in Atelier. Why things
 | Core | `Sources/AtelierCore/` | No UI: pairing codes and PBKDF2 (`Pairing/`), Noise XX / XXpsk3 on CryptoKit (`Noise/`), framing and fragments (`Channel/`), the app messages (`Protocol/`), the relay socket (`Relay/`), one computer's link (`Link/`), Keychain stores (`Store/`), the in-app fake host for Debug and tests (`Fake/`). |
 | App | `App/Sources/` | SwiftUI screens: Welcome and pairing, sessions, terminal (SwiftTerm), settings; Aurora theme. |
 | Notifications | `Extensions/Notifications/` | The notification service extension: opens what a computer sealed for this device (protocol §7). Links AtelierCore, embedded once in the app. |
-| Config | `Config/` | `Base.xcconfig`, the git-ignored `Local.xcconfig` (the signing team), the app's and the extension's entitlements (push, App Group `group.dev.useatelier.ios`). |
+| Widgets | `Extensions/Widgets/` | The widget extension (`AtelierWidgets`): widgets, Lock Screen widgets, controls, the intents and App Shortcuts. Links AtelierCore (`Widgets/`: the snapshot the app writes into the App Group, links, the feed), embedded once. `Shared/` holds the views, fixtures and intents and is compiled into the app too, for the Debug gallery `App/Sources/Debug/WidgetGallery.swift` (`-WidgetGallery YES`, one widget alone with `-WidgetGallerySection <name>`), which the UI tests screenshot. |
+| Config | `Config/` | `Base.xcconfig`, the git-ignored `Local.xcconfig` (the signing team), the app's and the extensions' entitlements (push, App Group `group.dev.useatelier.ios`). |
 | Tests | `Tests/` | `AtelierCoreTests` (Swift Testing), `AtelierUITests` (XCTest against the fake host; `AtelierLiveTests` only through `scripts/live-e2e.sh`, `PushCheckTests` only through `scripts/push-check.sh`), `Fixtures/` (test vectors). |
 | Scripts | `scripts/` | The commands below, and `seal-push.swift`: seals a notice as a computer does and prints the APNs payload, without a sound, for `push-check.sh`'s `simctl push`. |
 | Project | `project.yml` | XcodeGen. `Atelier.xcodeproj` and the Debug Info.plist are generated and committed (`scripts/generate.sh`); edit `project.yml`, never the project. |
@@ -77,6 +78,26 @@ the iPhone on that team's account.
   thread.
 - `simctl push` skips the notification service extension: its banner keeps the relay's generic text.
 - Xcode 27.2 can't fold or unfold the Duo.
+- `XCUIApplication.open(_:)` relaunches the app, which drops an unlock: a link into the running app goes through
+  `XCUIDevice.shared.system.open(_:)`.
+- Debug-only switches for the link and widget tests (`LaunchOptions`, `App/Sources/App/AppServices.swift`):
+  `-OpenLinkAtLaunch <url>`, `-LinkWaitSeconds <n>` (the 15 s wait for the connection), `-FakeHostUnreachable YES` (a host
+  that never answers), `-FakeAuthenticationFails YES` (Face ID that fails), `-RunStartSessionIntent <project id>` (the Start
+  a session intent, run in the app), `-WidgetGallery`, `-WidgetGallerySection`.
+- `AccessoryWidgetBackground` and `.containerBackground(for: .widget)` draw nothing inside the app: the gallery draws
+  stand-ins (`Aurora.lockPanel`, `\.widgetGallery`).
+- SwiftUI keeps redacted (`.privacySensitive()`) text readable to accessibility: a UI test can't see it hidden, only
+  a screenshot proves redaction.
+- A widget can't ask for Face ID: Allow and Deny open the app on a confirmation, and the answer goes through it. An
+  intent that opens the app never acts in `perform()`: it hands an `AtelierLink` to `LinkInbox.shared`, which the app
+  follows like a widget's tap.
+- `simctl push` never runs the notification extension, so the widget patch from notices is checked only on a device
+  (docs/design.md "Checked on a device").
+- A SwiftUI `Link` is a `link` to XCUITest (`element.links["Allow"]`), not a button.
+- A `.position`ed child outside its parent (a glow ellipse) widens the accessibility frame of the container around
+  it: `.clipped()` keeps it true.
+- Dynamic Type in a UI test: the launch argument `-UIPreferredContentSizeCategoryName
+  UICTContentSizeCategoryAccessibilityXXXL`, never the shared simulator's setting.
 - The simulators run in Italian, so system alerts are in Italian.
 - A simulator gets a real APNs token, so the live check registers for pushes for real.
 - `Tests/Fixtures/` holds vectors from elsewhere: the Noise test vectors (cacophony, AESGCM) and Atelier's interop
