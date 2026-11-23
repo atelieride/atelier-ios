@@ -54,6 +54,9 @@ public final class ComputerConnection: Identifiable {
     public private(set) var sectionEntries: [String: SectionTracker.Entry] = [:]
     /// Whether a `state` arrived since pairing; the last one stays shown while reconnecting.
     public private(set) var hasState = false
+    /// Whether a `state` arrived since the current connection attempt began. Until then, after a resume or a retry,
+    /// the lists are the ones kept from before, possibly older than what a notice said meanwhile.
+    public private(set) var hasFreshState = false
     /// A short description of why the last attempt failed, while retrying.
     public private(set) var lastFailure: String?
 
@@ -177,6 +180,7 @@ public final class ComputerConnection: Identifiable {
         generation += 1
         let current = generation
         self.link = link
+        hasFreshState = false
         let (messages, outbound) = AsyncStream<DeviceMessage>.makeStream()
         self.outbound = outbound
         // One writer per link keeps device messages in the order they were posted.
@@ -245,6 +249,7 @@ public final class ComputerConnection: Identifiable {
             self.sessions = sessions
             self.resumables = resumables
             hasState = true
+            hasFreshState = true
         case .layout(let project, let layout):
             layouts[project] = layout
         case .usage(let accounts):

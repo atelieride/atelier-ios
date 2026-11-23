@@ -3,15 +3,16 @@ import Observation
 
 /// Keeps the widget snapshot in step with the computer the app shows: it writes at most once per `delay`, only when
 /// what widgets show changed, then asks WidgetKit to reload (`reload`: this module doesn't link WidgetKit). Nothing
-/// is written before the shown computer's first `state` (an empty list would claim "All clear"), and the snapshot
-/// never outlives its computer's pairing.
+/// is written until a `state` arrived on the current connection: before the first one an empty list would claim
+/// "All clear", and after a resume the lists kept from before may be older than what the notification extension
+/// patched in meanwhile. The snapshot never outlives its computer's pairing.
 @MainActor
 public final class WidgetFeed {
     private let model: AppModel
     private let store: WidgetStore
     private let reload: @MainActor () -> Void
     private let delay: Duration
-    /// What the store holds, as far as this feed knows.
+    /// What the store holds, as last read or written.
     private var written: WidgetSnapshot?
     private var pending: Task<Void, Never>?
 
@@ -41,7 +42,7 @@ public final class WidgetFeed {
         withObservationTracking {
             // Building the snapshot reads exactly what a write would.
             _ = model.computers
-            _ = model.selectedConnection?.hasState
+            _ = model.selectedConnection?.hasFreshState
             _ = model.widgetSnapshot(now: Date())
         } onChange: { [weak self] in
             // Called before the change lands: look again once it has.
@@ -61,6 +62,8 @@ public final class WidgetFeed {
     private func write(evenIfUnchanged: Bool) {
         pending?.cancel()
         pending = nil
+        // The notification extension may have patched the file since this feed's last write.
+        written = store.load()
         var wrote = false
         if let stale = written, !isPaired(stale), (try? store.clear()) != nil {
             written = nil
@@ -76,10 +79,10 @@ public final class WidgetFeed {
         if wrote { reload() }
     }
 
-    /// The snapshot to write; nil before the shown computer's first `state`. A connection the app paused for the
-    /// background keeps whether the computer was online: pausing says nothing about the computer.
+    /// The snapshot to write; nil until a `state` arrived on the current connection. A connection the app paused for
+    /// the background keeps whether the computer was online: pausing says nothing about the computer.
     private func current(now: Date) -> WidgetSnapshot? {
-        guard let connection = model.selectedConnection, connection.hasState,
+        guard let connection = model.selectedConnection, connection.hasFreshState,
               var snapshot = model.widgetSnapshot(now: now) else { return nil }
         if connection.status == .paused, let written, written.computer.id == snapshot.computer.id {
             snapshot.computer.online = written.computer.online

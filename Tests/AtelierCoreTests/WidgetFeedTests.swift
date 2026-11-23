@@ -141,14 +141,71 @@ struct WidgetFeedTests {
         rig.feed.flush()
         #expect(rig.store.load()?.computer.online == true)
 
-        // A computer that went away stays shown as offline.
+        // A computer that went away while the app was connected stays shown as offline.
         rig.model.setActive(true)
         let second = try #require(await rig.factory.link(2))
+        second.comeOnline()
+        Self.state(second)
         second.emit(.hostPresence(online: false))
         #expect(await eventually { rig.store.load()?.computer.online == false })
         rig.model.setActive(false)
         rig.feed.flush()
         #expect(rig.store.load()?.computer.online == false)
+    }
+
+    /// What the computer listed before the app went to the background: t1 working.
+    static let working = [Session(id: "t1", project: "p1", title: "Refactor", claude: true, state: .running,
+                                  createdAt: 1)]
+
+    /// Online with t1 working, then into the background; there a notice marks t1 waiting and the notification
+    /// extension patches the snapshot. Returns the patched snapshot.
+    static func patchedInTheBackground(_ rig: Rig) async throws -> WidgetSnapshot {
+        let link = try await Self.online(rig)
+        Self.state(link, working)
+        #expect(await eventually { rig.reloads.count == 1 })
+        rig.model.setActive(false)
+        rig.feed.flush()
+        #expect(try rig.store.patch(with: WidgetSnapshotTests.notice(.waiting, id: "t1"), now: Date()))
+        let patched = try #require(rig.store.load())
+        #expect(patched.item("t1")?.section == .needs)
+        return patched
+    }
+
+    @Test func doesNotOverwriteAPatchBeforeFreshStateAfterResume() async throws {
+        let rig = Self.rig()
+        defer { WidgetStoreTests.remove(rig.store) }
+        let patched = try await Self.patchedInTheBackground(rig)
+
+        // Back in the foreground: dialing again, then the computer turns out to be asleep. The connection still
+        // lists t1 working, from before the notice: nothing is written over the patch, not even "offline".
+        rig.model.setActive(true)
+        let second = try #require(await rig.factory.link(2))
+        try await Task.sleep(for: .milliseconds(150))
+        second.emit(.hostPresence(online: false))
+        #expect(await eventually { rig.model.selectedConnection?.status == .waitingForComputer })
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(rig.store.load() == patched)
+        #expect(rig.reloads.count == 2)
+
+        // The computer's own word replaces the notice's: t1 was answered there.
+        second.comeOnline()
+        Self.state(second, Self.working)
+        #expect(await eventually { rig.store.load()?.item("t1")?.section == .working })
+        #expect(rig.store.load()?.computer.online == true)
+    }
+
+    @Test func flushBeforeFreshStateWritesNothing() async throws {
+        let rig = Self.rig()
+        defer { WidgetStoreTests.remove(rig.store) }
+        let patched = try await Self.patchedInTheBackground(rig)
+
+        // Opened and left again before the computer answered: the patch stays, with its own date.
+        rig.model.setActive(true)
+        _ = try #require(await rig.factory.link(2))
+        rig.model.setActive(false)
+        rig.feed.flush()
+        #expect(rig.store.load() == patched)
+        #expect(rig.reloads.count == 2)
     }
 
     @Test func unpairingTheShownComputerClearsTheSnapshot() async throws {
