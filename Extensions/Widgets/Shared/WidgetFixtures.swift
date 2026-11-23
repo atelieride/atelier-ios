@@ -145,10 +145,10 @@ enum WidgetFixtures {
         return snapshot
     }
 
-    /// The default account close to both limits.
+    /// The default account close to both limits: past 95% on five hours (rose), at 80% on seven days (amber).
     static func nearLimit(at now: Date) -> WidgetSnapshot {
         var snapshot = sample(at: now)
-        snapshot.accounts[0].fiveHour?.pct = 91
+        snapshot.accounts[0].fiveHour?.pct = 96
         snapshot.accounts[0].sevenDay?.pct = 80
         return snapshot
     }

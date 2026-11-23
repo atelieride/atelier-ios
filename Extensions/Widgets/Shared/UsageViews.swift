@@ -3,7 +3,8 @@ import SwiftUI
 import WidgetKit
 
 // Claude usage: the five-hour and seven-day limits of an account, as rings (small) or bars for two accounts
-// (medium), each with the time left until it resets. A window that is not known shows "—"; amber from 80%.
+// (medium), each with the time left until it resets. A window that is not known shows "—"; amber from 80% and rose
+// from 95%, as the app's usage shows them. A tap opens the app's usage.
 
 extension Account {
     /// Whether the computer reported either limit.
@@ -25,7 +26,12 @@ extension WidgetSnapshot {
     }
 }
 
-/// How a window draws: the fill (the brand gradient, amber from 80%), and its numbers.
+/// Where a tap on a usage widget leads: every account's limits, in the app.
+func usageLink(_ snapshot: WidgetSnapshot) -> URL {
+    AtelierLink.usage(computer: snapshot.computer.id).url
+}
+
+/// How a window draws: the fill (the brand gradient, then the app's usage tones near the limit), and its numbers.
 struct UsageWindow {
     let label: String
     let window: Account.Window?
@@ -34,10 +40,15 @@ struct UsageWindow {
     var percent: String { window.map { "\(Int($0.pct.rounded()))%" } ?? "—" }
     var reset: String? { window.map { WidgetTime.remaining(until: $0.resetsAt, at: date) } }
     var fraction: Double { (window?.pct ?? 0) / 100 }
-    var warm: Bool { (window?.pct ?? 0) >= 80 }
-    var fill: AnyShapeStyle { warm ? AnyShapeStyle(Aurora.waiting) : AnyShapeStyle(Aurora.brand) }
-    var barFill: AnyShapeStyle { warm ? AnyShapeStyle(Aurora.waiting) : AnyShapeStyle(Aurora.brandHorizontal) }
-    var text: Color { warm ? Aurora.waiting : Aurora.text }
+    /// The color near the limit, as the app's usage has it (`Aurora.usageTone`: amber from 80%, rose from 95%); nil
+    /// below, where the brand gradient fills.
+    var tone: Color? {
+        guard let pct = window?.pct, pct >= 80 else { return nil }
+        return Aurora.usageTone(pct)
+    }
+    var fill: AnyShapeStyle { tone.map(AnyShapeStyle.init) ?? AnyShapeStyle(Aurora.brand) }
+    var barFill: AnyShapeStyle { tone.map(AnyShapeStyle.init) ?? AnyShapeStyle(Aurora.brandHorizontal) }
+    var text: Color { tone ?? Aurora.text }
 
     static func pair(_ account: Account, at date: Date, long: Bool) -> [UsageWindow] {
         [UsageWindow(label: long ? "5 hours" : "5h", window: account.fiveHour, date: date),
@@ -92,7 +103,7 @@ struct UsageSmall: View {
     var body: some View {
         if let snapshot = entry.snapshot {
             content(snapshot)
-                .widgetURL(AtelierLink.needs(computer: snapshot.computer.id).url)
+                .widgetURL(usageLink(snapshot))
                 .widgetChrome(.plain, family: family)
         } else {
             PairYourMac(widget: "Usage", family: family)
@@ -165,7 +176,7 @@ struct UsageMedium: View {
     var body: some View {
         if let snapshot = entry.snapshot {
             content(snapshot)
-                .widgetURL(AtelierLink.needs(computer: snapshot.computer.id).url)
+                .widgetURL(usageLink(snapshot))
                 .widgetChrome(.plain, family: family)
         } else {
             PairYourMac(widget: "Usage", family: family)
@@ -271,7 +282,7 @@ struct UsageMedium: View {
                         Capsule()
                             .fill(window.barFill)
                             .frame(width: geometry.size.width * window.fraction)
-                            .shadow(color: window.warm ? Aurora.waiting.opacity(0.6) : .clear, radius: 5)
+                            .shadow(color: window.tone?.opacity(0.6) ?? .clear, radius: 5)
                     }
                 }
                 .frame(height: 6)

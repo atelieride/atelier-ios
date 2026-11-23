@@ -6,9 +6,11 @@ import Foundation
 ///     atelier://needs?c=<computer>
 ///     atelier://new?c=<computer>&p=<project>&k=claude|terminal&a=<account>
 ///     atelier://answer?c=<computer>&s=<session>&w=<wait>&choice=allow|deny
+///     atelier://usage?c=<computer>
 ///
-/// Query values are percent-encoded. `c` may be left out of `needs` and `new` (the computer the app shows), `a` out of
-/// `new` (the default account), `p` out of `new` too (the app asks which project). Pairing links (`atelier://pair`) are `PairingInvite`s, not these.
+/// Query values are percent-encoded. `c` may be left out of `needs`, `new` and `usage` (the computer the app shows),
+/// `a` out of `new` (the default account), `p` out of `new` too (the app asks which project). Pairing links
+/// (`atelier://pair`) are `PairingInvite`s, not these.
 public enum AtelierLink: Equatable, Sendable {
     /// A session's terminal.
     case open(computer: UUID, session: String)
@@ -19,6 +21,8 @@ public enum AtelierLink: Equatable, Sendable {
     case new(computer: UUID?, project: String, kind: SessionKind, account: String?)
     /// Allow or deny the permission request `wait` of a session.
     case answer(computer: UUID, session: String, wait: String, choice: PermissionChoice)
+    /// Every Claude account's limits.
+    case usage(computer: UUID?)
 
     static let scheme = "atelier"
 
@@ -58,6 +62,9 @@ public enum AtelierLink: Equatable, Sendable {
             guard let id = computer ?? nil, let session = value("s"), let wait = value("w"),
                   let choice = value("choice").flatMap(PermissionChoice.init(rawValue:)) else { return nil }
             return .answer(computer: id, session: session, wait: wait, choice: choice)
+        case "usage":
+            guard computer != .some(nil) else { return nil }
+            return .usage(computer: computer ?? nil)
         default:
             return nil
         }
@@ -79,6 +86,9 @@ public enum AtelierLink: Equatable, Sendable {
         case .answer(let computer, let session, let wait, let choice):
             host = "answer"
             fields = [("c", computer.uuidString), ("s", session), ("w", wait), ("choice", choice.rawValue)]
+        case .usage(let computer):
+            host = "usage"
+            fields = [("c", computer?.uuidString)]
         }
         var components = URLComponents()
         components.scheme = Self.scheme

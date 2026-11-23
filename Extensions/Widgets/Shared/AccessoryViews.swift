@@ -357,12 +357,13 @@ struct LauncherCircular: View {
 
 // MARK: Usage
 
-/// "Claude usage" and the 5-hour and 7-day bars of the account the widget was set up with, or the default one.
+/// "Claude usage" and the 5-hour and 7-day bars of the account the widget was set up with, or the default one. A tap
+/// opens the app's usage.
 struct UsageRectangular: View {
     let entry: SnapshotEntry
 
     var body: some View {
-        RectangularFace(url: entry.snapshot.map { AtelierLink.needs(computer: $0.computer.id).url }) {
+        RectangularFace(url: entry.snapshot.map(usageLink)) {
             if let snapshot = entry.snapshot {
                 content(snapshot)
             } else {

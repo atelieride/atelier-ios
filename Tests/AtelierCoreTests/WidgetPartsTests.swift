@@ -1,5 +1,6 @@
 import AtelierCore
 import Foundation
+import SwiftUI
 import Testing
 @testable import Atelier
 
@@ -43,5 +44,23 @@ struct WidgetTapsTests {
         empty.projects = []
         #expect(AtelierLink.parse(sessionsNewSessionLink(empty))
             == .new(computer: WidgetFixtures.computerID, project: "", kind: .claude, account: nil))
+    }
+
+    @Test("a Claude usage widget opens the app's usage, not the waiting list")
+    func usageOpensTheUsage() {
+        #expect(AtelierLink.parse(usageLink(Self.sample)) == .usage(computer: WidgetFixtures.computerID))
+    }
+
+    @Test("usage colors follow the app's: the brand below 80%, amber from 80%, rose from 95%")
+    func usageTones() {
+        func tone(_ pct: Double) -> Color? {
+            UsageWindow(label: "5h", window: Account.Window(pct: pct, resetsAt: 0), date: Self.now).tone
+        }
+        #expect(tone(34) == nil)
+        #expect(tone(80) == Aurora.waiting)
+        #expect(tone(94) == Aurora.waiting)
+        #expect(tone(95) == Aurora.error)
+        #expect(tone(100) == Aurora.error)
+        #expect(UsageWindow(label: "7d", window: nil, date: Self.now).tone == nil)
     }
 }

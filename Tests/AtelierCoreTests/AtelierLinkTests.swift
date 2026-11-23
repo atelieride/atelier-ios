@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import AtelierCore
 
-@Suite("atelier:// links from widgets, controls and shortcuts: open, needs, new, answer")
+@Suite("atelier:// links from widgets, controls and shortcuts: open, needs, new, answer, usage")
 struct AtelierLinkTests {
     static let computer = UUID(uuidString: "6F9619FF-8B86-D011-B42D-00C04FC964FF")!
     /// Ids as a host may make them: slashes, ampersands, equals and plus signs, spaces, non-ASCII.
@@ -18,6 +18,8 @@ struct AtelierLinkTests {
         .new(computer: computer, project: "p/x y", kind: .claude, account: awkward),
         .answer(computer: computer, session: awkward, wait: "w&1 /2", choice: .allow),
         .answer(computer: computer, session: "s-migrate", wait: "w-migrate-1", choice: .deny),
+        .usage(computer: computer),
+        .usage(computer: nil),
     ]
 
     @Test("every link reads back as itself", arguments: links)
@@ -35,6 +37,7 @@ struct AtelierLinkTests {
             == "atelier://new?p=p-1&k=terminal")
         #expect(AtelierLink.answer(computer: Self.computer, session: "s", wait: "w", choice: .deny).url.absoluteString
             == "atelier://answer?c=\(c)&s=s&w=w&choice=deny")
+        #expect(AtelierLink.usage(computer: Self.computer).url.absoluteString == "atelier://usage?c=\(c)")
     }
 
     @Test("links written by hand read as the shapes say")
@@ -76,6 +79,7 @@ struct AtelierLinkTests {
         "atelier://open?c=6F9619FF-8B86-D011-B42D-00C04FC964FF&s=",
         "atelier://open?c=not-a-uuid&s=s-1",
         "atelier://needs?c=not-a-uuid",
+        "atelier://usage?c=not-a-uuid",
         "atelier://new?p=p-1",
         "atelier://new?p=p-1&k=vim",
         "atelier://answer?c=6F9619FF-8B86-D011-B42D-00C04FC964FF&s=s-1&choice=allow",

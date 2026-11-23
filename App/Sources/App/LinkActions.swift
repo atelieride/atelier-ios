@@ -52,6 +52,9 @@ extension Router {
             }
             await create(link, in: project, kind: kind, account: account, on: connection, model: model,
                          deadline: deadline)
+        case .usage:
+            // Every account's limits, as the computer header's usage opens them.
+            sheet = .usage(nil)
         }
     }
 
@@ -148,7 +151,7 @@ private extension AtelierLink {
     var computer: UUID? {
         switch self {
         case .open(let computer, _), .answer(let computer, _, _, _): computer
-        case .needs(let computer), .new(let computer, _, _, _): computer
+        case .needs(let computer), .new(let computer, _, _, _), .usage(let computer): computer
         }
     }
 }

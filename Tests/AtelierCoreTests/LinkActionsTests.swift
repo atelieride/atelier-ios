@@ -47,6 +47,16 @@ struct LinkActionsTests {
         #expect(router.alert == nil)
     }
 
+    @Test("usage: every account's limits come up in their sheet")
+    func usageShowsTheLimits() async {
+        let (model, id) = Self.paired()
+        let router = Router()
+        router.openSessionID = "s-zsh"
+        await router.handle(.usage(computer: id), model: model)
+        #expect(router.sheet?.id == "usage")
+        #expect(router.alert == nil)
+    }
+
     @Test("open: a session the computer no longer lists says it has ended")
     func endedSessionSaysSo() async {
         let (model, id) = Self.paired()
