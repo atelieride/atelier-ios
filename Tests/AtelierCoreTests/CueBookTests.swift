@@ -86,4 +86,31 @@ struct CueBookTests {
         b.observe([s("a", .waiting)], at: t0.addingTimeInterval(1), active: true)
         #expect(b.take("a", at: t0.addingTimeInterval(2)) == .waiting)
     }
+
+    @Test func staleCueGoesWhenTheStateMovesOn() {
+        var b = CueBook()
+        b.observe([s("a", .running)], at: t0, active: true)
+        b.observe([s("a", .waiting)], at: t0.addingTimeInterval(1), active: true)
+        b.observe([s("a", .running)], at: t0.addingTimeInterval(2), active: true)
+        #expect(b.take("a", at: t0.addingTimeInterval(3)) == nil)
+    }
+
+    @Test func newerCueReplacesTheOlder() {
+        var b = CueBook()
+        b.observe([s("a", .running)], at: t0, active: true)
+        b.observe([s("a", .waiting)], at: t0.addingTimeInterval(1), active: true)
+        b.observe([s("a", .running)], at: t0.addingTimeInterval(2), active: true)
+        b.observe([s("a", .done, unread: true)], at: t0.addingTimeInterval(100), active: true)
+        // Counted from the newer change: 100 + 100 s is past the older cue's expiry but not the newer's.
+        #expect(b.take("a", at: t0.addingTimeInterval(200)) == .done)
+    }
+
+    @Test func cueIsTakenAtExactlyTheExpiryAndGoneJustAfter() {
+        var b = CueBook()
+        b.observe([s("a", .running)], at: t0, active: true)
+        b.observe([s("a", .waiting)], at: t0, active: true)
+        var late = b
+        #expect(b.take("a", at: t0.addingTimeInterval(120)) == .waiting)
+        #expect(late.take("a", at: t0.addingTimeInterval(120.001)) == nil)
+    }
 }

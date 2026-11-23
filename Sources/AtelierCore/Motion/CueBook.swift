@@ -39,6 +39,8 @@ public struct CueBook: Sendable {
             if !active {
                 entry.cue = nil
             } else if previous != session.state {
+                // The state moved on: a cue owed for the old one is stale; a new change may owe its own.
+                entry.cue = nil
                 switch session.state {
                 case .done where previous == .running && session.unread:
                     entry.cue = (.done, now)
