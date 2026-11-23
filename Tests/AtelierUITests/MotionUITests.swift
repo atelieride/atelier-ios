@@ -25,4 +25,19 @@ final class MotionUITests: AtelierUITestCase {
         waitFor(element("launch-animation-toggle"))
         XCTAssertFalse(element("motion-settings").exists)
     }
+
+    func testLaunchAnimationSettingCanBeTurnedOff() {
+        launch(paired: true)
+        waitFor(element("open-settings")); element("open-settings").tap()
+        let toggle = element("launch-animation-toggle")
+        waitFor(toggle)
+        // The row's middle is its label: the switch sits at the trailing end.
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        waitUntil({ self.element("launch-animation-toggle").value as? String == "0" }, "the switch didn't turn off")
+
+        element("settings-done").tap()
+        waitFor(element("open-settings")); element("open-settings").tap()
+        waitFor(element("launch-animation-toggle"))
+        XCTAssertEqual(element("launch-animation-toggle").value as? String, "0")
+    }
 }

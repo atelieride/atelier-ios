@@ -65,11 +65,7 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Toggle("Launch animation", isOn: Binding(
-                        get: { LaunchAnimationSetting.isOn(in: model.environment.defaults) },
-                        set: { LaunchAnimationSetting.set($0, in: model.environment.defaults) }))
-                        .tint(Aurora.violet)
-                        .accessibilityIdentifier("launch-animation-toggle")
+                    LaunchAnimationToggle(defaults: model.environment.defaults)
                         .listRowBackground(Aurora.bg2)
                 } header: {
                     Text("Motion").sectionLabelStyle()
@@ -177,6 +173,25 @@ struct SettingsView: View {
         if let endpoint = try? RelayEndpoint(validating: relay, policy: model.environment.relayPolicy) {
             model.relayForCodes = endpoint.string
         }
+    }
+}
+
+/// The Launch animation switch: its own state, read from the stored setting before the first frame, and written
+/// back on every change (defaults aren't observable, so the stored value alone wouldn't redraw it).
+private struct LaunchAnimationToggle: View {
+    let defaults: UserDefaults
+    @State private var isOn: Bool
+
+    init(defaults: UserDefaults) {
+        self.defaults = defaults
+        _isOn = State(initialValue: LaunchAnimationSetting.isOn(in: defaults))
+    }
+
+    var body: some View {
+        Toggle("Launch animation", isOn: $isOn)
+            .tint(Aurora.violet)
+            .accessibilityIdentifier("launch-animation-toggle")
+            .onChange(of: isOn) { _, on in LaunchAnimationSetting.set(on, in: defaults) }
     }
 }
 
