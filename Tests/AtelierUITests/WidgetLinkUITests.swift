@@ -146,6 +146,57 @@ final class WidgetLinkUITests: XCTestCase {
         waitUntil({ self.element("terminal-title").label.contains("New session") }, "not the new session's terminal")
     }
 
+    /// Unlocked, then out to the Home Screen past the relock delay (none here). A widget's tap brings the app back
+    /// while it is still inactive, before the lock comes back: the link must wait for that lock too.
+    private func unlockedThenAway() {
+        launch(["-FakeHostAppLock", "YES", "-FakeAuthentication", "YES", "-AppLockRelockAfter", "0"])
+        let lockScreen = element("lock-screen")
+        waitFor(lockScreen, timeout: 10)
+        let unlock = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Unlock with'")).firstMatch
+        waitFor(unlock)
+        unlock.tap()
+        waitUntil({ !lockScreen.exists }, "still locked")
+        waitFor(element("session-s-polish"), timeout: 10)
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 2)
+    }
+
+    func testNewSessionLinkFromTheBackgroundWaitsForTheRelock() throws {
+        unlockedThenAway()
+        try followInPlace("atelier://new?c=\(computer)&p=p-notes&k=claude")
+        let lockScreen = element("lock-screen")
+        waitFor(lockScreen, timeout: 10)
+        XCTAssertFalse(element("terminal").waitForExistence(timeout: 4), "the link acted behind the lock")
+        shot("61d-link-relock")
+        let unlock = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Unlock with'")).firstMatch
+        waitFor(unlock)
+        unlock.tap()
+        waitUntil({ !lockScreen.exists }, "still locked")
+        waitFor(element("terminal"), timeout: 10)
+        waitUntil({ self.element("terminal-title").label.contains("New session") }, "not the new session's terminal")
+    }
+
+    /// The same for Allow: neither the session nor its command shows over the lock, and nothing is sent until the
+    /// Face ID of the unlock (which counts for this answer).
+    func testAnswerLinkFromTheBackgroundWaitsForTheRelock() throws {
+        unlockedThenAway()
+        try followInPlace(answerLink("allow"))
+        let lockScreen = element("lock-screen")
+        waitFor(lockScreen, timeout: 10)
+        // The unlock before going away would still count for this answer: sent behind the lock, it would say so
+        // in a toast over the lock for a moment.
+        XCTAssertFalse(element("toast").waitForExistence(timeout: 4), "the answer went behind the lock")
+        XCTAssertFalse(element("answer-sheet").exists, "the sheet shows over the lock")
+        XCTAssertFalse(element("answer-request").exists, "the command shows over the lock")
+        let unlock = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Unlock with'")).firstMatch
+        waitFor(unlock)
+        unlock.tap()
+        waitUntil({ !lockScreen.exists }, "still locked")
+        let toast = element("toast")
+        waitFor(toast, timeout: 10)
+        XCTAssertTrue(toast.label.contains("Allowed · Refactor the sidebar"), toast.label)
+    }
+
     func testNewSessionLinkWhileOfflineSaysSo() throws {
         launch(["-FakeHostUnreachable", "YES", "-LinkWaitSeconds", "2"])
         waitFor(element("connection-status"), timeout: 10)

@@ -83,6 +83,11 @@ final class AppLock {
     /// sessions to hide, whether or not the lock is on.
     var coversWhenInactive: Bool { hasPairedComputer }
 
+    /// Whether a link from outside the app may act now: the lock is open, and the app isn't on its way back from the
+    /// background with the relock still undecided. A widget's tap reaches the app while it is still inactive, before
+    /// `willEnterForeground` decides whether the lock comes back: until then the app counts as locked.
+    var letsLinksAct: Bool { !isLocked && backgroundedAt == nil }
+
     /// Whether this device has a passcode (and so Face ID / Touch ID / passcode can be asked).
     nonisolated static var systemCanAuthenticate: Bool {
         LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)

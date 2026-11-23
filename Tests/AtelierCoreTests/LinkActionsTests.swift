@@ -6,21 +6,33 @@ import Testing
 @MainActor
 @Suite("Links into the app: the router waits for the computer's fresh state, then acts")
 struct LinkActionsTests {
-    /// A model paired with a fake host, its connection started.
-    static func paired(unreachable: Bool = false, usageLag: Duration = .zero) -> (AppModel, UUID) {
+    /// A model paired with a fake host, its connection started unless `started` is false.
+    static func paired(unreachable: Bool = false, usageLag: Duration = .zero, latency: Duration? = nil,
+                       started: Bool = true) -> (AppModel, UUID) {
+        let (model, ids) = paired(computers: 1, unreachable: unreachable, usageLag: usageLag, latency: latency,
+                                  started: started)
+        return (model, ids[0])
+    }
+
+    /// A model paired `computers` times with one fake host (the last one paired is shown), its connection started
+    /// unless `started` is false; the computers' ids in the order they were paired.
+    static func paired(computers: Int, unreachable: Bool = false, usageLag: Duration = .zero,
+                       latency: Duration? = nil, started: Bool = true) -> (AppModel, [UUID]) {
         var options = FakeHostTests.options()
         options.unreachable = unreachable
         options.usageLag = usageLag
+        if let latency { options.latency = latency }
         let host = FakeHost(options: options)
-        let id = UUID()
-        let record = VaultRecord(
-            computer: PairedComputer(id: id, name: host.name, platform: "darwin", roomId: FakeHost.roomId,
-                                     relay: try! RelayEndpoint(validating: "http://localhost:8787", policy: .debug),
-                                     hostKey: host.hostKey, pairedAt: Date()),
-            deviceKey: Data(repeating: 7, count: 32))
-        let model = FakeHostTests.model(host: host, vault: InMemoryVault([record]))
-        model.startSelected()
-        return (model, id)
+        let records = (0..<computers).map { index in
+            VaultRecord(
+                computer: PairedComputer(id: UUID(), name: host.name, platform: "darwin", roomId: FakeHost.roomId,
+                                         relay: try! RelayEndpoint(validating: "http://localhost:8787", policy: .debug),
+                                         hostKey: host.hostKey, pairedAt: Date().addingTimeInterval(Double(index))),
+                deviceKey: Data(repeating: 7, count: 32))
+        }
+        let model = FakeHostTests.model(host: host, vault: InMemoryVault(records))
+        if started { model.startSelected() }
+        return (model, records.map(\.computer.id))
     }
 
     @Test("needs: the sheet and the terminal go, the list shows")
@@ -157,6 +169,55 @@ struct LinkActionsTests {
         await lock.unlock()
         #expect(await eventually { router.openSessionID?.hasPrefix("s-new") == true })
         #expect(router.alert == nil)
+    }
+
+    /// A widget's link reaches the app while it is still inactive on its way back from the background, before the
+    /// lock has decided whether to come back: it waits for that decision, and then for the unlock.
+    @Test("on the way back from the background, a link waits for the relock to be decided, then for the unlock")
+    func waitsForTheRelockDecision() async throws {
+        let (model, id) = Self.paired()
+        let connection = try #require(model.selectedConnection)
+        let lock = AppLockTests.lock(paired: true)
+        await lock.unlock()
+        let router = Router()
+        router.lock = lock
+        lock.didEnterBackground()
+        router.open(AtelierLink.new(computer: id, project: "p-notes", kind: .claude, account: nil).url, model: model)
+        // Back from the background but not active yet: nothing done, whatever the connection does meanwhile.
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(router.openSessionID == nil)
+        #expect(!connection.sessions.contains { $0.id.hasPrefix("s-new") }, "the link acted before the relock")
+        // Active: past the relock delay, the lock is back; the link still waits.
+        lock.willEnterForeground()
+        #expect(lock.isLocked)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(!connection.sessions.contains { $0.id.hasPrefix("s-new") }, "the link acted behind the lock")
+        await lock.unlock()
+        #expect(await eventually { router.openSessionID?.hasPrefix("s-new") == true })
+        #expect(router.alert == nil)
+    }
+
+    @Test("a lock that came back while the link waited for its computer is waited for again before acting")
+    func waitsForTheLockAgainBeforeActing() async throws {
+        // Not started: the link waits for the connection.
+        let (model, id) = Self.paired(started: false)
+        let connection = try #require(model.selectedConnection)
+        let lock = AppLockTests.lock(paired: true)
+        await lock.unlock()
+        let router = Router()
+        router.lock = lock
+        router.open(AtelierLink.new(computer: id, project: "p-notes", kind: .claude, account: nil).url, model: model)
+        try await Task.sleep(for: .milliseconds(200))
+        // The lock comes back meanwhile, then the computer answers.
+        AppLockTests.leaveAndComeBack(lock)
+        #expect(lock.isLocked)
+        model.startSelected()
+        #expect(await eventually { connection.hasFreshState })
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(router.openSessionID == nil)
+        #expect(!connection.sessions.contains { $0.id.hasPrefix("s-new") }, "the link acted behind the lock")
+        await lock.unlock()
+        #expect(await eventually { router.openSessionID?.hasPrefix("s-new") == true })
     }
 
     // MARK: Answers: a Face ID confirmation of that very request

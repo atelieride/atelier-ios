@@ -2,11 +2,11 @@ import AtelierCore
 import Foundation
 
 /// Following a link from outside the app (`AtelierLink`): widgets, controls and shortcuts can't act themselves. Any app
-/// can open a link, so nothing happens until the app lock is open. Then the link's computer comes on screen, the app
-/// waits for its connection to bring a fresh state (never acting on the one kept from before the background), and
-/// acts, only on what that computer lists. A computer that can't be reached in time is said so, and nothing is kept
-/// to do later. An Allow or Deny is never sent from the link itself: it opens a Face ID confirmation of that very
-/// request (`AnswerSheet`).
+/// can open a link, so nothing happens until the app lock is open (`AppLock.letsLinksAct`), and again just before
+/// acting. Then the link's computer comes on screen, the app waits for its connection to bring a fresh state (never
+/// acting on the one kept from before the background), and acts, only on what that computer lists. A computer that
+/// can't be reached in time is said so, and nothing is kept to do later. An Allow or Deny is never sent from the link
+/// itself: it opens a Face ID confirmation of that very request (`AnswerSheet`).
 extension Router {
     func handle(_ link: AtelierLink, model: AppModel) async {
         guard await waitUntilUnlocked() else { return }
@@ -26,6 +26,8 @@ extension Router {
             if !Task.isCancelled { alert = Alert(title: "Can't connect", message: "Couldn't reach \(name).") }
             return
         }
+        // The lock may have come back while the link waited for its computer: nothing is done behind it.
+        guard await waitUntilUnlocked() else { return }
         // Switched to another computer, or this one unpaired, meanwhile.
         guard model.selectedConnection === connection else { return }
         switch link {
@@ -65,10 +67,10 @@ extension Router {
         return connection
     }
 
-    /// Waits, with no time limit, while the app lock is up (its own Face ID is the gate); false when a newer link took
-    /// over or the app went to the background.
+    /// Waits, with no time limit, while the app lock is up or may come back (its own Face ID is the gate); false when
+    /// a newer link took over or the app went to the background.
     private func waitUntilUnlocked() async -> Bool {
-        while lock?.isLocked == true {
+        while let lock, !lock.letsLinksAct {
             guard !Task.isCancelled else { return false }
             try? await Task.sleep(for: .milliseconds(100))
         }
@@ -118,6 +120,8 @@ extension Router {
             // The default account is what Atelier uses anyway: only another one is named.
             named = listed.isDefault ? nil : listed.id
         }
+        // The accounts' wait may have let the lock come back.
+        guard await waitUntilUnlocked(), model.selectedConnection === connection else { return }
         do {
             let id = try await connection.create(project: project, kind: kind, account: named)
             guard !Task.isCancelled else { return }
