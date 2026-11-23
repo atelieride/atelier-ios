@@ -19,6 +19,9 @@
 #                                    first build registers the app, its App Group and the iPhone on that team's Apple
 #                                    Developer account. The iPhone needs Developer Mode, and the cable or this Wi-Fi.
 #                                    Ctrl+C leaves the app on the phone
+#   scripts/try-local.sh --device <UDID or name> --relay https://relay.useatelier.dev
+#                                    a relay already online instead of starting one here: the iPhone can then be on
+#                                    any network (try it with Wi-Fi off). Only https; nothing local is listening
 #   scripts/try-local.sh --no-build  install the app as last built
 #   scripts/try-local.sh --fake-claude
 #                                    Claude sessions run the test stand-in for Claude Code instead of yours: nothing
@@ -37,8 +40,15 @@ hidden=0
 duo=0
 fake_claude=0
 device=""
+remote_relay=""
 while (( $# )); do
   case "$1" in
+    --relay)
+      [[ $# -ge 2 && "$2" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?/?$ ]] \
+        || fail "--relay needs an online relay's https address, such as https://relay.useatelier.dev."
+      remote_relay="${2%/}"
+      shift
+      ;;
     --lan) lan=1 ;;
     --duo) use_duo; duo=1 ;;
     --hidden) hidden=1 ;;
@@ -52,10 +62,12 @@ while (( $# )); do
     --fake-claude) fake_claude=1 ;;
     # The default now: kept so older notes and habits still work.
     --real-claude) ;;
-    *) fail "Unknown option $1 (--lan, --duo, --device <UDID or name>, --no-build, --fake-claude, --hidden)." ;;
+    *) fail "Unknown option $1 (--lan, --duo, --device <UDID or name>, --relay <https URL>, --no-build, --fake-claude, --hidden)." ;;
   esac
   shift
 done
+# An online relay needs no address on this network: --device's --lan doesn't apply.
+[[ -z "$remote_relay" ]] || lan=0
 
 # Your Claude Code, installed by its installer in ~/.local/bin or anywhere else on PATH; the stand-in when asked, or
 # when there is none.
@@ -81,13 +93,16 @@ if [[ -n "$device" ]]; then
   fi
 fi
 
-find_relay
+[[ -n "$remote_relay" ]] || find_relay
 find_atelier
 # No simulator at all for a device.
 UDID=""
 [[ -n "$device" ]] || UDID=$(simulator_udid)
 
-if (( lan )); then
+if [[ -n "$remote_relay" ]]; then
+  RELAY_URL="$remote_relay"
+  curl -fsS --max-time 10 "$RELAY_URL/v1/health" >/dev/null 2>&1 || fail "The relay at $RELAY_URL doesn't answer its health check."
+elif (( lan )); then
   iface=$(route -n get default 2>/dev/null | awk '/interface:/ {print $2}')
   ip=$(ipconfig getifaddr "${iface:-en0}" 2>/dev/null || true)
   [[ -n "$ip" ]] || fail "No local network address found (is this Mac on Wi-Fi or Ethernet?)."
@@ -126,17 +141,21 @@ cleanup() {
   if [[ -n "$UDID" ]]; then
     xcrun simctl terminate "$UDID" "$BUNDLE_ID" 2>/dev/null
     simulator_shutdown "$UDID"
-    say "Stopped the relay, Atelier and the simulator; removed $TRY."
+    say "Stopped ${remote_relay:+Atelier and the simulator (the online relay stays)}${remote_relay:-the relay, Atelier and the simulator}; removed $TRY."
   else
-    say "Stopped the relay and Atelier; removed $TRY."
+    say "Stopped ${remote_relay:+Atelier (the online relay stays)}${remote_relay:-the relay and Atelier}; removed $TRY."
     say "The app stays on \"$device\". To remove it: touch and hold Atelier on the Home Screen, then Remove App › Delete App."
   fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-say "Starting the relay on $RELAY_URL (log: $TRY/relay.log)…"
-start_relay "$bind" "$TRY/relay.log"
+if [[ -n "$remote_relay" ]]; then
+  say "Using the online relay at $RELAY_URL."
+else
+  say "Starting the relay on $RELAY_URL (log: $TRY/relay.log)…"
+  start_relay "$bind" "$TRY/relay.log"
+fi
 
 if [[ -n "$device" ]]; then
   app="build/DerivedData/Build/Products/Debug-iphoneos/Atelier.app"
@@ -183,7 +202,7 @@ say "Starting Atelier from $ATELIER_DIR (log: $TRY/atelier.log)…"
 # that home's preferences before the first launch: iPhone access on with the local relay, workspaces in every project
 # and activities inside them.
 (cd "$ATELIER_DIR" && TMPDIR="$TRY" TRY_RELAY="$RELAY_URL" TRY_PROJECT="$PROJECT" TRY_HOME_FILE="$HOME_FILE" \
-  TRY_CLAUDE="$claude_bin" TRY_HIDDEN="$hidden" \
+  TRY_CLAUDE="$claude_bin" TRY_HIDDEN="$hidden" TRY_REMOTE="${remote_relay:+1}" \
   exec node --experimental-strip-types --no-warnings --input-type=module -e '
     import { spawn } from "node:child_process";
     import { writeFileSync } from "node:fs";
@@ -192,6 +211,9 @@ say "Starting Atelier from $ATELIER_DIR (log: $TRY/atelier.log)…"
     const { env, home } = e2eEnv({ ATELIER_CLAUDE_BIN: process.env.TRY_CLAUDE || resolve("tests/e2e/fake-claude.pl") });
     if (process.env.TRY_HIDDEN !== "1") delete env.ATELIER_TEST_BACKGROUND;
     delete env.ATELIER_TEST_CLIPBOARD_LOG;
+    // The e2e environment points the real relay address at a closed port, so no test ever reaches it; --relay is
+    // the one case that asks for an online relay on purpose.
+    if (process.env.TRY_REMOTE === "1") env.ATELIER_TEST_RELAY_URL = process.env.TRY_RELAY;
     const prefs = { remoteAccess: true, remoteRelay: process.env.TRY_RELAY, workspacesEverywhere: true, wsActivities: true };
     writeFileSync(join(home, "preferences.json"), JSON.stringify(prefs), { mode: 0o600 });
     writeFileSync(process.env.TRY_HOME_FILE, home);
@@ -200,7 +222,19 @@ say "Starting Atelier from $ATELIER_DIR (log: $TRY/atelier.log)…"
   ') >"$TRY/atelier.log" 2>&1 &
 ATELIER_PID=$!
 
-if [[ -n "$device" ]]; then
+if [[ -n "$device" && -n "$remote_relay" ]]; then
+  cat <<EOF
+
+$(printf '\033[1m')Ready.$(printf '\033[0m') Atelier opens on the project "iphone-demo" (workspaces on), on the relay $RELAY_URL; the app is on "$device".
+  1. In the app's Settings, unpair a computer left from an earlier try.
+  2. In Atelier on the Mac, click Pair iPhone… (Settings › iPhone, or the command palette): it shows a code and a QR
+     code. On the iPhone, tap Scan QR code and scan it (allow the camera).
+  3. In Atelier on the Mac, click Allow.
+  4. Turn the iPhone's Wi-Fi off: everything keeps working over the mobile network, through the online relay.
+  5. On the iPhone, tap + next to Workspace 1: start a session or a terminal, or make an activity (New Activity…);
+     Atelier shows it there too. Touch and hold a workspace or an activity to rename it; swipe a row to move it.
+EOF
+elif [[ -n "$device" ]]; then
   cat <<EOF
 
 $(printf '\033[1m')Ready.$(printf '\033[0m') Atelier opens on the project "iphone-demo" (workspaces on); the app is on "$device".
@@ -236,7 +270,9 @@ if [[ -n "$claude_bin" ]]; then
 else
   printf '  Claude sessions run the test stand-in for Claude Code: nothing runs on your account.\n'
 fi
-if [[ -n "$device" ]]; then
+if [[ -n "$device" && -n "$remote_relay" ]]; then
+  printf '\nCtrl+C stops Atelier (the online relay stays); the app stays on the iPhone.\n'
+elif [[ -n "$device" ]]; then
   printf '\nCtrl+C stops the relay and Atelier; the app stays on the iPhone.\n'
 else
   printf '\nCtrl+C stops everything.\n'
