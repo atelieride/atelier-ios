@@ -53,10 +53,11 @@ public struct WidgetStore: Sendable {
         }
     }
 
-    /// The stored snapshot after a notice, saved only when that changed what widgets show; true when it did. Nothing
-    /// stored: nothing to patch.
-    public func patch(with notice: PushNotice, now: Date) throws -> Bool {
-        guard let snapshot = load() else { return false }
+    /// The stored snapshot after a notice from `computer`, saved only when that changed what widgets show; true when it
+    /// did. Nothing stored: nothing to patch. Widgets follow one computer: another paired computer's notice is about
+    /// sessions they don't list, and changes nothing.
+    public func patch(with notice: PushNotice, from computer: UUID, now: Date) throws -> Bool {
+        guard let snapshot = load(), snapshot.computer.id == computer else { return false }
         let patched = snapshot.applying(notice, now: now)
         guard !patched.showsTheSame(as: snapshot) else { return false }
         try save(patched)

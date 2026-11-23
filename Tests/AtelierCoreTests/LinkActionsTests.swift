@@ -114,6 +114,25 @@ struct LinkActionsTests {
         #expect(router.openSessionID == nil)
     }
 
+    /// Widgets follow the computer the app shows, but a link names its own (a notice's tap, or a widget drawn before
+    /// the app switched computers).
+    @Test("a link naming the other paired computer shows that one; the link still waiting on the first is dropped")
+    func linkNamingTheOtherComputer() async throws {
+        let (model, ids) = Self.paired(computers: 2)
+        let shown = try #require(model.selectedComputerID)
+        let other = try #require(ids.first { $0 != shown })
+        let router = Router()
+        router.open(AtelierLink.open(computer: shown, session: "s-zsh").url, model: model)
+        router.open(AtelierLink.open(computer: other, session: "s-refactor").url, model: model)
+        #expect(await eventually { model.selectedComputerID == other })
+        #expect(await eventually { router.openSessionID == "s-refactor" })
+        // Long enough for the first link to have opened its session, had it gone on.
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(model.selectedComputerID == other)
+        #expect(router.openSessionID == "s-refactor")
+        #expect(router.alert == nil)
+    }
+
     // MARK: New sessions: only in listed projects, on listed accounts
 
     @Test("new: a project the computer doesn't list is refused, and nothing starts")

@@ -77,23 +77,41 @@ struct WidgetStoreTests {
         let store = Self.store()
         defer { Self.remove(store) }
         let notice = WidgetSnapshotTests.notice(.waiting)
+        let computer = WidgetSnapshotTests.computer.id
         // Nothing stored: nothing to patch.
-        #expect(try store.patch(with: notice, now: WidgetSnapshotTests.now) == false)
+        #expect(try store.patch(with: notice, from: computer, now: WidgetSnapshotTests.now) == false)
         #expect(store.load() == nil)
 
         try store.save(Self.snapshot)
         let first = WidgetSnapshotTests.now.addingTimeInterval(60)
-        #expect(try store.patch(with: notice, now: first))
+        #expect(try store.patch(with: notice, from: computer, now: first))
         let patched = try #require(store.load())
         #expect(patched.item("t1")?.section == .needs)
         #expect(patched.updatedAt == first)
 
         // The same notice again changes nothing but the time: not written.
-        #expect(try store.patch(with: notice, now: first.addingTimeInterval(60)) == false)
+        #expect(try store.patch(with: notice, from: computer, now: first.addingTimeInterval(60)) == false)
         #expect(store.load() == patched)
         // Nor does a notice of a kind this version doesn't know.
-        #expect(try store.patch(with: WidgetSnapshotTests.notice(.other("later")), now: first.addingTimeInterval(120))
-            == false)
+        #expect(try store.patch(with: WidgetSnapshotTests.notice(.other("later")), from: computer,
+                                now: first.addingTimeInterval(120)) == false)
         #expect(store.load() == patched)
+    }
+
+    /// Widgets follow the computer the app shows; another paired computer's notices are about sessions they don't
+    /// list, and would add a waiting row there that can't be opened.
+    @Test func patchIgnoresAnotherComputersNotices() throws {
+        let store = Self.store()
+        defer { Self.remove(store) }
+        try store.save(Self.snapshot)
+        let other = UUID()
+        // A session this computer doesn't list…
+        #expect(try store.patch(with: WidgetSnapshotTests.notice(.waiting, id: "b1"), from: other,
+                                now: WidgetSnapshotTests.now.addingTimeInterval(60)) == false)
+        #expect(store.load() == Self.snapshot)
+        // …and one whose id happens to be one of its sessions'.
+        #expect(try store.patch(with: WidgetSnapshotTests.notice(.done, id: "t2"), from: other,
+                                now: WidgetSnapshotTests.now.addingTimeInterval(60)) == false)
+        #expect(store.load() == Self.snapshot)
     }
 }

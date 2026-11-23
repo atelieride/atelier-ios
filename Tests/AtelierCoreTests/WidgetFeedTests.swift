@@ -165,7 +165,8 @@ struct WidgetFeedTests {
         #expect(await eventually { rig.reloads.count == 1 })
         rig.model.setActive(false)
         rig.feed.flush()
-        #expect(try rig.store.patch(with: WidgetSnapshotTests.notice(.waiting, id: "t1"), now: Date()))
+        #expect(try rig.store.patch(with: WidgetSnapshotTests.notice(.waiting, id: "t1"), from: Self.main.id,
+                                    now: Date()))
         let patched = try #require(rig.store.load())
         #expect(patched.item("t1")?.section == .needs)
         return patched
