@@ -1,5 +1,5 @@
 # Shared by scripts/live-e2e.sh and scripts/try-local.sh (sourced, not run): where the relay and Atelier checkouts
-# are, the "Atelier Test" simulator, the local relay, and stopping what the scripts started.
+# are, the "Atelier Test" or "Atelier Test Duo" simulator, the local relay, and stopping what the scripts started.
 # shellcheck shell=bash
 
 IOS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -36,12 +36,21 @@ find_atelier() {
   [[ -d "$ATELIER_DIR/node_modules" ]] || fail "Atelier's dependencies are missing: run npm install in $ATELIER_DIR."
 }
 
-# The "Atelier Test" simulator's UDID, created on first use. No other simulator is ever touched.
+# --duo: "Atelier Test Duo", a folded iPhone Duo, instead of "Atelier Test". It must exist already: the scripts never
+# create it.
+use_duo() {
+  SIMULATOR="Atelier Test Duo"
+}
+
+# The simulator's UDID; "Atelier Test" is created on first use. No other simulator is ever touched.
 simulator_udid() {
   local udid
+  # By the whole name and the parenthesis after it: "Atelier Test" is also a prefix of "Atelier Test Duo".
   udid=$(xcrun simctl list devices | awk -v name="    $SIMULATOR (" 'index($0, name) == 1 {
     if (match($0, /[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}/)) print substr($0, RSTART, RLENGTH); exit }')
   if [[ -z "$udid" ]]; then
+    [[ "$SIMULATOR" == "Atelier Test" ]] \
+      || fail "No \"$SIMULATOR\" simulator: create it with the iPhone Duo device type first."
     local runtime
     runtime=$(xcrun simctl list runtimes | awk '/^iOS / && /com.apple.CoreSimulator.SimRuntime.iOS-[0-9-]*$/ {id=$NF} END {print id}')
     udid=$(xcrun simctl create "$SIMULATOR" "$SIMULATOR_TYPE" "$runtime")
@@ -50,9 +59,13 @@ simulator_udid() {
 }
 
 simulator_boot() {
-  local udid="$1"
+  local udid="$1" setting
   xcrun simctl boot "$udid" 2>/dev/null || true
   xcrun simctl bootstatus "$udid" -b >/dev/null
+  # Never heard: a simulator plays its sounds through the Mac's speakers. Keyboard clicks go off before anything types.
+  for setting in keyboard keyboard-audio; do
+    xcrun simctl spawn "$udid" defaults write com.apple.preferences.sounds "$setting" -bool NO
+  done
 }
 
 # Shows the simulator's screen: Simulator.app, or Device Hub, which took its place in Xcode 27.
@@ -110,13 +123,15 @@ wait_gone() {
   ! kill -0 "$pid" 2>/dev/null
 }
 
-# Starts the relay on $1 (127.0.0.1, or 0.0.0.0 for the local network), output to $2; sets RELAY_PID.
+# Starts the relay on $1 (127.0.0.1, or 0.0.0.0 for the local network), output to $2, with any further arguments for
+# `wrangler dev`; sets RELAY_PID.
 start_relay() {
   local ip="$1" log="$2" left=120
+  shift 2
   if lsof -nP -iTCP:"$RELAY_PORT" -sTCP:LISTEN >/dev/null 2>&1; then
     fail "Port $RELAY_PORT is already in use: stop whatever listens there (a relay left running?) and try again."
   fi
-  (cd "$RELAY_DIR" && exec node_modules/.bin/wrangler dev --ip "$ip" --port "$RELAY_PORT") >"$log" 2>&1 &
+  (cd "$RELAY_DIR" && exec node_modules/.bin/wrangler dev --ip "$ip" --port "$RELAY_PORT" "$@") >"$log" 2>&1 &
   RELAY_PID=$!
   until curl -fsS --max-time 2 "http://127.0.0.1:$RELAY_PORT/v1/health" >/dev/null 2>&1; do
     kill -0 "$RELAY_PID" 2>/dev/null || { tail -20 "$log" >&2; fail "The relay didn't start (log: $log)."; }

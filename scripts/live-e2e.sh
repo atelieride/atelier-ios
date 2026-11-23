@@ -1,14 +1,22 @@
 #!/usr/bin/env bash
-# The live end-to-end check: the real relay (wrangler dev on 127.0.0.1), a real Atelier (hidden, with a temporary home
-# and atelierd of its own) and this app on the "Atelier Test" simulator.
-#   1. Atelier's side (its tests/e2e/iphone-live.manual.ts) opens a fresh project with one plain terminal, turns
-#      iPhone access on and shows a pairing code, which it hands over in .scratch/live/handoff.json.
-#   2. The app's side (AtelierUITests/AtelierLiveTests) types the code, Atelier chooses Allow, the app opens the
-#      terminal and types `echo from-iphone-live`; each side checks the output on its own screen.
-# Screenshots of both sides land in .scratch/live/ (git-ignored). Everything started here is stopped at the end, on
-# failure and on Ctrl+C too, and the simulator is shut down.
+# The live end-to-end check: the real relay (wrangler dev on 127.0.0.1, without APNs credentials), a real Atelier
+# (hidden, with a temporary home and atelierd of its own) and this app on the "Atelier Test" simulator.
+#   1. Atelier's side (its tests/e2e/iphone-live.manual.ts) opens a fresh project with workspaces and activities on: in
+#      Workspace 1 a plain terminal and a session of the stand-in for Claude Code waiting for a permission, and an
+#      activity, Release. It turns iPhone access on and shows a pairing code, which it hands over in handoff.json.
+#   2. The app's side (AtelierUITests/AtelierLiveTests) types the code, Atelier chooses Allow, and the app turns
+#      notifications on (it registers for pushes with Atelier). Then, each side checking its own screen and taking
+#      turns through files: the app sees the workspace, the activity and the waiting row; allows the permission from
+#      the row (Atelier sees the stand-in report it allowed); renames the session; starts a terminal in Release
+#      (Atelier puts its row there); opens the plain terminal and types `echo from-iphone-live`.
+#   3. With the app closed and "away from this Mac" forced, Atelier sees a session that starts waiting send a push,
+#      the relay answer 503 NotConfigured, and the phone's registration kept: a second session's push goes out too.
+# Silent: keyboard clicks off on the simulator, and no push reaches it (the relay has no APNs credentials, whatever
+# its .dev.vars holds). Screenshots of both sides land in .scratch/live/iphone/ (or duo/, git-ignored). Everything
+# started here is stopped at the end, on failure and on Ctrl+C too; the app is removed and the simulator shut down.
 #   scripts/live-e2e.sh              pair by typing the code
 #   scripts/live-e2e.sh --link       pair by the QR code's link instead
+#   scripts/live-e2e.sh --duo        on the "Atelier Test Duo" simulator (a folded iPhone Duo; it must exist)
 #   scripts/live-e2e.sh --no-build   reuse the last builds (Atelier's out/, the app's build/DerivedData)
 # The other checkouts: RELAY_DIR (default ../atelier-relay) and ATELIER_DIR (see scripts/live-common.sh).
 set -euo pipefail
@@ -18,17 +26,19 @@ cd "$IOS_DIR"
 
 pair="code"
 build=1
+device=iphone
 for arg in "$@"; do
   case "$arg" in
     --link) pair="link" ;;
+    --duo) use_duo; device=duo ;;
     --no-build) build=0 ;;
-    *) fail "Unknown option $arg (--link, --no-build)." ;;
+    *) fail "Unknown option $arg (--link, --duo, --no-build)." ;;
   esac
 done
 
 find_relay
 find_atelier
-LIVE="$IOS_DIR/.scratch/live"
+LIVE="$IOS_DIR/.scratch/live/$device"
 rm -rf "$LIVE"
 mkdir -p "$LIVE"
 UDID=$(simulator_udid)
@@ -55,6 +65,8 @@ cleanup() {
     stop_atelier_home "$(sed -n 's/.*"home":[[:space:]]*"\([^"]*\)".*/\1/p' "$LIVE/atelier.json")"
   fi
   stop_relay
+  # The simulator remembers the app's notification permission: removed, the next run asks again.
+  xcrun simctl uninstall "$UDID" "$BUNDLE_ID" 2>/dev/null
   simulator_shutdown "$UDID"
   say "Stopped the relay, Atelier and the simulator."
   exit "$status"
@@ -67,7 +79,8 @@ say "Atelier: $ATELIER_DIR"
 say "Simulator: $SIMULATOR ($UDID)"
 
 say "Starting the relay on ${RELAY_URL}…"
-start_relay 127.0.0.1 "$LIVE/relay.log"
+# No APNs credentials, even if .dev.vars has some: every push is answered 503 NotConfigured and none goes out.
+start_relay 127.0.0.1 "$LIVE/relay.log" --var APNS_KEY_P8: --var APNS_KEY_ID: --var APNS_TEAM_ID:
 
 if (( build )); then
   say "Building the app and Atelier (logs: $LIVE/*-build.log)…"
@@ -142,6 +155,9 @@ ATELIER_PID=""
 echo
 say "Phone: $phone · Atelier: $atelier"
 ls "$LIVE"/*.png 2>/dev/null | sed 's/^/  /'
+if [[ -f "$LIVE/push.json" ]]; then
+  python3 -I -c 'import json,sys; p=json.load(open(sys.argv[1])); print("  Push: %d sent, each answered %s; registration kept: %s" % (p["pushes"], p["answered"], p["keptAfter503"]))' "$LIVE/push.json"
+fi
 if [[ "$phone" != passed ]]; then
   grep -E "error:|Failing tests|failed -" "$LIVE/phone.log" | head -20 >&2 || true
 fi
