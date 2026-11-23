@@ -22,7 +22,8 @@ copy of the relay's: change it there first, then here and in Atelier. Why things
   locked), no terminal content or keys in logs, the fake host and the ATS exception for local networking only in Debug
   builds.
 - **The Mac side is never yours to touch:** the live scripts start their own Atelier from source with a temporary
-  home, a fresh project and the e2e stand-in for Claude Code.
+  home and a fresh project; `live-e2e.sh` runs the e2e stand-in for Claude Code, `try-local.sh` the real one on the
+  default account (`--fake-claude` for the stand-in).
 
 ## Layout
 
@@ -45,8 +46,8 @@ scripts/test.sh               # unit + UI tests on "Atelier Test" (--duo; unit |
 scripts/screenshots.sh        # the UI tests' screenshots into .scratch/screens/
 scripts/push-check.sh         # a sealed push on a simulator, then a tap opens its session (--duo)
 scripts/live-e2e.sh           # real relay + real hidden Atelier + this app, end to end (--link, --duo, --no-build)
-scripts/try-local.sh          # the same pieces to try by hand, Atelier visible
-                              # (--lan, --duo, --hidden, --real-claude, --device <UDID or name>)
+scripts/try-local.sh          # the same pieces to try by hand, Atelier visible, Claude sessions on your real
+                              # Claude Code (--lan, --duo, --hidden, --fake-claude, --device <UDID or name>)
 ```
 
 The live scripts find `../atelier-relay` and Atelier's iPhone worktree by themselves (`RELAY_DIR`, `ATELIER_DIR`

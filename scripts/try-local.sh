@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Try iPhone access by hand, all on this Mac: the relay, a fresh Atelier on a fresh project, and this app on the
-# "Atelier Test" simulator. Nothing of yours is used: Atelier runs from source with a temporary home of its own
-# (settings, atelierd, sessions), iPhone access already on and pointed at the local relay, workspaces and activities
-# on (so the phone shows the sidebar's grouping), and the test stand-in for Claude Code (unless --real-claude), so a
-# Claude session started from the phone never runs on your account. The relay has no APNs credentials unless its
+# "Atelier Test" simulator. Atelier runs from source with a temporary home of its own (settings, atelierd, sessions),
+# iPhone access already on and pointed at the local relay, and workspaces and activities on (so the phone shows the
+# sidebar's grouping). Claude sessions run your real Claude Code (the one on PATH or in ~/.local/bin) on your default
+# account, in the throwaway project: one starts only when you start it, so nothing runs on your account until then.
+# The project is deleted at the end; a conversation had there stays in Claude's history. --fake-claude runs the test
+# stand-in for Claude Code instead (also when no claude is found). The relay has no APNs credentials unless its
 # .dev.vars gives some, and even then it can't reach APNs locally: no notification reaches the phone. Ctrl+C (or
 # quitting that Atelier) stops everything this started and removes its temporary folders.
 #   scripts/try-local.sh             the relay on 127.0.0.1: this Mac and the Simulator
@@ -18,9 +20,9 @@
 #                                    Developer account. The iPhone needs Developer Mode, and the cable or this Wi-Fi.
 #                                    Ctrl+C leaves the app on the phone
 #   scripts/try-local.sh --no-build  install the app as last built
-#   scripts/try-local.sh --real-claude
-#                                    Claude sessions run your real Claude Code (the one on PATH, your default
-#                                    account) instead of the stand-in: on your account, in the throwaway project
+#   scripts/try-local.sh --fake-claude
+#                                    Claude sessions run the test stand-in for Claude Code instead of yours: nothing
+#                                    on your account (--real-claude, the default, is still accepted)
 #   scripts/try-local.sh --hidden    everything as above, but nothing on screen (Atelier's window stays hidden, the
 #                                    simulator isn't shown): to check this script itself
 # The other checkouts: RELAY_DIR (default ../atelier-relay) and ATELIER_DIR (see scripts/live-common.sh).
@@ -33,7 +35,7 @@ lan=0
 build=1
 hidden=0
 duo=0
-claude_bin=""
+fake_claude=0
 device=""
 while (( $# )); do
   case "$1" in
@@ -47,15 +49,21 @@ while (( $# )); do
       lan=1
       shift
       ;;
-    --real-claude)
-      # Installed by Claude Code's installer in ~/.local/bin, or anywhere else on PATH.
-      claude_bin=$(PATH="$PATH:$HOME/.local/bin" command -v claude || true)
-      [[ -n "$claude_bin" ]] || fail "No claude on PATH or in ~/.local/bin."
-      ;;
-    *) fail "Unknown option $1 (--lan, --duo, --device <UDID or name>, --no-build, --real-claude, --hidden)." ;;
+    --fake-claude) fake_claude=1 ;;
+    # The default now: kept so older notes and habits still work.
+    --real-claude) ;;
+    *) fail "Unknown option $1 (--lan, --duo, --device <UDID or name>, --no-build, --fake-claude, --hidden)." ;;
   esac
   shift
 done
+
+# Your Claude Code, installed by its installer in ~/.local/bin or anywhere else on PATH; the stand-in when asked, or
+# when there is none.
+claude_bin=""
+if (( ! fake_claude )); then
+  claude_bin=$(PATH="$PATH:$HOME/.local/bin" command -v claude || true)
+  [[ -n "$claude_bin" ]] || say "No claude on PATH or in ~/.local/bin: Claude sessions run the test stand-in."
+fi
 if [[ -n "$device" && $duo == 1 ]]; then fail "--duo picks a simulator: leave it out with --device."; fi
 
 if [[ -n "$device" ]]; then
@@ -204,7 +212,8 @@ $(printf '\033[1m')Ready.$(printf '\033[0m') Atelier opens on the project "iphon
      Try again.
   4. In Atelier on the Mac, click Allow. If the Mac asks whether workerd (the relay) may accept incoming network
      connections, click Allow too.
-  5. On the iPhone, tap + next to Workspace 1, start a session or a terminal: Atelier shows it there too.
+  5. On the iPhone, tap + next to Workspace 1: start a session or a terminal, or make an activity (New Activity…);
+     Atelier shows it there too. Touch and hold a workspace or an activity to rename it; swipe a row to move it.
 EOF
 else
   cat <<EOF
@@ -213,15 +222,19 @@ $(printf '\033[1m')Ready.$(printf '\033[0m') Atelier opens on the project "iphon
   1. In Atelier, click Pair iPhone… (Settings › iPhone, or the command palette): it shows a code and a QR code.
   2. On the "$SIMULATOR" simulator, tap Enter code and type that code.
   3. In Atelier, click Allow.
-  4. On the phone, tap + next to Workspace 1, start a session or a terminal: Atelier shows it there too. An activity
-     made in Atelier (the workspace's +, New Activity…) shows up on the phone with its own +.
+  4. On the phone, tap + next to Workspace 1: start a session or a terminal, or make an activity (New Activity…);
+     Atelier shows it there too. Touch and hold a workspace or an activity to rename it; swipe a row to move it.
 EOF
 fi
 if (( lan )) && [[ -z "$device" ]]; then
   printf '  On an iPhone on this Wi-Fi (a Debug build): scan the QR code, or type the code with Relay set to %s.\n' "$RELAY_URL"
 fi
 if [[ -n "$claude_bin" ]]; then
-  printf '  Claude sessions run your real Claude Code (%s), on your default account.\n' "$claude_bin"
+  printf '  Claude sessions run your real Claude Code (%s) on your default account, only once you start one\n' "$claude_bin"
+  printf '  (it may first ask whether you trust the folder: answer on the phone). The project is deleted at the end;\n'
+  printf '  the conversation stays in Claude'"'"'s history. --fake-claude runs the test stand-in instead.\n'
+else
+  printf '  Claude sessions run the test stand-in for Claude Code: nothing runs on your account.\n'
 fi
 if [[ -n "$device" ]]; then
   printf '\nCtrl+C stops the relay and Atelier; the app stays on the iPhone.\n'
