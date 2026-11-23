@@ -60,6 +60,14 @@ final class AtelierUITests: XCTestCase {
             swipes += 1
         }
         XCTAssertTrue(target.exists && target.isHittable, "\(id) never came into view", file: file, line: line)
+        // The list may still be gliding: a tap now would land on whatever moves under it.
+        var frame = target.frame
+        for _ in 0..<20 {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+            let now = target.frame
+            if now == frame { break }
+            frame = now
+        }
         return target
     }
 

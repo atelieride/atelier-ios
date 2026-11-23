@@ -340,17 +340,21 @@ struct PermissionBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
-                Image(systemName: "hand.raised.fill")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Aurora.waiting)
-                Text(session.permission ?? "A permission")
-                    .font(AuroraFont.mono(13, .medium, relativeTo: .footnote))
-                    .foregroundStyle(Aurora.text2)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityLabel("Wants to run \(session.permission ?? "a tool")")
+            if session.answerableWait == nil {
+                // Answered, and the row already moved on: what came of it is all there is to say.
                 controls
+            } else {
+                // Side by side where they fit; on a narrow row the buttons go under what's asked.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        request
+                        controls.fixedSize()
+                    }
+                    VStack(alignment: .trailing, spacing: 8) {
+                        request
+                        controls.fixedSize()
+                    }
+                }
             }
             if case .failed(let message) = feedback {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
@@ -364,6 +368,20 @@ struct PermissionBar: View {
         .background(RoundedRectangle(cornerRadius: Aurora.radius, style: .continuous).fill(Aurora.bg0.opacity(0.55)))
         .overlay(RoundedRectangle(cornerRadius: Aurora.radius, style: .continuous)
             .strokeBorder(Aurora.waiting.opacity(0.22), lineWidth: 1))
+    }
+
+    private var request: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "hand.raised.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Aurora.waiting)
+            Text(session.permission ?? "A permission")
+                .font(AuroraFont.mono(13, .medium, relativeTo: .footnote))
+                .foregroundStyle(Aurora.text2)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel("Wants to run \(session.permission ?? "a tool")")
+        }
     }
 
     @ViewBuilder
