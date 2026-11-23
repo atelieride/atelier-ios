@@ -13,6 +13,7 @@ struct AtelierApp: App {
     /// A link that arrived before the app had started (the tap that launched it); only the latest is kept.
     @State private var earlyLink: URL?
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     private let options = LaunchOptions.current()
 
     var body: some Scene {
@@ -49,6 +50,8 @@ struct AtelierApp: App {
             }
             // Here, on the view there from the first frame: a link that launches the app arrives while it starts.
             .onOpenURL(perform: receive)
+            .environment(\.motionReduced, systemReduceMotion || options.reduceMotion)
+            .environment(\.exposesMotion, options.exposeMotion)
             .preferredColorScheme(.dark)
             .tint(Aurora.violet)
         }
@@ -73,6 +76,7 @@ struct AtelierApp: App {
     }
 
     private func boot() {
+        Motion.scale = options.motionScale
         let model = AppServices.makeModel(options)
         // The model's defaults: the fake host's are wiped at each launch, so a UI test's toggle never outlives it.
         let lock = AppLock(defaults: model.environment.defaults, suppressed: options.disableAppLock,

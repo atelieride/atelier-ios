@@ -15,7 +15,8 @@ final class WidgetLinkUITests: XCTestCase {
     private func launch(_ extra: [String] = []) {
         app = XCUIApplication()
         app.launchArguments = ["-UseFakeHost", "YES", "-FakeHostPaired", "YES", "-FakeHostFast", "YES",
-                               "-DisableNotifications", "YES", "-FakeHostComputerID", computer] + extra
+                               "-DisableNotifications", "YES", "-FakeHostComputerID", computer,
+                               "-LaunchAnimation", "NO"] + extra
         app.launch()
     }
 

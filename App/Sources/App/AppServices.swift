@@ -31,6 +31,14 @@ import UIKit
 ///                               connection)
 ///   -WidgetGallerySection <widget>   with -WidgetGallery: that widget alone (needs-you, overview…), or lock-screen
 ///                               for the Lock Screen's widgets
+///   -LaunchAnimation YES|NO     play (or skip) the opening animation for this launch only; the Settings toggle is
+///                               left as it is
+///   -MotionScale <x>            multiplies every animation duration (default 1)
+///   -ReduceMotion YES           animate as Reduce Motion asks, whatever the system says
+///   -ExposeMotion YES           motion probes show up to accessibility (UI tests read an animation's state)
+///   -ForceSplit YES             lay out as on a wide screen, whatever the window is
+///   -FakeHostConnectDelay <ms>  with the fake host: its first answer comes that much later, so the app stays on
+///                               "Connecting…" that long
 /// Release builds ignore them: the fake host isn't compiled in.
 struct LaunchOptions {
     var useFakeHost = false
@@ -52,6 +60,14 @@ struct LaunchOptions {
     var runStartSessionIntent: String?
     var widgetGallery = false
     var widgetGallerySection: String?
+    /// Plays the opening animation, for this launch; nil follows the setting.
+    var launchAnimation: Bool?
+    var motionScale = 1.0
+    var reduceMotion = false
+    var exposeMotion = false
+    var forceSplit = false
+    /// Extra milliseconds before the fake host's first answer.
+    var connectDelay: Int?
     /// Hosting the unit tests: no UI, no connection.
     var isUnitTestHost = false
 
@@ -84,6 +100,12 @@ struct LaunchOptions {
         options.runStartSessionIntent = defaults.string(forKey: "RunStartSessionIntent")
         options.widgetGallery = defaults.bool(forKey: "WidgetGallery")
         options.widgetGallerySection = defaults.string(forKey: "WidgetGallerySection")
+        if defaults.object(forKey: "LaunchAnimation") != nil { options.launchAnimation = defaults.bool(forKey: "LaunchAnimation") }
+        if let scale = defaults.string(forKey: "MotionScale").flatMap(Double.init), scale > 0 { options.motionScale = scale }
+        options.reduceMotion = defaults.bool(forKey: "ReduceMotion")
+        options.exposeMotion = defaults.bool(forKey: "ExposeMotion")
+        options.forceSplit = defaults.bool(forKey: "ForceSplit")
+        options.connectDelay = defaults.string(forKey: "FakeHostConnectDelay").flatMap(Int.init)
         #endif
         options.isUnitTestHost = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
             && !options.useFakeHost
@@ -156,6 +178,7 @@ enum AppServices {
         hostOptions.dueSoon = options.fakeHostDueSoon
         hostOptions.workspacesEverywhere = options.fakeHostWorkspacesEverywhere
         hostOptions.activities = !options.fakeHostActivitiesOff
+        if let delay = options.connectDelay { hostOptions.connectDelay = .milliseconds(delay) }
         let host = FakeHost(options: hostOptions)
         let suite = "dev.useatelier.ios.fake-host"
         let defaults = UserDefaults(suiteName: suite)!

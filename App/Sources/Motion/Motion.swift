@@ -1,0 +1,59 @@
+import SwiftUI
+
+/// The app's animation vocabulary: four curves, durations in milliseconds scaled by one factor, and the Reduce
+/// Motion gate. Views ask here instead of writing their own numbers.
+enum Motion {
+    /// Multiplies every duration. Set once at launch (Debug's `-MotionScale`, to slow animations down for a closer
+    /// look or speed them up for tests); 1 in a Release build.
+    nonisolated(unsafe) static var scale: Double = 1
+
+    /// The default: a quick start that settles gently.
+    static func standard(_ ms: Double) -> Animation {
+        .timingCurve(0.2, 0.8, 0.2, 1, duration: seconds(ms))
+    }
+
+    /// A small overshoot that settles back.
+    static func soft(_ ms: Double) -> Animation {
+        .timingCurve(0.3, 1.3, 0.5, 1, duration: seconds(ms))
+    }
+
+    /// A larger overshoot, for the one moment that earns it.
+    static func elastic(_ ms: Double) -> Animation {
+        .timingCurve(0.3, 1.7, 0.45, 1, duration: seconds(ms))
+    }
+
+    /// Slow at both ends, for things that cross the screen.
+    static func inOut(_ ms: Double) -> Animation {
+        .timingCurve(0.7, 0, 0.2, 1, duration: seconds(ms))
+    }
+
+    /// A duration in milliseconds as scaled seconds.
+    static func seconds(_ ms: Double) -> Double { ms * scale / 1000 }
+}
+
+private struct MotionReducedKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Whether motion is reduced: the system's Reduce Motion, or Debug's `-ReduceMotion YES`. Set at the root.
+    /// Animations then use opacity only.
+    var motionReduced: Bool {
+        get { self[MotionReducedKey.self] }
+        set { self[MotionReducedKey.self] = newValue }
+    }
+}
+
+/// Whether the opening animation plays: a setting, on by default. A launch argument can override it for one launch
+/// without changing what is stored.
+enum LaunchAnimationSetting {
+    static let key = "launchAnimation"
+
+    static func isOn(in defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: key) as? Bool ?? true
+    }
+
+    static func set(_ on: Bool, in defaults: UserDefaults) {
+        defaults.set(on, forKey: key)
+    }
+}

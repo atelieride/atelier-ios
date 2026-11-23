@@ -4,105 +4,7 @@ import XCTest
 /// tests run on "Atelier Test" (iPhone 17 Pro) and on "Atelier Test Duo" (a folded iPhone Duo, whose window keeps the
 /// system's status column on its trailing side: the action rail).
 @MainActor
-final class AtelierUITests: XCTestCase {
-    private var app: XCUIApplication!
-    /// Whether the window has the action rail, read on the sessions screen (`openSessions`).
-    private var hasActionRail = false
-
-    override func setUp() async throws {
-        continueAfterFailure = false
-    }
-
-    /// `appLock`: the lock stays on, answered by the stand-in for Face ID (it cancels the lock screen's own ask and
-    /// approves a tap on Unlock), and it locks again after a second in the background instead of a minute.
-    private func launch(paired: Bool, notifications: Bool = false, appLock: Bool = false, arguments: [String] = []) {
-        app = XCUIApplication()
-        app.launchArguments = ["-UseFakeHost", "YES", "-FakeHostFast", "YES"] + arguments
-        if paired { app.launchArguments += ["-FakeHostPaired", "YES"] }
-        if !notifications { app.launchArguments += ["-DisableNotifications", "YES"] }
-        if appLock {
-            app.launchArguments += ["-FakeHostAppLock", "YES", "-FakeAuthentication", "YES", "-AppLockRelockAfter", "1"]
-        }
-        app.launch()
-    }
-
-    /// Keeps a screenshot in the result bundle (scripts export them to look at).
-    private func shot(_ name: String) {
-        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
-    }
-
-    private func element(_ id: String) -> XCUIElement {
-        app.descendants(matching: .any)[id].firstMatch
-    }
-
-    private func waitFor(_ element: XCUIElement, timeout: TimeInterval = 8, file: StaticString = #filePath,
-                         line: UInt = #line) {
-        XCTAssertTrue(element.waitForExistence(timeout: timeout), "\(element) didn't appear", file: file, line: line)
-    }
-
-    private func waitUntil(timeout: TimeInterval = 8, _ condition: @escaping () -> Bool, _ message: String,
-                           file: StaticString = #filePath, line: UInt = #line) {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if condition() { return }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-        }
-        XCTAssertTrue(condition(), message, file: file, line: line)
-    }
-
-    /// The list is lazy: scrolls until the row is on screen (in `container`, the list by default).
-    @discardableResult
-    private func scrollTo(_ id: String, in container: XCUIElement? = nil, file: StaticString = #filePath,
-                          line: UInt = #line) -> XCUIElement {
-        let target = element(id)
-        let list = container ?? app.collectionViews.firstMatch
-        // A row the list hasn't laid out yet (or one gliding in) has no frame: asking whether it can be hit then
-        // fails the test instead of answering no.
-        let window = app.windows.firstMatch.frame
-        let inView = {
-            guard target.exists else { return false }
-            let frame = target.frame
-            return !frame.isEmpty && window.contains(CGPoint(x: frame.midX, y: frame.midY)) && target.isHittable
-        }
-        var swipes = 0
-        while !inView(), swipes < 14 {
-            // Laid out but still moving (the list scrolling to a window it opened): wait for it rather than swipe.
-            if target.exists, target.frame.isEmpty {
-                RunLoop.current.run(until: Date().addingTimeInterval(0.3))
-                if !target.frame.isEmpty { continue }
-            }
-            list.swipeUp(velocity: .slow)
-            swipes += 1
-        }
-        XCTAssertTrue(inView(), "\(id) never came into view", file: file, line: line)
-        // The list may still be gliding: a tap now would land on whatever moves under it.
-        var frame = target.frame
-        for _ in 0..<20 {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.15))
-            let now = target.frame
-            if now == frame { break }
-            frame = now
-        }
-        return target
-    }
-
-    private func scrollToTop() {
-        let list = app.collectionViews.firstMatch
-        for _ in 0..<6 { list.swipeDown(velocity: .fast) }
-    }
-
-    private func openSessions(arguments: [String] = []) {
-        launch(paired: true, arguments: arguments)
-        waitFor(element("session-s-polish"), timeout: 10)
-        waitUntil({ self.element("connection-status").label.contains("Online") }, "not online")
-        // A folded iPhone Duo: the trailing safe area holds the system's status column, and the toolbar's actions
-        // sit in it.
-        hasActionRail = element("open-settings").frame.minX > app.windows.firstMatch.frame.maxX - 110
-    }
-
+final class AtelierUITests: AtelierUITestCase {
     /// Swipes a row left until its swipe action shows (a swipe made while the list settles can be lost).
     @discardableResult
     private func swipeOpen(_ row: XCUIElement, action id: String, file: StaticString = #filePath,
@@ -118,15 +20,6 @@ final class AtelierUITests: XCTestCase {
 
     /// The text field of the alert on screen.
     private var alertField: XCUIElement { app.alerts.textFields.firstMatch }
-
-    /// Back to the list: the navigation bar's button, or the rail's on a folded Duo.
-    private func back() {
-        let rail = element("rail-back")
-        let bar = app.navigationBars.buttons.element(boundBy: 0)
-        // The terminal can be on screen a moment before its rail is laid out.
-        waitUntil({ rail.exists || bar.exists }, "no way back to the list")
-        if rail.exists { rail.tap() } else { bar.tap() }
-    }
 
     // MARK: Pairing
 
@@ -568,7 +461,7 @@ final class AtelierUITests: XCTestCase {
     /// Large text: a row's second line stays one line (the activity gives way, the chips compact) and its third
     /// shows only when there is something to say.
     func testRowsAtLargeText() {
-        launch(paired: true, arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
+        launch(paired: true, extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
         waitFor(element("session-s-polish"), timeout: 10)
         let tests = scrollTo("session-s-tests")
         XCTAssertTrue(tests.label.contains("2 agents · 1 shell"))
@@ -582,7 +475,7 @@ final class AtelierUITests: XCTestCase {
     /// Not online yet: the dot says so, the state's words show under the computer's name (VoiceOver reads them once,
     /// on the icon), and the list waits as a skeleton.
     func testNotOnlineSaysSoUnderTheName() {
-        launch(paired: true, arguments: ["-FakeHostUnreachable", "YES"])
+        launch(paired: true, extra: ["-FakeHostUnreachable", "YES"])
         let status = element("connection-status")
         waitFor(status, timeout: 10)
         // Connecting, waiting for the computer or counting down to the next attempt: words, never "Online".
@@ -602,7 +495,7 @@ final class AtelierUITests: XCTestCase {
     /// leave the screen on their own: the row stops showing a time that has passed, the usage card moves on to the
     /// account that still has limits running.
     func testWhatFallsDueLeavesTheScreen() {
-        openSessions(arguments: ["-FakeHostDueSoon", "YES"])
+        openSessions(extra: ["-FakeHostDueSoon", "YES"])
         XCTAssertTrue(element("usage-summary").label.hasPrefix("Usage of Personal"))
         let tests = scrollTo("session-s-tests")
         XCTAssertTrue(tests.label.contains("wakes at "))
@@ -684,7 +577,7 @@ final class AtelierUITests: XCTestCase {
     /// Full-screen Claude Code tracks the mouse, so the phone scrolls it with wheel notches. A drag that stops before
     /// the finger lifts moves it by the finger's travel; a flick keeps it gliding after the lift, as a list does.
     func testFlickGlidesFullScreenClaude() {
-        openSessions(arguments: ["-FakeHostFullScreenClaude", "YES"])
+        openSessions(extra: ["-FakeHostFullScreenClaude", "YES"])
         scrollTo("session-s-refactor").tap()
         let terminal = element("terminal")
         waitFor(terminal)
@@ -812,7 +705,7 @@ final class AtelierUITests: XCTestCase {
     /// Workspace 1 keeps what was there, the new one (its default name, as the placeholder said) comes to the front,
     /// empty.
     func testNewWorkspaceWithWorkspacesInEveryProject() {
-        openSessions(arguments: ["-FakeHostWorkspacesEverywhere", "YES"])
+        openSessions(extra: ["-FakeHostWorkspacesEverywhere", "YES"])
         scrollTo("plus-p-relay").tap()
         waitFor(app.buttons["New Workspace…"])
         XCTAssertTrue(app.buttons["New Session"].exists)
@@ -845,7 +738,7 @@ final class AtelierUITests: XCTestCase {
     /// From the bar's "+" (the rail's on a folded Duo): a workspace in one of the open windows, picked there (the
     /// closed ones aren't offered), with Workspaces in every project on in Atelier.
     func testNewWorkspaceFromTheBar() {
-        openSessions(arguments: ["-FakeHostWorkspacesEverywhere", "YES"])
+        openSessions(extra: ["-FakeHostWorkspacesEverywhere", "YES"])
         element("new-session").tap()
         waitFor(app.buttons["New Workspace"])
         app.buttons["New Workspace"].tap()
@@ -862,7 +755,7 @@ final class AtelierUITests: XCTestCase {
 
     /// Activities off in Atelier: none shows, and a workspace's "+" offers no New Activity….
     func testNoNewActivityWhileAtelierHasThemOff() {
-        openSessions(arguments: ["-FakeHostActivitiesOff", "YES"])
+        openSessions(extra: ["-FakeHostActivitiesOff", "YES"])
         scrollTo("plus-w-sidebar").tap()
         waitFor(app.buttons["New Terminal"])
         XCTAssertTrue(app.buttons["New Session"].exists)

@@ -23,7 +23,8 @@ final class PushCheckTests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-UseFakeHost", "YES", "-FakeHostFast", "YES", "-FakeHostPaired", "YES",
-                               "-FakeHostPushKey", Self.pushKey, "-FakeHostComputerID", Self.computerID]
+                               "-FakeHostPushKey", Self.pushKey, "-FakeHostComputerID", Self.computerID,
+                               "-LaunchAnimation", "NO"]
         app.launch()
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
 

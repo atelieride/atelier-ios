@@ -10,6 +10,7 @@ struct SettingsView: View {
     @Environment(\.openURL) private var openURL
     @State private var unpairing: PairedComputer?
     @State private var relay = ""
+    @State private var launchAnimation = true
 
     var body: some View {
         @Bindable var lock = lock
@@ -62,6 +63,17 @@ struct SettingsView: View {
                     Text(lock.canAuthenticate
                          ? "Asked when Atelier opens and after a minute in the background. The app switcher never shows your sessions."
                          : "Set a passcode in the Settings app to lock Atelier.")
+                }
+
+                Section {
+                    Toggle("Launch animation", isOn: $launchAnimation)
+                        .tint(Aurora.violet)
+                        .accessibilityIdentifier("launch-animation-toggle")
+                        .listRowBackground(Aurora.bg2)
+                } header: {
+                    Text("Motion").sectionLabelStyle()
+                } footer: {
+                    Text("Plays when Atelier opens. With Reduce Motion on, it fades instead.")
                 }
 
                 Section {
@@ -147,7 +159,11 @@ struct SettingsView: View {
             }
         }
         .presentationBackground(Aurora.bg1)
-        .onAppear { relay = model.relayForCodes }
+        .onAppear {
+            relay = model.relayForCodes
+            launchAnimation = LaunchAnimationSetting.isOn(in: model.environment.defaults)
+        }
+        .onChange(of: launchAnimation) { _, on in LaunchAnimationSetting.set(on, in: model.environment.defaults) }
     }
 
     private var notificationState: String {

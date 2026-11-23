@@ -13,7 +13,7 @@ final class WidgetGalleryUITests: XCTestCase {
     private func launch(section: String) {
         app = XCUIApplication()
         app.launchArguments = ["-UseFakeHost", "YES", "-DisableNotifications", "YES", "-WidgetGallery", "YES",
-                               "-WidgetGallerySection", section]
+                               "-WidgetGallerySection", section, "-LaunchAnimation", "NO"]
         app.launch()
     }
 

@@ -34,6 +34,8 @@ public final class FakeHost {
         /// The "Mac"'s switches: Workspaces in every project, Activities inside workspaces. Only it turns them on.
         public var workspacesEverywhere = false
         public var activities = true
+        /// Extra wait before the first answer, so a UI can be seen while it still says "Connecting…".
+        public var connectDelay: Duration = .zero
         public init() {}
     }
 
@@ -642,6 +644,8 @@ public final class FakeHostLink: HostLink {
             } else if options.unreachable {
                 self.continuation.yield(.hostPresence(online: false))
             } else {
+                try? await Task.sleep(for: options.connectDelay)
+                guard !self.finished else { return }
                 self.continuation.yield(.hostPresence(online: true))
                 self.secure()
                 self.deliver(FakeHost.json(["t": "welcome", "host": ["name": self.host.name, "platform": "darwin", "app": "2.4.0"]]))
