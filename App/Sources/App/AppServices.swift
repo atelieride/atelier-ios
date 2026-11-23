@@ -99,7 +99,7 @@ enum AppServices {
             hostOptions.approvalDelay = .milliseconds(1500)
         }
         let host = FakeHost(options: hostOptions)
-        let suite = "app.atelier.ios.fake-host"
+        let suite = "dev.useatelier.ios.fake-host"
         let defaults = UserDefaults(suiteName: suite)!
         defaults.removePersistentDomain(forName: suite)
         var records: [VaultRecord] = []

@@ -54,7 +54,7 @@ public enum VaultError: Error, Equatable {
 /// Paired computers in the Keychain: one generic-password item each, readable only while the device is unlocked,
 /// never synced or backed up to another device.
 public struct KeychainVault: ComputerVault {
-    public static let defaultService = "app.atelier.ios.computers"
+    public static let defaultService = "dev.useatelier.ios.computers"
     public let service: String
 
     public init(service: String = KeychainVault.defaultService) {

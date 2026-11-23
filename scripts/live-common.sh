@@ -5,7 +5,7 @@
 IOS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SIMULATOR="Atelier Test"
 SIMULATOR_TYPE="com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro"
-BUNDLE_ID="app.atelier.ios"
+BUNDLE_ID="dev.useatelier.ios"
 RELAY_PORT=8787
 
 say() { printf '\033[1;35m▸\033[0m %s\n' "$*"; }

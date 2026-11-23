@@ -93,10 +93,10 @@ struct PushTests {
 
     @Test("the Keychain store: the same, readable after first unlock and never synced")
     func keychainStore() throws {
-        let store = KeychainPushKeyStore(service: "app.atelier.ios.tests.push.\(UUID().uuidString)", accessGroup: nil)
+        let store = KeychainPushKeyStore(service: "dev.useatelier.ios.tests.push.\(UUID().uuidString)", accessGroup: nil)
         defer { try? store.deleteAll() }
         try Self.exercise(store)
-        let fresh = KeychainPushKeyStore(service: "app.atelier.ios.tests.push.\(UUID().uuidString)", accessGroup: nil)
+        let fresh = KeychainPushKeyStore(service: "dev.useatelier.ios.tests.push.\(UUID().uuidString)", accessGroup: nil)
         defer { try? fresh.deleteAll() }
         _ = try fresh.key(for: UUID())
         let attributes = try fresh.attributes()
@@ -108,7 +108,7 @@ struct PushTests {
 
     @Test("the keychain group the app shares with its notification service extension works where the tests run")
     func sharedGroup() throws {
-        let store = KeychainPushKeyStore(service: "app.atelier.ios.tests.push.\(UUID().uuidString)",
+        let store = KeychainPushKeyStore(service: "dev.useatelier.ios.tests.push.\(UUID().uuidString)",
                                          accessGroup: SharedGroup.identifier)
         defer { try? store.deleteAll() }
         try Self.exercise(store)

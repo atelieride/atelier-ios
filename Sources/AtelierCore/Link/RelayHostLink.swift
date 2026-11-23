@@ -26,7 +26,7 @@ public actor RelayHostLink: HostLink {
     private let request: HostLinkRequest
     private let connector: any WebSocketConnecting
     private let timing: Timing
-    private let log = Logger(subsystem: "app.atelier.ios", category: "relay")
+    private let log = Logger(subsystem: "dev.useatelier.ios", category: "relay")
 
     private var socket: (any WebSocketConnection)?
     private var outbound: AsyncStream<WebSocketMessage>.Continuation?

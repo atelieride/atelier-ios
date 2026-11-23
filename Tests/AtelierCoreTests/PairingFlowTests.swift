@@ -168,7 +168,7 @@ struct VaultTests {
     @Test("the Keychain keeps, updates and forgets paired computers, oldest first", arguments: [true, false])
     func roundTrip(keychain: Bool) throws {
         // A service of its own so the app's real pairings are never touched.
-        let vault: any ComputerVault = keychain ? KeychainVault(service: "app.atelier.ios.tests.\(UUID().uuidString)")
+        let vault: any ComputerVault = keychain ? KeychainVault(service: "dev.useatelier.ios.tests.\(UUID().uuidString)")
                                                 : InMemoryVault()
         defer { if let keychain = vault as? KeychainVault { try? keychain.deleteAll() } }
         #expect(try vault.load().isEmpty)
@@ -188,7 +188,7 @@ struct VaultTests {
 
     @Test("Keychain items are this-device-only and never synced")
     func accessibility() throws {
-        let vault = KeychainVault(service: "app.atelier.ios.tests.\(UUID().uuidString)")
+        let vault = KeychainVault(service: "dev.useatelier.ios.tests.\(UUID().uuidString)")
         defer { try? vault.deleteAll() }
         try vault.save(Self.record("A", at: 1))
         let attributes = try #require(vault.attributes().first)

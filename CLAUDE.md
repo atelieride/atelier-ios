@@ -18,7 +18,7 @@ copy of the relay's: change it there first, then here and in Atelier. Why things
   clicks go off before anything types, the live relay runs with blank APNs credentials (`wrangler dev --var` beats
   `.dev.vars`), and since the notification permission survives until the app is removed, `push-check.sh` removes it.
 - **Secrets stay on the device:** keys in the Keychain (`WhenUnlockedThisDeviceOnly`, never synced; push keys
-  `AfterFirstUnlockThisDeviceOnly` in the group `group.app.atelier.ios`, so the extension reads them while the phone is
+  `AfterFirstUnlockThisDeviceOnly` in the group `group.dev.useatelier.ios`, so the extension reads them while the phone is
   locked), no terminal content or keys in logs, the fake host and the ATS exception for local networking only in Debug
   builds.
 - **The Mac side is never yours to touch:** the live scripts start their own Atelier from source with a temporary
@@ -31,7 +31,7 @@ copy of the relay's: change it there first, then here and in Atelier. Why things
 | Core | `Sources/AtelierCore/` | No UI: pairing codes and PBKDF2 (`Pairing/`), Noise XX / XXpsk3 on CryptoKit (`Noise/`), framing and fragments (`Channel/`), the app messages (`Protocol/`), the relay socket (`Relay/`), one computer's link (`Link/`), Keychain stores (`Store/`), the in-app fake host for Debug and tests (`Fake/`). |
 | App | `App/Sources/` | SwiftUI screens: Welcome and pairing, sessions, terminal (SwiftTerm), settings; Aurora theme. |
 | Notifications | `Extensions/Notifications/` | The notification service extension: opens what a computer sealed for this device (protocol §7). Links AtelierCore, embedded once in the app. |
-| Config | `Config/` | `Base.xcconfig`, the git-ignored `Local.xcconfig` (the signing team), the app's and the extension's entitlements (push, App Group `group.app.atelier.ios`). |
+| Config | `Config/` | `Base.xcconfig`, the git-ignored `Local.xcconfig` (the signing team), the app's and the extension's entitlements (push, App Group `group.dev.useatelier.ios`). |
 | Tests | `Tests/` | `AtelierCoreTests` (Swift Testing), `AtelierUITests` (XCTest against the fake host; `AtelierLiveTests` only through `scripts/live-e2e.sh`, `PushCheckTests` only through `scripts/push-check.sh`), `Fixtures/` (test vectors). |
 | Scripts | `scripts/` | The commands below, and `seal-push.swift`: seals a notice as a computer does and prints the APNs payload, without a sound, for `push-check.sh`'s `simctl push`. |
 | Project | `project.yml` | XcodeGen. `Atelier.xcodeproj` and the Debug Info.plist are generated and committed (`scripts/generate.sh`); edit `project.yml`, never the project. |

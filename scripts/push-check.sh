@@ -44,7 +44,7 @@ trap cleanup EXIT INT TERM
 while kill -0 "$test_pid" 2>/dev/null && [[ ! -e "$markers/ready" ]]; do sleep 1; done
 sent=0
 while kill -0 "$test_pid" 2>/dev/null && [[ ! -e "$markers/done" ]] && (( sent < 3 )); do
-  xcrun simctl push "$udid" app.atelier.ios "$payload" >/dev/null
+  xcrun simctl push "$udid" dev.useatelier.ios "$payload" >/dev/null
   sent=$((sent + 1))
   echo "push-check: sent push $sent"
   for _ in $(seq 20); do
@@ -54,5 +54,5 @@ while kill -0 "$test_pid" 2>/dev/null && [[ ! -e "$markers/done" ]] && (( sent <
 done
 status=0
 wait "$test_pid" || status=$?
-xcrun simctl uninstall "$udid" app.atelier.ios || true
+xcrun simctl uninstall "$udid" dev.useatelier.ios || true
 exit $status

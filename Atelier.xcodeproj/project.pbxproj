@@ -1009,7 +1009,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
-				PRODUCT_BUNDLE_IDENTIFIER = app.atelier.ios.core;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.useatelier.ios.core;
 				PRODUCT_NAME = AtelierCore;
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
@@ -1095,7 +1095,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "app.atelier.ios.ui-tests";
+				PRODUCT_BUNDLE_IDENTIFIER = "dev.useatelier.ios.ui-tests";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = Atelier;
@@ -1112,7 +1112,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "app.atelier.ios.core-tests";
+				PRODUCT_BUNDLE_IDENTIFIER = "dev.useatelier.ios.core-tests";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Atelier.app/Atelier";
@@ -1132,7 +1132,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
-				PRODUCT_BUNDLE_IDENTIFIER = app.atelier.ios.core;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.useatelier.ios.core;
 				PRODUCT_NAME = AtelierCore;
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
@@ -1162,7 +1162,7 @@
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				PRODUCT_BUNDLE_IDENTIFIER = app.atelier.ios;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.useatelier.ios;
 				PRODUCT_NAME = Atelier;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -1191,7 +1191,7 @@
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				PRODUCT_BUNDLE_IDENTIFIER = app.atelier.ios;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.useatelier.ios;
 				PRODUCT_NAME = Atelier;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -1208,7 +1208,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "app.atelier.ios.ui-tests";
+				PRODUCT_BUNDLE_IDENTIFIER = "dev.useatelier.ios.ui-tests";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = Atelier;
@@ -1224,7 +1224,7 @@
 				INFOPLIST_FILE = Extensions/Notifications/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Atelier Notifications";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-				PRODUCT_BUNDLE_IDENTIFIER = app.atelier.ios.notifications;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.useatelier.ios.notifications;
 				PRODUCT_NAME = AtelierNotifications;
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
@@ -1242,7 +1242,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "app.atelier.ios.core-tests";
+				PRODUCT_BUNDLE_IDENTIFIER = "dev.useatelier.ios.core-tests";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Atelier.app/Atelier";
@@ -1258,7 +1258,7 @@
 				INFOPLIST_FILE = Extensions/Notifications/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Atelier Notifications";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-				PRODUCT_BUNDLE_IDENTIFIER = app.atelier.ios.notifications;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.useatelier.ios.notifications;
 				PRODUCT_NAME = AtelierNotifications;
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;

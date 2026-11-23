@@ -201,7 +201,7 @@ struct QRScannerView: UIViewControllerRepresentable {
 final class QRScannerController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
     var onCode: ((String) -> Void)?
     private let session = AVCaptureSession()
-    private let sessionQueue = DispatchQueue(label: "app.atelier.ios.camera")
+    private let sessionQueue = DispatchQueue(label: "dev.useatelier.ios.camera")
     private var preview: AVCaptureVideoPreviewLayer?
 
     override func viewDidLoad() {

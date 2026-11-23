@@ -157,7 +157,7 @@ public protocol PushKeyStore: Sendable {
 /// service extension share. Readable after the first unlock (notifications arrive while the phone is locked), never
 /// synced or restored to another device.
 public struct KeychainPushKeyStore: PushKeyStore {
-    public static let defaultService = "app.atelier.ios.push"
+    public static let defaultService = "dev.useatelier.ios.push"
     public let service: String
     /// The keychain access group shared with the extension; nil uses the app's default group.
     public let accessGroup: String?
@@ -331,5 +331,5 @@ public enum PushInbox {
 /// The App Group the app and its notification service extension share; its name is also the keychain access group
 /// of the push keys.
 public enum SharedGroup {
-    public static let identifier = "group.app.atelier.ios"
+    public static let identifier = "group.dev.useatelier.ios"
 }
