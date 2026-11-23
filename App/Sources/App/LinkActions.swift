@@ -9,6 +9,7 @@ import Foundation
 /// itself: it opens a Face ID confirmation of that very request (`AnswerSheet`).
 extension Router {
     func handle(_ link: AtelierLink, model: AppModel) async {
+        let arrived = ContinuousClock.now
         guard await waitUntilUnlocked() else { return }
         // The link takes over the screen: while it waits, the list shows how the connection is going, and what it
         // has to say isn't hidden behind a sheet.
@@ -39,6 +40,9 @@ extension Router {
                 alert = Alert(title: "Can't answer", message: "That session has ended.")
                 return
             }
+            // The Face ID that unlocked the app for this link counts for its answer from now, however long the
+            // computer took to answer after the unlock.
+            lock?.renewUnlockCredit(unlockedSince: arrived)
             sheet = .answer(AnswerRequest(computer: connection.id, session: session, wait: wait, choice: choice))
         case .needs:
             // The list, what waits for the person on top.

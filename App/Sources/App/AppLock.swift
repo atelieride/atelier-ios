@@ -145,9 +145,17 @@ final class AppLock {
         }
     }
 
+    /// An answer link that waited for the lock has finished waiting for its computer, which may have taken longer than
+    /// the grace: the Face ID of an unlock made since `instant` (when the link arrived), if no answer used it yet,
+    /// counts from now. An older unlock is never renewed.
+    func renewUnlockCredit(unlockedSince instant: ContinuousClock.Instant) {
+        guard let unlockedAt, unlockedAt >= instant else { return }
+        self.unlockedAt = .now
+    }
+
     /// Confirms an Allow or Deny given from outside the app (a widget's): one Face ID per answer, so this asks even
-    /// while unlocked and with the lock turned off. The Face ID of an `unlock()` within the last 10 s counts for the
-    /// first answer after it only. Without a device passcode iOS can't ask: a tap on the sheet is the confirmation, so
+    /// while unlocked and with the lock turned off. The Face ID of an `unlock()` within the last 10 s (counted from
+    /// `renewUnlockCredit` for the link that waited for it) counts for the first answer after it only. Without a device passcode iOS can't ask: a tap on the sheet is the confirmation, so
     /// the sheet's own ask as it appears confirms nothing. `automatic`: that ask, not a tap; no default, since a tap
     /// confirms by itself without a passcode. A failure carries what to say; a cancel (nil) says nothing.
     func confirm(_ reason: String, automatic: Bool) async -> Outcome {

@@ -201,6 +201,30 @@ struct AppLockTests {
         #expect(await asks.count == 9)
     }
 
+    @Test("an unlock's credit is renewed only for an unlock made since the link arrived, and only while unused")
+    func renewingTheCredit() async throws {
+        let asks = Asks()
+        let lock = Self.counting(asks, confirmGrace: .milliseconds(200))
+        let before = ContinuousClock.now
+        await lock.unlock()
+        try await Task.sleep(for: .milliseconds(300))
+        // A link that arrived after this unlock doesn't renew it: the grace has run out.
+        lock.renewUnlockCredit(unlockedSince: ContinuousClock.now)
+        #expect(await lock.confirm(Self.reason, automatic: true) == .success)
+        #expect(await asks.count == 2, "an older unlock was renewed")
+        // One that arrived before it does, once.
+        Self.leaveAndComeBack(lock)
+        #expect(lock.isLocked)
+        await lock.unlock()
+        try await Task.sleep(for: .milliseconds(300))
+        lock.renewUnlockCredit(unlockedSince: before)
+        #expect(await lock.confirm(Self.reason, automatic: true) == .success)
+        #expect(await asks.count == 3)
+        lock.renewUnlockCredit(unlockedSince: before)
+        #expect(await lock.confirm(Self.reason, automatic: true) == .success)
+        #expect(await asks.count == 4, "a used credit was renewed")
+    }
+
     @Test("without a device passcode iOS can't ask: a tap on the sheet confirms, its own ask on appearing doesn't")
     func confirmWithoutAPasscode() async {
         let asks = Asks()

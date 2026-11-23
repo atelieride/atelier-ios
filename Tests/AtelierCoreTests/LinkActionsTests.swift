@@ -302,6 +302,31 @@ struct LinkActionsTests {
         #expect(router.alert == Router.Alert(title: "Can't answer", message: "That session has ended."))
     }
 
+    /// Behind the lock, the Face ID that unlocks the app counts for the answer the link brings. The computer may
+    /// take a while to answer after the unlock (up to the link's wait): the credit counts from when the link's waits
+    /// end, so a slow computer doesn't cost a second Face ID.
+    @Test("answer: the unlock's Face ID counts for it however long the computer took after the unlock")
+    func unlockCountsAfterASlowComputer() async throws {
+        let (model, id) = Self.paired(started: false)
+        let asks = AppLockTests.Asks()
+        let lock = AppLockTests.counting(asks, confirmGrace: .milliseconds(300))
+        let router = Router()
+        router.lock = lock
+        router.open(AtelierLink.answer(computer: id, session: "s-refactor", wait: "w-refactor-1", choice: .allow).url,
+                    model: model)
+        await lock.unlock()
+        #expect(await asks.count == 1)
+        // The computer answers well after the unlock's grace has run out.
+        try await Task.sleep(for: .milliseconds(500))
+        model.startSelected()
+        #expect(await eventually { if case .answer? = router.sheet { true } else { false } })
+        // The sheet's own ask as it appears: the unlock counts, once.
+        #expect(await lock.confirm(AppLockTests.reason, automatic: true) == .success)
+        #expect(await asks.count == 1, "asked for Face ID again")
+        #expect(await lock.confirm(AppLockTests.reason, automatic: true) == .success)
+        #expect(await asks.count == 2, "the unlock counted twice")
+    }
+
     @Test("a request is current only while its session waits for that same wait")
     func currentRequest() async throws {
         let (model, id) = Self.paired()
