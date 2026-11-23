@@ -1,5 +1,6 @@
 import AtelierCore
 import UserNotifications
+import WidgetKit
 
 /// Opens what a computer sealed for this device (protocol §7): finds the push key the notification names in the
 /// keychain group it shares with the app, and shows the notice's title, project and text, threaded by project. When
@@ -23,6 +24,11 @@ final class NotificationService: UNNotificationServiceExtension {
             content.body = opened.notice.body
             content.threadIdentifier = opened.threadIdentifier
             content.userInfo.merge(opened.routeInfo) { _, new in new }
+            // Keeps the widgets current while the app is closed; a failure here never costs the notification.
+            if let store = WidgetStore.shared,
+               (try? store.patch(with: opened.notice, now: Date())) == true {
+                WidgetCenter.shared.reloadAllTimelines()
+            }
         }
         contentHandler(content)
         self.contentHandler = nil
