@@ -3,7 +3,8 @@ import SwiftUI
 
 /// The launch over the whole window: the mark's three plates leaf out and its Λ draws itself, the mark holds still
 /// while the phone reaches the Mac, then the plates open onto the first surfaces on screen (or gather onto the
-/// screen's own mark) while the backdrop clears. Drawn in the window's coordinates, where surfaces register.
+/// screen's own mark). Nothing of the app shows before they land: the overlay, backdrop included, goes at the
+/// landing. Drawn in the window's coordinates, where surfaces register.
 struct LaunchOverlay: View {
     /// The screen beneath and whether it's ready, as the app sees it.
     let destination: LaunchCoordinator.Destination
@@ -22,7 +23,6 @@ struct LaunchOverlay: View {
     @State private var painted = [false, false, false]
     @State private var drawn = false
     @State private var lambdaGone = false
-    @State private var backdropGone = false
     @State private var faded = false
 
     /// The mark's side, centered in the window.
@@ -37,15 +37,25 @@ struct LaunchOverlay: View {
                               width: Self.markSide, height: Self.markSide)
             ZStack {
                 if launch.phase != .landing {
-                    Aurora.bg0.opacity(backdropGone ? 0 : 1)
+                    Aurora.bg0
                     ForEach(0..<3, id: \.self) { plate($0, mark: mark, origin: window.origin) }
                     lambda(mark: mark, origin: window.origin)
+                    if case .plates(let surfaces)? = launch.ending, launch.phase == .open {
+                        // Where each plate lands, for UI tests to compare with the surfaces once they're shown.
+                        ForEach(surfaces.indices, id: \.self) { i in
+                            let target = surfaces[i].frame.offsetBy(dx: -window.minX, dy: -window.minY)
+                            Color.clear
+                                .frame(width: target.width, height: target.height)
+                                .motionProbe("launch-target-\(i)")
+                                .position(x: target.midX, y: target.midY)
+                        }
+                    }
                     if reduced {
                         // The still mark, for UI tests.
                         Color.clear
                             .frame(width: mark.width, height: mark.height)
-                            .position(x: mark.midX, y: mark.midY)
                             .motionProbe("launch-still")
+                            .position(x: mark.midX, y: mark.midY)
                     }
                 }
             }
@@ -174,9 +184,8 @@ struct LaunchOverlay: View {
         }
     }
 
-    /// The mark leaves: the overlay dissolves, or the plates open (40 ms apart, top target first) while the
-    /// backdrop clears; on a list the paint turns into the surfaces' fills and the Λ fades, on a mark the Λ goes
-    /// with the front plate.
+    /// The mark leaves: the overlay dissolves, or the plates open (40 ms apart, top target first); on a list the
+    /// paint turns into the surfaces' fills and the Λ fades, on a mark the Λ goes with the front plate.
     private func leave() {
         guard let ending = launch.ending else { return }
         if case .fade = ending {
@@ -184,7 +193,6 @@ struct LaunchOverlay: View {
             return
         }
         let open = Double(LaunchTimeline.open)
-        withAnimation(Motion.inOut(open)) { backdropGone = true }
         for i in 0..<3 {
             let delay = Motion.seconds(Double(i * LaunchTimeline.openStagger))
             withAnimation(Motion.inOut(open).delay(delay)) { stages[i] = .landed }

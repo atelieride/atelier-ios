@@ -7,8 +7,10 @@ extension EnvironmentValues {
     @Entry var launchStep = 0
 }
 
-/// A part of the screen while the launch is up: hidden 6 pt low under the overlay, then rising into place (or
-/// shown at once when the launch was skipped, cut, or motion is reduced). Layout never changes.
+/// A part of the screen while the launch is up: hidden 6 pt low under the overlay, then rising into place when
+/// its step's turn comes (or shown at once when the launch was skipped, cut, or motion is reduced). The turn counts
+/// from when its layer began to rise, so a part laid out later (a row scrolled in) starts hidden too and rises at
+/// its turn, or shows at once if its turn has passed. Layout never changes.
 private struct LaunchRise: ViewModifier {
     let step: Int?
     /// Shown in place, without rising: a surface the plates landed on, a mark they gathered onto.
@@ -17,12 +19,40 @@ private struct LaunchRise: ViewModifier {
     @Environment(\.launchLayer) private var layer
     @Environment(\.launchStep) private var rowStep
 
+    private enum Place { case unknown, waiting, placed }
+
+    /// Unknown until the part has a turn to wait for; untouched (and so free) for parts that never need one.
+    @State private var place = Place.unknown
+
+    private var turn: Int { step ?? rowStep }
+
     func body(content: Content) -> some View {
-        let hidden = launch?.hides(layer) ?? false
+        let hidden = switch place {
+        case .placed: false
+        case .waiting: true
+        case .unknown: launch.map { still ? $0.hides(layer) : $0.holdsHidden(layer, step: turn) } ?? false
+        }
         content
             .opacity(hidden ? 0 : 1)
             .offset(y: hidden && !still ? 6 : 0)
-            .animation(still ? nil : launch?.rise(layer, step: step ?? rowStep), value: hidden)
+            .onAppear(perform: wait)
+            .onChange(of: launch?.reveals[layer]) { wait() }
+    }
+
+    /// Waits for the part's turn, then rises; skipped or cut while waiting, it shows at once.
+    private func wait() {
+        guard let launch, !still else { return }
+        if place == .waiting, launch.reveals[layer] == false {
+            place = .placed
+            return
+        }
+        guard place == .unknown, let left = launch.untilRise(layer, step: turn) else { return }
+        place = .waiting
+        Task { @MainActor in
+            try? await Task.sleep(for: left)
+            guard place == .waiting else { return }
+            withAnimation(launch.riseAnimation) { place = .placed }
+        }
     }
 }
 
@@ -36,11 +66,12 @@ private struct LaunchSurface: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .modifier(LaunchRise(step: step, still: launch?.landedOn.contains(id) ?? false))
+            // Measured outside its own rise: the frame where it rests, not where it waits 6 pt low.
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                 launch?.registerSurface(id, frame: frame, look: look)
             }
             .onDisappear { launch?.unregisterSurface(id) }
-            .modifier(LaunchRise(step: step, still: launch?.landedOn.contains(id) ?? false))
     }
 }
 

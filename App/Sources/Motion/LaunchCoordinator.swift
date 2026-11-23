@@ -57,7 +57,13 @@ final class LaunchCoordinator {
     /// The surfaces the plates landed on: their backgrounds stay still while their content rises.
     private(set) var landedOn: Set<String> = []
     /// The layers revealed so far, and whether their parts rise into place or simply show.
-    private(set) var reveals: [LaunchLayer: Bool] = [:]
+    private(set) var reveals: [LaunchLayer: Bool] = [:] {
+        didSet {
+            for (layer, rises) in reveals where rises && oldValue[layer] != true { revealedAt[layer] = .now }
+        }
+    }
+    /// When each layer began to rise: every part's turn counts from it, including parts laid out later.
+    @ObservationIgnored private var revealedAt: [LaunchLayer: ContinuousClock.Instant] = [:]
 
     /// The window in global coordinates, as the overlay measures it.
     @ObservationIgnored var window: CGRect = .zero
@@ -169,11 +175,23 @@ final class LaunchCoordinator {
         reveals[layer] == nil
     }
 
-    /// How a part of the layer comes into place: rising after its step's delay, or at once (nil).
-    func rise(_ layer: LaunchLayer, step: Int) -> Animation? {
-        guard reveals[layer] == true else { return nil }
-        return Motion.standard(Double(LaunchTimeline.rise))
-            .delay(Motion.seconds(Double(LaunchTimeline.riseDelay(step: step))))
+    /// How long a part of the layer still waits for its turn to rise, counted from when the layer began to rise;
+    /// nil when it doesn't wait (the layer is hidden, shows at once, or the turn has come).
+    func untilRise(_ layer: LaunchLayer, step: Int) -> Duration? {
+        guard reveals[layer] == true, let start = revealedAt[layer] else { return nil }
+        let turn = start + .seconds(Motion.seconds(Double(LaunchTimeline.riseDelay(step: step))))
+        let left = turn - .now
+        return left > .zero ? left : nil
+    }
+
+    /// Whether a part that hasn't come into place yet stays hidden: its layer is, or its turn hasn't come.
+    func holdsHidden(_ layer: LaunchLayer, step: Int) -> Bool {
+        hides(layer) || untilRise(layer, step: step) != nil
+    }
+
+    /// The rise itself, once a part's turn has come.
+    var riseAnimation: Animation {
+        Motion.standard(Double(LaunchTimeline.rise))
     }
 
     // MARK: The timeline
@@ -276,10 +294,11 @@ final class LaunchCoordinator {
         stop()
     }
 
+    /// Skip or cut: every part shows at once, even those still waiting for their turn to rise.
     private func end() {
         guard phase != .done else { return }
         appWaitsForUnlock = false
-        reveals = [.app: reveals[.app] ?? false, .lock: reveals[.lock] ?? false]
+        reveals = [.app: false, .lock: false]
         phase = .done
         stop()
     }
