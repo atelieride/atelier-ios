@@ -86,7 +86,7 @@ final class WidgetLinkUITests: XCTestCase {
         waitUntil({ self.element("terminal-title").label.contains("Refactor the sidebar") }, "not that session's terminal")
         waitUntil({ (self.element("terminal").value as? String)?.contains("Allow this command?") == true },
                   "the session's screen didn't show")
-        shot("30-link-open")
+        shot("60-link-open")
     }
 
     /// A widget's tap while the app isn't running: the link arrives before the app has finished starting.
@@ -104,7 +104,7 @@ final class WidgetLinkUITests: XCTestCase {
         waitUntil({ self.element("terminal-title").label.contains("New session") }, "not the new session's terminal")
         waitUntil({ (self.element("terminal").value as? String)?.contains("Claude Code · notes") == true },
                   "the new session's screen didn't show")
-        shot("31-link-new")
+        shot("61-link-new")
     }
 
     /// Shortcuts, Siri, a control or the Action button run Start a session: the app opens and starts it as a link does
@@ -115,7 +115,7 @@ final class WidgetLinkUITests: XCTestCase {
         waitUntil({ self.element("terminal-title").label.contains("New session") }, "not the new session's terminal")
         waitUntil({ (self.element("terminal").value as? String)?.contains("Claude Code · notes") == true },
                   "the new session's screen didn't show")
-        shot("33-intent-new")
+        shot("63-intent-new")
     }
 
     /// "Other…" on a widget opens `atelier://new` without a project: the app asks, in the New session sheet, and
@@ -126,7 +126,7 @@ final class WidgetLinkUITests: XCTestCase {
         try follow("atelier://new?c=\(computer)&k=claude")
         waitFor(element("new-session-start"), timeout: 10)
         XCTAssertFalse(element("terminal-title").waitForExistence(timeout: 2), "the link started a session by itself")
-        shot("31c-link-new-ask")
+        shot("61c-link-new-ask")
     }
 
     /// Any app can open a link: behind the app lock it waits, and only an unlock lets it act.
@@ -155,7 +155,7 @@ final class WidgetLinkUITests: XCTestCase {
         let message = alert.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Couldn't reach")).firstMatch
         XCTAssertTrue(message.exists, "the alert doesn't say the computer couldn't be reached")
         XCTAssertFalse(element("terminal").exists)
-        shot("31b-link-offline")
+        shot("61b-link-offline")
         alert.buttons.firstMatch.tap()
         waitUntil({ !self.app.alerts.firstMatch.exists }, "the alert stayed")
     }
@@ -196,7 +196,7 @@ final class WidgetLinkUITests: XCTestCase {
         waitFor(allow)
         waitUntil({ allow.isEnabled }, "Allow stayed busy")
         XCTAssertTrue(element("answer-deny").exists)
-        shot("32-answer-sheet")
+        shot("62-answer-sheet")
         allow.tap()
         waitUntil({ !sheet.exists }, "the sheet stayed")
         let toast = element("toast")
@@ -227,7 +227,7 @@ final class WidgetLinkUITests: XCTestCase {
         XCTAssertTrue(changed.label.contains("The request changed"), changed.label)
         XCTAssertFalse(element("answer-allow").exists)
         XCTAssertFalse(element("answer-deny").exists)
-        shot("32b-answer-changed")
+        shot("62b-answer-changed")
         element("answer-open-session").tap()
         waitUntil({ !sheet.exists }, "the sheet stayed")
         waitFor(element("terminal"), timeout: 10)
@@ -249,7 +249,7 @@ final class WidgetLinkUITests: XCTestCase {
         XCTAssertEqual(error.label, "Couldn't unlock. Try again.")
         XCTAssertTrue(sheet.exists, "the sheet went")
         waitUntil({ allow.isEnabled }, "Allow stayed busy")
-        shot("32c-answer-failed")
+        shot("62c-answer-failed")
         XCTAssertFalse(element("toast").exists, "something was sent")
     }
 

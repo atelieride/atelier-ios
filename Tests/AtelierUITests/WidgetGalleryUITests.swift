@@ -72,22 +72,22 @@ final class WidgetGalleryUITests: XCTestCase {
         XCTAssertTrue(question.links["Answer"].exists)
         // The arrow is a button that moves on to the next request in the widget itself, without opening the app.
         XCTAssertTrue(medium.buttons["Next request"].exists)
-        shot("40-needs-you")
+        shot("70-needs-you")
         // The cases a widget must survive, to look at: a patched request, 30 waiting with long titles, stale data,
         // nothing paired.
         reveal("gallery-needs-you-small-patchedWaiting")
-        shot("40-needs-you-2")
+        shot("70-needs-you-2")
         reveal("gallery-needs-you-small-stale")
-        shot("40-needs-you-3")
+        shot("70-needs-you-3")
         reveal("gallery-needs-you-medium-empty")
-        shot("40-needs-you-4")
+        shot("70-needs-you-4")
 
         launch(section: "overview")
         let overview = widget("gallery-overview-small-sample")
         XCTAssertTrue(shows("Studio Mac", in: overview))
         XCTAssertTrue(shows("Ready for review", in: overview))
         XCTAssertTrue(shows("Pair your Mac", in: widget("gallery-overview-small-empty")))
-        shot("41-overview")
+        shot("71-overview")
     }
 
     func testSessionsAndSession() {
@@ -112,9 +112,9 @@ final class WidgetGalleryUITests: XCTestCase {
         XCTAssertTrue(shows("No sessions yet", in: none))
         XCTAssertTrue(none.links["New"].exists)
         XCTAssertTrue(shows("Pair your Mac", in: widget("gallery-sessions-large-empty")))
-        shot("42-sessions")
+        shot("72-sessions")
         reveal("gallery-sessions-large-stale")
-        shot("42-sessions-2")
+        shot("72-sessions-2")
 
         launch(section: "session")
         let working = widget("gallery-session-small-sample")
@@ -125,7 +125,7 @@ final class WidgetGalleryUITests: XCTestCase {
         XCTAssertTrue(shows("+86", in: ready))
         XCTAssertTrue(shows("No sessions yet", in: widget("gallery-session-small-noSessions")))
         XCTAssertTrue(shows("Pair your Mac", in: widget("gallery-session-small-empty")))
-        shot("43-session")
+        shot("73-session")
     }
 
     func testLaunchersAndUsage() {
@@ -142,9 +142,9 @@ final class WidgetGalleryUITests: XCTestCase {
         XCTAssertEqual(one.links.count, 1)
         XCTAssertTrue(shows("aurora-web · Claude", in: one))
         XCTAssertTrue(shows("Pair your Mac", in: widget("gallery-new-session-small-empty")))
-        shot("44-new-session")
+        shot("74-new-session")
         reveal("gallery-new-session-medium-longNames")
-        shot("44-new-session-2")
+        shot("74-new-session-2")
 
         launch(section: "usage")
         // The rings of one account, the bars of two; amber from 80%; reset times from the entry's date.
@@ -158,9 +158,9 @@ final class WidgetGalleryUITests: XCTestCase {
         XCTAssertTrue(shows("No data yet", in: widget("gallery-usage-small-noLimits")))
         XCTAssertTrue(shows("No data yet", in: widget("gallery-usage-medium-noLimits")))
         XCTAssertTrue(shows("Pair your Mac", in: widget("gallery-usage-small-empty")))
-        shot("45-usage")
+        shot("75-usage")
         reveal("gallery-usage-medium-oneAccount")
-        shot("45-usage-2")
+        shot("75-usage-2")
     }
 
     /// The Lock Screen's widgets, drawn as iOS draws them there (monochrome) on a dark wallpaper.
@@ -190,12 +190,12 @@ final class WidgetGalleryUITests: XCTestCase {
         XCTAssertTrue(shows("Needs you · 2", in: widget("gallery-needs-you-rectangular-locked")))
         XCTAssertTrue(shows("2 waiting · 2 working", in: widget("gallery-needs-you-inline-locked")))
         XCTAssertTrue(shows("2 sessions waiting", in: widget("gallery-needs-you-circular-locked")))
-        shot("46-lock-screen")
+        shot("76-lock-screen")
         // The cases a Lock Screen widget must survive: all clear, 30 waiting with long titles, stale data, nothing
         // paired.
         reveal("gallery-needs-you-inline-crowded")
-        shot("46-lock-screen-2")
+        shot("76-lock-screen-2")
         reveal("gallery-needs-you-inline-empty")
-        shot("46-lock-screen-3")
+        shot("76-lock-screen-3")
     }
 }
