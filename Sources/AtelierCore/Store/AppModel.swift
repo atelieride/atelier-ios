@@ -228,12 +228,17 @@ public final class AppModel {
 
     // MARK: Widgets
 
-    /// What widgets show: the computer on screen, as its connection lists it now; nil when none is shown.
+    /// What widgets show: the computer on screen, as its connection lists it now; nil when none is shown. It is dated
+    /// when its lists were last known current: now while online, else when the connection left online (lists kept
+    /// since the computer went away must not look fresh).
     public func widgetSnapshot(now: Date) -> WidgetSnapshot? {
         guard let connection = selectedConnection else { return nil }
-        return WidgetSnapshot.make(
-            computer: connection.computer, online: connection.status == .online, projects: connection.projects,
+        let online = connection.status == .online
+        var snapshot = WidgetSnapshot.make(
+            computer: connection.computer, online: online, projects: connection.projects,
             sessions: connection.sessions, entries: connection.sectionEntries, accounts: connection.accounts, now: now)
+        if !online, let left = connection.leftOnlineAt { snapshot.updatedAt = min(left, now) }
+        return snapshot
     }
 
     // MARK: Foreground and background

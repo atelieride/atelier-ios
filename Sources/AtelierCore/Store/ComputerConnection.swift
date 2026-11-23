@@ -41,7 +41,15 @@ public final class ComputerConnection: Identifiable {
 
     public nonisolated let id: UUID
     public private(set) var computer: PairedComputer
-    public private(set) var status: Status = .idle
+    public private(set) var status: Status = .idle {
+        didSet {
+            if oldValue == .online, status != .online { leftOnlineAt = Date(timeIntervalSince1970: now() / 1000) }
+        }
+    }
+    /// When the connection last stopped being online (the computer went away, the app paused it, the link dropped);
+    /// nil until it has been online. The computer sends a `state` at every change, so the lists are current while
+    /// online, and as of this moment once it isn't.
+    @ObservationIgnored public private(set) var leftOnlineAt: Date?
     public private(set) var projects: [Project] = []
     public private(set) var sessions: [Session] = []
     /// The sessions Atelier offers to resume, newest first.

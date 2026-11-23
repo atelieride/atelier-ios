@@ -129,6 +129,30 @@ struct WidgetFeedTests {
         #expect(flushed == written)
     }
 
+    /// The computer sends a `state` at every change, so lists are current while it is online, and only as of the
+    /// moment it went away once it isn't: going to the background later doesn't make them look fresh.
+    @Test func listsKeptSinceTheComputerWentAwayKeepTheirDate() async throws {
+        let rig = Self.rig()
+        defer { WidgetStoreTests.remove(rig.store) }
+        let link = try await Self.online(rig)
+        Self.state(link)
+        #expect(await eventually { rig.reloads.count == 1 })
+
+        // Asleep behind a live relay: the connection keeps its lists (and its fresh state), now offline.
+        let away = Date()
+        link.emit(.hostPresence(online: false))
+        #expect(await eventually { rig.store.load()?.computer.online == false })
+        try await Task.sleep(for: .milliseconds(300))
+
+        // Later, into the background as the app does: paused, then flushed.
+        let later = Date()
+        rig.model.setActive(false)
+        rig.feed.flush()
+        let flushed = try #require(rig.store.load())
+        #expect(flushed.updatedAt >= away)
+        #expect(flushed.updatedAt < later, "the kept lists were dated as fresh")
+    }
+
     @Test func pausingForTheBackgroundKeepsWhetherTheComputerWasOnline() async throws {
         let rig = Self.rig()
         defer { WidgetStoreTests.remove(rig.store) }

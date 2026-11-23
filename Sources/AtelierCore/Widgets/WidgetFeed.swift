@@ -30,8 +30,9 @@ public final class WidgetFeed {
         changed()
     }
 
-    /// The app is going to the background: writes what widgets show now, with `updatedAt` now even when nothing
-    /// else changed (widgets say how old their data is), and reloads them.
+    /// The app is going to the background: writes what widgets show now, even when nothing changed, and reloads them.
+    /// The snapshot is dated when its lists were last known current (`AppModel.widgetSnapshot`): now if the computer
+    /// was online until the app left, earlier if it had gone away; widgets say how old their data is.
     public func flush() {
         write(evenIfUnchanged: true)
     }
