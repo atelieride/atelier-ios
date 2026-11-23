@@ -25,6 +25,8 @@ public final class FakeHost {
         public var unreachable = false
         /// How long after the first `state` the accounts' `usage` comes (a real host may read the limits later).
         public var usageLag: Duration = .zero
+        /// How long the "Mac" takes to start a session before it answers `created`.
+        public var createLag: Duration = .zero
         public init() {}
     }
 
@@ -180,7 +182,12 @@ public final class FakeHost {
             if link.attached.contains(id) { link.deliver(Self.json(["t": "out", "id": id, "data": terminal.screen()])) }
         case "create":
             guard let rid else { return }
-            create(message, rid: rid, link: link)
+            let lag = options.createLag
+            guard lag > .zero else { return create(message, rid: rid, link: link) }
+            Task { [weak self] in
+                try? await Task.sleep(for: lag)
+                self?.create(message, rid: rid, link: link)
+            }
         case "answer":
             guard let rid else { return }
             answer(id: id, wait: message["wait"] as? String, choice: message["choice"] as? String, rid: rid, link: link)

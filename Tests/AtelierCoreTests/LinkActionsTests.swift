@@ -7,9 +7,9 @@ import Testing
 @Suite("Links into the app: the router waits for the computer's fresh state, then acts")
 struct LinkActionsTests {
     /// A model paired with a fake host, its connection started unless `started` is false.
-    static func paired(unreachable: Bool = false, usageLag: Duration = .zero, latency: Duration? = nil,
+    static func paired(unreachable: Bool = false, usageLag: Duration = .zero, createLag: Duration = .zero,
                        started: Bool = true) -> (AppModel, UUID) {
-        let (model, ids) = paired(computers: 1, unreachable: unreachable, usageLag: usageLag, latency: latency,
+        let (model, ids) = paired(computers: 1, unreachable: unreachable, usageLag: usageLag, createLag: createLag,
                                   started: started)
         return (model, ids[0])
     }
@@ -17,11 +17,11 @@ struct LinkActionsTests {
     /// A model paired `computers` times with one fake host (the last one paired is shown), its connection started
     /// unless `started` is false; the computers' ids in the order they were paired.
     static func paired(computers: Int, unreachable: Bool = false, usageLag: Duration = .zero,
-                       latency: Duration? = nil, started: Bool = true) -> (AppModel, [UUID]) {
+                       createLag: Duration = .zero, started: Bool = true) -> (AppModel, [UUID]) {
         var options = FakeHostTests.options()
         options.unreachable = unreachable
         options.usageLag = usageLag
-        if let latency { options.latency = latency }
+        options.createLag = createLag
         let host = FakeHost(options: options)
         let records = (0..<computers).map { index in
             VaultRecord(
@@ -166,6 +166,30 @@ struct LinkActionsTests {
         #expect(router.alert == nil)
         let opened = try #require(router.openSessionID)
         #expect(await eventually { connection.sessions.first { $0.id == opened }?.account == "a-work" })
+    }
+
+    /// A New session control tapped twice from Control Center (the app stays in the foreground): the second link
+    /// arrives while the first one's session is being started on the computer.
+    @Test("new: the same link again while its session is being started starts no second one")
+    func repeatedNewLinkStartsOneSession() async throws {
+        // A slow Mac: the create stays in flight for a while.
+        let (model, id) = Self.paired(createLag: .milliseconds(400))
+        let connection = try #require(model.selectedConnection)
+        #expect(await eventually { connection.hasFreshState })
+        let router = Router()
+        let link = AtelierLink.new(computer: id, project: "p-notes", kind: .terminal, account: nil)
+        router.open(link.url, model: model)
+        // The first create has gone out and waits for its answer.
+        try await Task.sleep(for: .milliseconds(150))
+        router.open(link.url, model: model)
+        // The first one, not cancelled, opens its session.
+        #expect(await eventually { router.openSessionID?.hasPrefix("s-new") == true })
+        // Long enough for a second create to have come back.
+        try await Task.sleep(for: .milliseconds(1200))
+        let started = connection.sessions.filter { $0.id.hasPrefix("s-new") }
+        #expect(started.count == 1, "\(started.map(\.id))")
+        #expect(router.openSessionID == started.first?.id)
+        #expect(router.alert == nil)
     }
 
     // MARK: The app lock

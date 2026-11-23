@@ -176,6 +176,9 @@ final class Router {
     @ObservationIgnored var lock: AppLock?
     /// The link from outside being followed; a newer one replaces it.
     @ObservationIgnored private var following: Task<Void, Never>?
+    /// The New session link whose session is being started on the computer: the request has gone out, so the same
+    /// link again (a control tapped twice) is dropped rather than starting a second session.
+    @ObservationIgnored var starting: AtelierLink?
     /// The explanation before asking for notification permission, after the first pairing.
     var notificationIntro = false
     /// Groups the person folded or opened on this device, by computer, project and place; the others start as the
@@ -193,12 +196,15 @@ final class Router {
     /// A link opened from outside: a widget's, a control's or a shortcut's (`AtelierLink`), or an `atelier://pair`
     /// one (the camera app, `simctl openurl`).
     func open(_ url: URL, model: AppModel) {
-        // The newest link wins.
-        dropPendingLink()
         if let link = AtelierLink.parse(url) {
+            // Its session is being started already: that one opens, and no second one starts.
+            if link == starting { return }
+            // The newest link wins.
+            dropPendingLink()
             following = Task { await handle(link, model: model) }
             return
         }
+        dropPendingLink()
         do {
             let invite = try PairingInvite.parse(url, policy: model.environment.relayPolicy)
             model.beginPairing(PairingRequest(invite: invite))

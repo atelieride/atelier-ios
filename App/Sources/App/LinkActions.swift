@@ -50,7 +50,8 @@ extension Router {
                 sheet = .newSession(NewSessionTarget(kind: kind))
                 return
             }
-            await create(in: project, kind: kind, account: account, on: connection, model: model, deadline: deadline)
+            await create(link, in: project, kind: kind, account: account, on: connection, model: model,
+                         deadline: deadline)
         }
     }
 
@@ -96,9 +97,10 @@ extension Router {
     }
 
     /// Starts a session as the New session sheet does: only in a project the computer lists, and on an account it
-    /// lists (named only when it isn't the default one; Claude sessions only).
-    private func create(in project: String, kind: SessionKind, account: String?, on connection: ComputerConnection,
-                        model: AppModel, deadline: ContinuousClock.Instant) async {
+    /// lists (named only when it isn't the default one; Claude sessions only). While the request is out, `link` again
+    /// is dropped (`starting`).
+    private func create(_ link: AtelierLink, in project: String, kind: SessionKind, account: String?,
+                        on connection: ComputerConnection, model: AppModel, deadline: ContinuousClock.Instant) async {
         let name = connection.computer.name
         let title = kind == .claude ? "Can't start the session" : "Can't start the terminal"
         guard connection.projects.contains(where: { $0.id == project }) else {
@@ -122,6 +124,9 @@ extension Router {
         }
         // The accounts' wait may have let the lock come back.
         guard await waitUntilUnlocked(), model.selectedConnection === connection else { return }
+        starting = link
+        // A newer link may be starting its own by the time this one's answer comes.
+        defer { if starting == link { starting = nil } }
         do {
             let id = try await connection.create(project: project, kind: kind, account: named)
             guard !Task.isCancelled else { return }
