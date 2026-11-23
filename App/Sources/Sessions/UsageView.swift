@@ -12,6 +12,10 @@ struct UsageBars: View {
     /// The other accounts configured: the shown one is named when there are any.
     private var others: Int { accounts.count - 1 }
 
+    /// The bars' panel: its radius, and its paint for a launch plate landing on it.
+    private static let radius: CGFloat = 12
+    private static let look = LaunchSurfaceLook(radius: radius, fills: [Aurora.bg2], stroke: Aurora.line)
+
     var body: some View {
         // Every 30 s (the times to reset count in minutes), and as each window resets, so an expired bar leaves at once.
         TimelineView(MomentsSchedule(moments: accounts.flatMap(\.resets), every: 30)) { context in
@@ -36,9 +40,14 @@ struct UsageBars: View {
             .padding(.horizontal, 14)
             .padding(.vertical, others > 0 ? 9 : 0)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Aurora.bg2))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Aurora.line, lineWidth: 1))
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            // As the launch lands, the bars rise over a panel that stays put if a plate landed on it.
+            .launchRiseContent(surface: "usage-summary", look: Self.look) {
+                RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
+                    .fill(Aurora.bg2)
+                    .overlay(RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
+                        .strokeBorder(Aurora.line, lineWidth: 1))
+            }
+            .contentShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
         }
         .buttonStyle(HeadButtonStyle())
         .accessibilityElement(children: .ignore)

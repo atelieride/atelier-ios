@@ -229,16 +229,20 @@ struct LockScreen: View {
             VStack(spacing: 18) {
                 Spacer()
                 BrandMark(size: 84)
+                    .launchMark(.lock)
                 Text("Atelier is locked")
                     .font(AuroraFont.ui(24, .semibold, relativeTo: .title2))
                     .foregroundStyle(Aurora.text)
+                    .launchRise(step: 1)
                 Text("Your sessions stay private until you unlock.")
                     .font(AuroraFont.ui(16, relativeTo: .body))
                     .foregroundStyle(Aurora.text3)
+                    .launchRise(step: 2)
                 if let error = lock.lastError {
                     Text(error)
                         .font(AuroraFont.ui(15, relativeTo: .footnote))
                         .foregroundStyle(Aurora.textError)
+                        .launchRise(step: 3)
                 }
                 Spacer()
                 Button {
@@ -250,8 +254,12 @@ struct LockScreen: View {
                 .disabled(lock.isAuthenticating)
                 .padding(.horizontal, 24)
                 .padding(.bottom, 24)
+                .launchRise(step: 4)
             }
         }
+        // The launch reveals the lock screen on its own: the app beneath rises only once unlocked.
+        .environment(\.launchLayer, .lock)
+        // Asked at once, whatever the launch is doing.
         .task { await lock.unlock(automatic: true) }
         .accessibilityIdentifier("lock-screen")
     }

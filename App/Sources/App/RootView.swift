@@ -6,6 +6,7 @@ struct RootView: View {
     @Environment(AppLock.self) private var lock
     @Environment(Router.self) private var router
     @Environment(Notifications.self) private var notifications
+    @Environment(LaunchCoordinator.self) private var launch: LaunchCoordinator?
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -50,6 +51,10 @@ struct RootView: View {
             }
         }
         .animation(Aurora.medium, value: lock.isLocked)
+        // Landed on the lock screen, the launch leaves the list to rise once unlocked.
+        .onChange(of: lock.isLocked) { _, locked in
+            if !locked { launch?.lockOpened() }
+        }
         .animation(Aurora.medium, value: scenePhase)
         .onChange(of: model.computers.isEmpty) { _, empty in
             lock.hasPairedComputer = !empty

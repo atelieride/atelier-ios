@@ -12,8 +12,21 @@ struct AtelierApp: App {
     @State private var router = Router()
     /// A link that arrived before the app had started (the tap that launched it); only the latest is kept.
     @State private var earlyLink: URL?
+    @State private var launch: LaunchCoordinator
     @Environment(\.scenePhase) private var scenePhase
-    private let options = LaunchOptions.current()
+    private let options: LaunchOptions
+
+    init() {
+        let options = LaunchOptions.current()
+        self.options = options
+        // Before the first frame: the launch's timeline is scaled from it.
+        Motion.scale = options.motionScale
+        // Decided once per process, before anything is drawn: the setting (or this launch's switch) allows it, and
+        // never while hosting the unit tests or showing the widget gallery (no app beneath to land on).
+        let plays = !options.isUnitTestHost && !options.widgetGallery
+            && (options.launchAnimation ?? LaunchAnimationSetting.isOn(in: .standard))
+        _launch = State(initialValue: LaunchCoordinator(plays: plays))
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -49,6 +62,8 @@ struct AtelierApp: App {
             }
             // Here, on the view there from the first frame: a link that launches the app arrives while it starts.
             .onOpenURL(perform: receive)
+            .overlay { LaunchCover(model: model, lock: lock, router: router) }
+            .environment(launch)
             .modifier(MotionEnvironment(options: options))
             .preferredColorScheme(.dark)
             .tint(Aurora.violet)
@@ -74,7 +89,6 @@ struct AtelierApp: App {
     }
 
     private func boot() {
-        Motion.scale = options.motionScale
         let model = AppServices.makeModel(options)
         // The model's defaults: the fake host's are wiped at each launch, so a UI test's toggle never outlives it.
         let lock = AppLock(defaults: model.environment.defaults, suppressed: options.disableAppLock,
@@ -117,6 +131,37 @@ struct AtelierApp: App {
         Task { _ = try? await intent.perform() }
     }
     #endif
+}
+
+/// The launch over everything while it plays, told what is beneath: the model and the lock exist from the first
+/// frame after boot.
+private struct LaunchCover: View {
+    let model: AppModel?
+    let lock: AppLock?
+    let router: Router
+    @Environment(LaunchCoordinator.self) private var launch
+
+    var body: some View {
+        if launch.phase != .done {
+            LaunchOverlay(destination: destination, ready: ready, locked: lock?.isLocked ?? false, router: router)
+        }
+    }
+
+    /// The lock screen first, else Welcome or the list.
+    private var destination: LaunchCoordinator.Destination {
+        if lock?.isLocked == true { return .lock }
+        return router.showsOnboarding ? .welcome : .list
+    }
+
+    /// Welcome and the lock need no wait; the list waits for the selected computer's first state, or for its
+    /// connection to stop.
+    private var ready: Bool {
+        guard let model, let lock else { return false }
+        if router.showsOnboarding || lock.isLocked { return true }
+        guard let connection = model.selectedConnection else { return true }
+        if case .stopped = connection.status { return true }
+        return connection.hasState
+    }
 }
 
 /// Sets the motion environment at the root, from a view so the system's Reduce Motion is tracked live.

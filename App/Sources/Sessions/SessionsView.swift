@@ -208,6 +208,7 @@ struct SessionsView: View {
                 }
                 .accessibilityLabel("Settings")
                 .accessibilityIdentifier("open-settings")
+                .launchRise(step: 0)
             }
             ToolbarItem(placement: .topBarTrailing) {
                 // The same choices as a project's "+", the project picked in the sheet (or, for a workspace, here);
@@ -243,6 +244,7 @@ struct SessionsView: View {
                 .disabled(!online || connection.projects.isEmpty)
                 .accessibilityLabel("New")
                 .accessibilityIdentifier("new-session")
+                .launchRise(step: 0)
             }
         }
         .toolbarBackground(Aurora.bg0, for: .navigationBar)
@@ -453,31 +455,45 @@ struct SessionsView: View {
     private var content: some View {
         if case .stopped(let problem) = connection.status {
             StoppedCard(connection: connection, problem: problem)
+                .listRowRise(step: Self.firstRowStep)
         } else if !connection.hasState {
             LoadingRows()
+                .listRowRise(step: Self.firstRowStep)
         } else if connection.projects.isEmpty {
             MessageView(symbol: "folder", title: "No projects yet",
                         message: "Open a project in Atelier on \(connection.computer.name) and it shows up here.")
                 .frame(maxWidth: .infinity)
                 .padding(.top, 40)
+                .listRowRise(step: Self.firstRowStep)
         } else if openProjects.isEmpty {
             NoWindows(computer: connection.computer.name, projects: closedProjects, running: running,
                       online: online) { openWindow($0) }
                 .frame(maxWidth: .infinity)
                 .padding(.top, 40)
+                .listRowRise(step: Self.firstRowStep)
         } else {
             if waitingCount > 0 {
                 WaitingBanner(count: waitingCount)
                     .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
             }
             let items = SidebarItems(connection: connection, folds: router.folds)
-            ForEach(items.items) { item in
-                row(item)
+            ForEach(Array(items.items.enumerated()), id: \.element.id) { index, item in
+                let step = Self.firstRowStep + index
+                rising(item, step: step)
                     .listRowInsets(EdgeInsets(top: item.spacing.top, leading: 16 + item.indent,
                                               bottom: item.spacing.bottom, trailing: item.band == nil ? 16 : 20))
-                    .listRowBackground(ItemBackground(item: item))
+                    .listRowBackground(ItemBackground(item: item).listRowRise(step: step))
             }
         }
+    }
+
+    /// The launch's rise: the toolbar's buttons first (0), the computer and its connection (1), its usage (2), the
+    /// waiting banner (3), then the rows in order.
+    private static let firstRowStep = 4
+
+    /// A row rising as the launch lands, as one: rows are flat, with no surface of their own to stay put.
+    private func rising(_ item: SidebarItem, step: Int) -> some View {
+        row(item).listRowRise(step: step)
     }
 
     @ViewBuilder
@@ -997,7 +1013,9 @@ private struct ComputerHeader: View {
                 Spacer(minLength: 0)
             }
             .accessibilityElement(children: .contain)
+            .launchRise(step: 1)
             usage
+                .launchStep(2)
         }
         .padding(.top, 4)
         .onChange(of: connection.status) { since = Date() }
@@ -1119,6 +1137,10 @@ struct ConnectionPill: View {
 private struct WaitingBanner: View {
     let count: Int
 
+    private static let fill = Aurora.waiting.opacity(0.08)
+    private static let stroke = Aurora.waiting.opacity(0.3)
+    private static let look = LaunchSurfaceLook(radius: Aurora.radius, fills: [fill], stroke: stroke)
+
     var body: some View {
         HStack(spacing: 10) {
             StateDot(state: .waiting, size: 9)
@@ -1129,9 +1151,12 @@ private struct WaitingBanner: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
-        .background(RoundedRectangle(cornerRadius: Aurora.radius, style: .continuous).fill(Aurora.waiting.opacity(0.08)))
-        .overlay(RoundedRectangle(cornerRadius: Aurora.radius, style: .continuous)
-            .strokeBorder(Aurora.waiting.opacity(0.3), lineWidth: 1))
+        .launchRiseContent(surface: "waiting-banner", look: Self.look, step: 3) {
+            RoundedRectangle(cornerRadius: Aurora.radius, style: .continuous)
+                .fill(Self.fill)
+                .overlay(RoundedRectangle(cornerRadius: Aurora.radius, style: .continuous)
+                    .strokeBorder(Self.stroke, lineWidth: 1))
+        }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("waiting-banner")
     }

@@ -37,15 +37,18 @@ struct WelcomeView: View {
                     BrandMark(size: 92)
                         .scaleEffect(appeared ? 1 : 0.92)
                         .opacity(appeared ? 1 : 0)
+                        .launchMark(.welcome)
                     Text(isModal ? "Pair another computer" : "Atelier")
                         .font(AuroraFont.ui(isModal ? 28 : 38, .semibold, relativeTo: .largeTitle))
                         .foregroundStyle(Aurora.text)
                         .padding(.top, 22)
+                        .launchRise(step: 1)
                     Text("Your Claude Code sessions, from your pocket.")
                         .font(AuroraFont.ui(17, relativeTo: .body))
                         .foregroundStyle(Aurora.text3)
                         .multilineTextAlignment(.center)
                         .padding(.top, 8)
+                        .launchRise(step: 2)
 
                     VStack(alignment: .leading, spacing: 14) {
                         Step(number: 1, text: "On your computer, open Atelier › Settings › iPhone and choose **Pair iPhone…**")
@@ -56,6 +59,7 @@ struct WelcomeView: View {
                     .padding(.top, 34)
                     .opacity(appeared ? 1 : 0)
                     .offset(y: appeared ? 0 : 8)
+                    .launchRise(step: 3)
 
                     Spacer(minLength: 28)
 
@@ -72,6 +76,7 @@ struct WelcomeView: View {
                         .accessibilityIdentifier("welcome-enter-code")
                     }
                     .padding(.top, 8)
+                    .launchRise(step: 4)
 
                     Label("End-to-end encrypted. The relay only forwards what it can't read.", systemImage: "lock.fill")
                         .font(AuroraFont.ui(13, relativeTo: .footnote))
@@ -79,6 +84,7 @@ struct WelcomeView: View {
                         .multilineTextAlignment(.center)
                         .padding(.top, 18)
                         .padding(.bottom, 12)
+                        .launchRise(step: 5)
                 }
                 .padding(.horizontal, 22)
                 .frame(maxWidth: 520)

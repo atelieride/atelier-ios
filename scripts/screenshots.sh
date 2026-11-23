@@ -28,8 +28,9 @@ manifest = json.load(open(os.path.join(raw, "manifest.json")))
 for test in manifest:
     for attachment in test.get("attachments", []):
         name = attachment.get("suggestedHumanReadableName", attachment["exportedFileName"])
-        # Only the screenshots the tests named ("08-sessions"): not failure recordings or hierarchies.
-        if not name[:2].isdigit():
+        # Only the screenshots the tests named ("08-sessions", "motion-02-leaf"): not failure recordings or
+        # hierarchies.
+        if not (name[:2].isdigit() or name.startswith("motion-")):
             continue
         shutil.copy(os.path.join(raw, attachment["exportedFileName"]), os.path.join(out, name.split("_")[0] + ".png"))
 PY

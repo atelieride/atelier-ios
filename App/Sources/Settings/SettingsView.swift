@@ -157,7 +157,6 @@ struct SettingsView: View {
         }
         .presentationBackground(Aurora.bg1)
         .onAppear { relay = model.relayForCodes }
-        .motionProbe("settings")
     }
 
     private var notificationState: String {
