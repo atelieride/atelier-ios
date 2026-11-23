@@ -144,7 +144,7 @@ cleanup() {
     say "Stopped ${remote_relay:+Atelier and the simulator (the online relay stays)}${remote_relay:-the relay, Atelier and the simulator}; removed $TRY."
   else
     say "Stopped ${remote_relay:+Atelier (the online relay stays)}${remote_relay:-the relay and Atelier}; removed $TRY."
-    say "The app stays on \"$device\". To remove it: touch and hold Atelier on the Home Screen, then Remove App › Delete App."
+    say "The app stays on \"$device\". To remove it: touch and hold Atelier Local on the Home Screen, then Remove App › Delete App."
   fi
 }
 trap cleanup EXIT
@@ -176,7 +176,7 @@ if [[ -n "$device" ]]; then
     || { tail -20 "$TRY/device.log" >&2
          fail "Couldn't install the app. Is the iPhone unlocked, on the cable or this Wi-Fi, with Developer Mode on (Settings › Privacy & Security)?"; }
   xcrun devicectl device process launch --device "$device" --terminate-existing "$BUNDLE_ID" >>"$TRY/device.log" 2>&1 \
-    || say "Couldn't open it (the iPhone may be locked): open Atelier on the iPhone yourself."
+    || say "Couldn't open it (the iPhone may be locked): open Atelier Local on the iPhone yourself."
 else
   app="build/DerivedData/Build/Products/Debug-iphonesimulator/Atelier.app"
   if (( build )) || [[ ! -d "$app" ]]; then
