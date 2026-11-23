@@ -10,16 +10,43 @@ public struct AppEnvironment {
     public var defaults: UserDefaults
     public var relayPolicy: RelayPolicy
     public var backoff: Backoff
+    /// Each computer's push key, shared with the notification service extension.
+    public var pushKeys: any PushKeyStore
+    /// Where this build's push token is valid.
+    public var pushEnvironment: PushEnvironment
 
     public init(vault: any ComputerVault, linkFactory: any HostLinkFactory, deviceHello: DeviceHello,
-                defaults: UserDefaults, relayPolicy: RelayPolicy = .current, backoff: Backoff = Backoff()) {
+                defaults: UserDefaults, relayPolicy: RelayPolicy = .current, backoff: Backoff = Backoff(),
+                pushKeys: any PushKeyStore = InMemoryPushKeyStore(),
+                pushEnvironment: PushEnvironment = .current) {
         self.vault = vault
         self.linkFactory = linkFactory
         self.deviceHello = deviceHello
         self.defaults = defaults
         self.relayPolicy = relayPolicy
         self.backoff = backoff
+        self.pushKeys = pushKeys
+        self.pushEnvironment = pushEnvironment
     }
+}
+
+extension PushEnvironment {
+    /// Debug builds are signed for development, so their tokens are sandbox ones.
+    public static var current: PushEnvironment {
+        #if DEBUG
+        .sandbox
+        #else
+        .production
+        #endif
+    }
+}
+
+/// Whether this device shows notifications, as the system says.
+public enum PushAuthorization: Sendable, Equatable {
+    /// Not asked yet: nothing is registered or unregistered.
+    case undecided
+    case allowed
+    case denied
 }
 
 /// The app's state: paired computers (several may be paired; one is shown at a time), their connections, and the
@@ -33,6 +60,9 @@ public final class AppModel {
     /// Set when the Keychain couldn't be read or written.
     public private(set) var storageError: String?
     public private(set) var selectedComputerID: UUID?
+    /// The APNs device token, hex; nil until the system gives one.
+    public private(set) var pushToken: String?
+    public private(set) var pushAuthorization: PushAuthorization = .undecided
 
     @ObservationIgnored public let environment: AppEnvironment
     @ObservationIgnored private var isActive = true
@@ -81,6 +111,7 @@ public final class AppModel {
         ) { [weak self] computer in
             self?.computerChanged(computer, deviceKey: record.deviceKey)
         }
+        connection.onOnline = { [weak self] connection in self?.registerPush(on: connection) }
         connections[record.computer.id] = connection
         computers.removeAll { $0.id == record.computer.id }
         computers.append(record.computer)
@@ -112,6 +143,7 @@ public final class AppModel {
         computers.removeAll { $0.id == id }
         do {
             try environment.vault.delete(id)
+            try environment.pushKeys.delete(for: id)
         } catch {
             storageError = "Couldn't remove the pairing from the Keychain."
         }
@@ -153,6 +185,45 @@ public final class AppModel {
         selectedComputerID = record.computer.id
         environment.defaults.set(record.computer.id.uuidString, forKey: Self.selectedKey)
         connection.adopt(link, host: host)
+    }
+
+    // MARK: Push notifications
+
+    /// The system's device token (nil when registration failed). Online computers hear of a new one at once.
+    public func setPushToken(_ token: Data?) {
+        let hex = token.map { $0.map { String(format: "%02x", $0) }.joined() }
+        guard hex != pushToken else { return }
+        pushToken = hex
+        connections.values.filter { $0.status == .online }.forEach(registerPush(on:))
+    }
+
+    public func setPushAuthorization(_ authorization: PushAuthorization) {
+        guard authorization != pushAuthorization else { return }
+        pushAuthorization = authorization
+        connections.values.filter { $0.status == .online }.forEach(registerPush(on:))
+    }
+
+    /// Tells a computer where to send notifications, or to stop. Sent on every connection: tokens change, and the
+    /// computer may have forgotten a dead one.
+    private func registerPush(on connection: ComputerConnection) {
+        let registration: PushRegistration?
+        switch pushAuthorization {
+        case .undecided:
+            return
+        case .denied:
+            registration = nil
+        case .allowed:
+            guard let pushToken, let key = try? environment.pushKeys.key(for: connection.id) else { return }
+            registration = PushRegistration(token: pushToken, environment: environment.pushEnvironment,
+                                            key: key.encoded)
+        }
+        Task { try? await connection.registerPush(registration) }
+    }
+
+    /// The paired computer whose key a notification names.
+    public func computer(forKeyId keyId: String) -> UUID? {
+        guard let id = (try? environment.pushKeys.find(keyId: keyId))?.computer else { return nil }
+        return connections[id] == nil ? nil : id
     }
 
     // MARK: Foreground and background

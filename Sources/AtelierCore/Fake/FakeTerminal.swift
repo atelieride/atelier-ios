@@ -176,6 +176,47 @@ final class FakeTerminal {
                 "",
                 "\(rose)⏺\(reset) API Error: the request timed out. Retrying won't help until the network is back.",
             ]
+        case "s-tests":
+            return [
+                "\(violet)❯\(reset) Snapshot tests for the new rows, every state.",
+                "",
+                "\(violet)⏺\(reset) Two agents are writing the waiting and error cases in parallel.",
+                "\(dim)  ⎿  Edit SidebarRow.test.tsx\(reset)",
+                "",
+                "\(pink)✻\(reset) Planning…",
+            ]
+        case "s-docs":
+            return [
+                "\(violet)❯\(reset) Update the docs for the sidebar's new rows.",
+                "",
+                "\(green)⏺\(reset) Done: README and the sidebar guide, 212 lines added.",
+            ]
+        case "s-question":
+            return [
+                "\(violet)❯\(reset) Pick a cap for the reconnect backoff.",
+                "",
+                "\(amber)?\(reset) Which cap should reconnects use?",
+                "\(amber)│\(reset) \(violet)❯\(reset) 1. 30 seconds",
+                "\(amber)│\(reset)   2. 2 minutes",
+            ]
+        case "s-migrate":
+            return [
+                "\(violet)❯\(reset) Move the keychain items to the shared group.",
+                "",
+                "\(violet)⏺\(reset) \(bold)Edit\(reset)(Vault.swift)",
+                "",
+                "\(amber)╭─ Allow this edit? ────────────────────\(reset)",
+                "\(amber)│\(reset) \(violet)❯\(reset) 1. Yes",
+                "\(amber)│\(reset)   2. No, tell Claude what to do instead",
+                "\(amber)╰───────────────────────────────────────\(reset)",
+            ]
+        case "s-logs":
+            return [
+                "\(teal)~/relay\(reset) \(violet)❯\(reset) wrangler dev",
+                "",
+                "  \(green)⎔\(reset) Ready on \(bold)http://localhost:8787\(reset)",
+                "\(dim)[wrangler] GET /v1/health 200 OK (2ms)\(reset)",
+            ]
         default:
             return []
         }

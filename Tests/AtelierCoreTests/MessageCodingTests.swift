@@ -40,10 +40,11 @@ struct MessageCodingTests {
             {"id":"t2","project":"p1","title":"zsh","claude":false,"state":"idle","createdAt":1763800000001.5}
          ]}
         """#
-        guard case .state(let projects, let sessions) = try Self.decode(json) else {
+        guard case .state(let projects, let sessions, let resumables) = try Self.decode(json) else {
             Issue.record("not a state message")
             return
         }
+        #expect(resumables.isEmpty, "a host without resumables offers none")
         #expect(projects == [
             Project(id: "p1", name: "aurora-web", color: 3, open: true),
             Project(id: "p2", name: "notes", color: nil, open: false),
@@ -86,7 +87,7 @@ struct MessageCodingTests {
          "sessions":[{"id":"s","project":"p","title":"t","claude":true,"state":"dreaming","createdAt":1,"tokens":5}],
          "devices":[]}
         """#
-        guard case .state(let projects, let sessions) = try Self.decode(json) else {
+        guard case .state(let projects, let sessions, _) = try Self.decode(json) else {
             Issue.record("not a state message")
             return
         }
@@ -119,6 +120,165 @@ struct MessageCodingTests {
                 == ["t": "create", "rid": 2, "project": "p1", "kind": "claude"] as NSDictionary)
         #expect(try Self.object(.create(rid: 3, project: "p1", kind: .terminal))
                 == ["t": "create", "rid": 3, "project": "p1", "kind": "terminal"] as NSDictionary)
+        #expect(try Self.object(.create(rid: 4, project: "p1", kind: .claude, place: "w2", account: "a-work"))
+                == ["t": "create", "rid": 4, "project": "p1", "kind": "claude", "place": "w2", "account": "a-work"]
+                as NSDictionary)
+        #expect(try Self.object(.answer(rid: 5, id: "t1", wait: "w-9f", choice: .allow))
+                == ["t": "answer", "rid": 5, "id": "t1", "wait": "w-9f", "choice": "allow"] as NSDictionary)
+        #expect(try Self.object(.answer(rid: 6, id: "t1", wait: "w-9f", choice: .deny))
+                == ["t": "answer", "rid": 6, "id": "t1", "wait": "w-9f", "choice": "deny"] as NSDictionary)
+        #expect(try Self.object(.rename(rid: 7, id: "t1", name: "Docs pass"))
+                == ["t": "rename", "rid": 7, "id": "t1", "name": "Docs pass"] as NSDictionary)
+        #expect(try Self.object(.rename(rid: 8, id: "t1", name: ""))
+                == ["t": "rename", "rid": 8, "id": "t1", "name": ""] as NSDictionary)
+        #expect(try Self.object(.close(rid: 9, id: "t1")) == ["t": "close", "rid": 9, "id": "t1"] as NSDictionary)
+        #expect(try Self.object(.resume(rid: 10, id: "r1")) == ["t": "resume", "rid": 10, "id": "r1"] as NSDictionary)
+        #expect(try Self.object(.dismiss(rid: 11, id: "r1")) == ["t": "dismiss", "rid": 11, "id": "r1"] as NSDictionary)
+        #expect(try Self.object(.push(rid: 12, registration: PushRegistration(token: "ab12", environment: .sandbox,
+                                                                               key: "a2V5")))
+                == ["t": "push", "rid": 12, "token": "ab12", "env": "sandbox", "key": "a2V5"] as NSDictionary)
+        // Unregistering: a null token, no environment or key.
+        #expect(try Self.object(.push(rid: 13, registration: nil)) == ["t": "push", "rid": 13, "token": NSNull()] as NSDictionary)
+    }
+
+    @Test("a rename is cut to 60 UTF-16 units, never inside a character")
+    func renameLimit() throws {
+        let long = String(repeating: "é", count: 55) + "👩‍💻👩‍💻"
+        let object = try Self.object(.rename(rid: 1, id: "t1", name: long))
+        let name = try #require(object["name"] as? String)
+        #expect(name == String(repeating: "é", count: 55) + "👩‍💻", "the first emoji (5 units) fits, the second doesn't")
+        let plain = String(repeating: "a", count: 80)
+        #expect(try Self.object(.rename(rid: 2, id: "t1", name: plain))["name"] as? String == String(repeating: "a", count: 60))
+    }
+
+    @Test("a session with every field of §6.1")
+    func fullSession() throws {
+        let json = #"""
+        {"t":"state","projects":[],"sessions":[
+          {"id":"t1","project":"p1","title":"Refactor auth","claude":true,"state":"waiting","waitingFor":"permission",
+           "createdAt":1795400000000,"section":"needs","color":"#A78BFA","unread":true,
+           "detail":"Needs permission: Bash npm test","permission":"Bash npm test","wait":"k-1",
+           "lastMessageAt":1795400100000,"model":"Opus 5.5","contextPct":42,"mode":"plan","agents":2,
+           "account":"a-work","folder":"auth-fix","ports":[{"port":5173,"name":"vite"},{"port":3000}],
+           "pr":{"number":128,"title":"Auth","state":"draft","checks":"pending"},
+           "cost":{"usd":1.25,"added":120,"removed":30}},
+          {"id":"t2","project":"p1","title":"zsh","claude":false,"state":"running","createdAt":1,"section":"idle",
+           "command":"npm","starting":true}
+        ],"resumables":[
+          {"id":"r1","project":"p1","title":"Old idea","color":"#5EEAD4","endedAt":1795300000000,
+           "lastMessageAt":1795200000000,"account":"a-work"}
+        ]}
+        """#
+        guard case .state(_, let sessions, let resumables) = try Self.decode(json) else {
+            Issue.record("not a state message")
+            return
+        }
+        let s = sessions[0]
+        #expect(s.section == .needs)
+        #expect(s.color == "#A78BFA")
+        #expect(RGB(hex: s.color ?? "")?.value == 0xA78BFA)
+        #expect(s.unread && !s.starting)
+        #expect(s.detail == "Needs permission: Bash npm test")
+        #expect(s.permission == "Bash npm test")
+        #expect(s.wait == "k-1")
+        #expect(s.answerableWait == "k-1")
+        #expect(s.lastMessageAt == 1795400100000)
+        #expect(s.model == "Opus 5.5")
+        #expect(s.contextPct == 42)
+        #expect(s.mode == .plan)
+        #expect(s.agents == 2)
+        #expect(s.account == "a-work")
+        #expect(s.folder == "auth-fix")
+        #expect(s.ports == [ListeningPort(port: 5173, name: "vite"), ListeningPort(port: 3000)])
+        #expect(s.pr == PullRequest(number: 128, title: "Auth", state: .draft, checks: .pending))
+        #expect(s.cost == SessionCost(usd: 1.25, added: 120, removed: 30))
+        #expect(sessions[1].command == "npm")
+        #expect(sessions[1].starting)
+        #expect(sessions[1].answerableWait == nil)
+        #expect(resumables == [Resumable(id: "r1", project: "p1", title: "Old idea", color: "#5EEAD4",
+                                         endedAt: 1795300000000, lastMessageAt: 1795200000000, account: "a-work")])
+    }
+
+    @Test("optional session fields of an unknown shape read as absent; a missing section follows the state")
+    func lenientSession() throws {
+        let json = #"""
+        {"t":"state","projects":[],"sessions":[
+          {"id":"t1","project":"p","title":"a","state":"error","color":"violet","contextPct":"lots","mode":"yolo",
+           "agents":0,"ports":[{"port":"x"},{"port":8080},5],"pr":{"title":"no number"},"detail":"","section":"later"},
+          {"id":"t2","project":"p","title":"b","state":"done","unread":true},
+          {"id":"t3","project":"p","title":"c","state":"done"},
+          {"id":"t4","project":"p","title":"d","state":"running","contextPct":140}
+        ],"resumables":[{"id":"r1"},{"id":"r2","project":"p","title":"ok","endedAt":5}]}
+        """#
+        guard case .state(_, let sessions, let resumables) = try Self.decode(json) else {
+            Issue.record("not a state message")
+            return
+        }
+        #expect(sessions[0].color == nil)
+        #expect(sessions[0].contextPct == nil)
+        #expect(sessions[0].mode == nil)
+        #expect(sessions[0].agents == nil, "no subagents running reads as none")
+        #expect(sessions[0].ports == [ListeningPort(port: 8080)])
+        #expect(sessions[0].pr == nil)
+        #expect(sessions[0].detail == nil)
+        #expect(sessions[0].section == .needs, "an unknown section: the one an error implies")
+        #expect(sessions[1].section == .review)
+        #expect(sessions[2].section == .idle)
+        #expect(sessions[3].section == .working)
+        #expect(sessions[3].contextPct == 100)
+        #expect(resumables.map(\.id) == ["r2"], "a resumable that can't be read is left out")
+    }
+
+    @Test("layout, with workspaces and activities, and null")
+    func layout() throws {
+        let json = #"""
+        {"t":"layout","project":"p1","layout":{"groupByState":false,"pins":["t2","r1"],
+          "order":{"sessions":["t3","t1"],"terminals":["t9"]},
+          "workspaces":{"active":"w2","activities":true,"places":[
+            {"id":"w1","name":"Main","color":1,"open":true},
+            {"id":"w2","name":"Auth","color":4,"folder":"auth-fix","open":false},
+            {"id":"a1","name":"Review","color":7,"parent":"w2","open":true},
+            {"id":"bad"}
+          ],"members":{"t1":"w2","t2":"a1"}},"future":1}}
+        """#
+        let expected = Layout(
+            groupByState: false, pins: ["t2", "r1"], order: Layout.Order(sessions: ["t3", "t1"], terminals: ["t9"]),
+            workspaces: Layout.Workspaces(active: "w2", activities: true, places: [
+                Layout.Place(id: "w1", name: "Main", color: 1, open: true),
+                Layout.Place(id: "w2", name: "Auth", color: 4, folder: "auth-fix", open: false),
+                Layout.Place(id: "a1", name: "Review", color: 7, parent: "w2", open: true),
+                Layout.Place(id: "bad", name: "", color: nil, open: true),
+            ], members: ["t1": "w2", "t2": "a1"]))
+        #expect(try Self.decode(json) == .layout(project: "p1", layout: expected))
+        #expect(try Self.decode(#"{"t":"layout","project":"p1","layout":null}"#) == .layout(project: "p1", layout: nil))
+        #expect(try Self.decode(#"{"t":"layout","project":"p1"}"#) == .layout(project: "p1", layout: nil))
+        // Everything optional: Atelier's defaults.
+        #expect(try Self.decode(#"{"t":"layout","project":"p1","layout":{}}"#) == .layout(project: "p1", layout: Layout()))
+    }
+
+    @Test("usage with two accounts")
+    func usage() throws {
+        let json = #"""
+        {"t":"usage","accounts":[
+          {"id":"a-me","name":"Personal","color":null,"default":true,"fiveHour":{"pct":34,"resetsAt":1795400000000},
+           "sevenDay":{"pct":61,"resetsAt":1795800000000},"updatedAt":1795390000000},
+          {"id":"a-work","name":"Work","color":3,"default":false},
+          {"name":"no id"}
+        ]}
+        """#
+        guard case .usage(let accounts) = try Self.decode(json) else {
+            Issue.record("not a usage message")
+            return
+        }
+        #expect(accounts == [
+            Account(id: "a-me", name: "Personal", color: nil, isDefault: true,
+                    fiveHour: Account.Window(pct: 34, resetsAt: 1795400000000),
+                    sevenDay: Account.Window(pct: 61, resetsAt: 1795800000000), updatedAt: 1795390000000),
+            Account(id: "a-work", name: "Work", color: 3),
+        ])
+        #expect(accounts[0].hasUsage(at: 1795500000000), "the 7-day window still runs")
+        #expect(!accounts[0].hasUsage(at: 1795900000000))
+        #expect(!accounts[1].hasUsage(at: 0))
     }
 
     @Test("terminal sizes are clamped to 2…1000")

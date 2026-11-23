@@ -1,0 +1,281 @@
+import Foundation
+import Testing
+@testable import AtelierCore
+
+@Suite("The sidebar's arrangement on the device (protocol §6.5)")
+struct SidebarArrangementTests {
+    static let project = Project(id: "p1", name: "aurora-web", color: 1, open: true)
+
+    static func claude(_ id: String, _ section: SessionSection, created: Double = 0, last: Double? = nil,
+                       project: String = "p1") -> Session {
+        let state: SessionState = switch section {
+        case .needs: .waiting
+        case .review: .done
+        case .working: .running
+        case .idle: .idle
+        }
+        return Session(id: id, project: project, title: id, claude: true, state: state, createdAt: created,
+                       section: section, unread: section == .review, lastMessageAt: last)
+    }
+
+    static func terminal(_ id: String, created: Double = 0) -> Session {
+        Session(id: id, project: "p1", title: id, claude: false, state: .running, createdAt: created, section: .idle)
+    }
+
+    static func resumable(_ id: String, ended: Double, project: String = "p1") -> Resumable {
+        Resumable(id: id, project: project, title: id, endedAt: ended)
+    }
+
+    /// Every row first seen together at `at`.
+    static func seen(_ sessions: [Session], at: Double = 1000) -> [String: SectionTracker.Entry] {
+        var tracker = SectionTracker()
+        tracker.update(sessions, now: at)
+        return tracker.entries
+    }
+
+    static func arrange(_ layout: Layout?, _ sessions: [Session], _ resumables: [Resumable] = [],
+                        entered: [String: SectionTracker.Entry]? = nil) -> ProjectArrangement {
+        SidebarArrangement.arrange(project: project, layout: layout, sessions: sessions, resumables: resumables,
+                                   entered: entered ?? seen(sessions))
+    }
+
+    /// Each section as "kind: ids".
+    static func outline(_ group: SidebarGroup) -> [String] {
+        group.sections.map { "\($0.kind.rawValue): \($0.rows.map(\.id).joined(separator: " "))" }
+    }
+
+    // MARK: Without workspaces
+
+    @Test("layout null: one group without a head, grouped by state, then Resume and Terminals")
+    func nullLayout() throws {
+        let sessions = [
+            Self.terminal("z1", created: 5), Self.claude("idle1", .idle, created: 1),
+            Self.claude("work1", .working, created: 2), Self.claude("need1", .needs, created: 3),
+            Self.claude("rev1", .review, created: 4), Self.claude("other", .needs, project: "p2"),
+        ]
+        let arrangement = Self.arrange(nil, sessions, [Self.resumable("r1", ended: 10),
+                                                       Self.resumable("r9", ended: 10, project: "p2")])
+        #expect(!arrangement.hasWorkspaces)
+        #expect(arrangement.groups.count == 1)
+        let group = try #require(arrangement.groups.first)
+        #expect(group.head == .plain)
+        #expect(group.id == "p1")
+        #expect(Self.outline(group) == [
+            "needs: need1", "review: rev1", "working: work1", "idle: idle1", "resume: r1", "terminals: z1",
+        ])
+        #expect(!arrangement.isEmpty)
+    }
+
+    @Test("empty sections are left out; a project with no rows is empty")
+    func empty() {
+        let arrangement = Self.arrange(nil, [Self.claude("w", .working)])
+        #expect(Self.outline(arrangement.groups[0]) == ["working: w"])
+        let none = Self.arrange(Layout(), [])
+        #expect(none.isEmpty)
+        #expect(none.groups.count == 1)
+        #expect(none.groups[0].sections.isEmpty)
+    }
+
+    @Test("without grouping by state: one Sessions section in manual order, pinned first")
+    func manualOrder() {
+        let sessions = [
+            Self.claude("a", .needs, created: 1), Self.claude("b", .idle, created: 2),
+            Self.claude("c", .working, created: 3), Self.claude("d", .review, created: 4),
+            Self.claude("e", .idle, created: 0),
+        ]
+        let layout = Layout(groupByState: false, pins: ["d", "gone"], order: Layout.Order(sessions: ["c", "gone", "a"]))
+        let group = Self.arrange(layout, sessions).groups[0]
+        // Pinned (pin order), then the order listed, then the others oldest first.
+        #expect(Self.outline(group) == ["sessions: d c a e b"])
+        #expect(group.sections[0].rows.first == .session(sessions[3], pinned: true))
+        #expect(group.sections[0].rows[1] == .session(sessions[2], pinned: false))
+    }
+
+    @Test("in a state section: pinned first, then the row that entered it last; rows first seen together by last message")
+    func enteredOrder() {
+        let a = Self.claude("a", .needs, created: 1, last: 300)
+        let b = Self.claude("b", .needs, created: 2, last: 100)
+        let c = Self.claude("c", .needs, created: 3, last: 200)
+        let d = Self.claude("d", .needs, created: 4)
+        var tracker = SectionTracker()
+        tracker.update([a, b, c, d], now: 1000)
+        #expect(Self.outline(Self.arrange(Layout(), [a, b, c, d], entered: tracker.entries).groups[0])
+                == ["needs: a c b d"], "first seen together: newest last message first, none last")
+
+        // b leaves Needs you and comes back later: it entered most recently.
+        var away = b
+        away.section = .working
+        away.state = .running
+        tracker.update([a, away, c, d], now: 2000)
+        tracker.update([a, b, c, d], now: 3000)
+        #expect(Self.outline(Self.arrange(Layout(), [a, b, c, d], entered: tracker.entries).groups[0])
+                == ["needs: b a c d"])
+        #expect(tracker.entries["a"]?.at == 1000, "staying in a section keeps when it entered")
+
+        // A pin beats everything.
+        #expect(Self.outline(Self.arrange(Layout(pins: ["d"]), [a, b, c, d], entered: tracker.entries).groups[0])
+                == ["needs: d b a c"])
+    }
+
+    @Test("a row first seen after the others entered after them")
+    func newcomer() {
+        let a = Self.claude("a", .working, created: 1, last: 900)
+        var tracker = SectionTracker()
+        tracker.update([a], now: 1000)
+        let late = Self.claude("late", .working, created: 2, last: 10)
+        tracker.update([a, late], now: 1500)
+        #expect(Self.outline(Self.arrange(Layout(), [a, late], entered: tracker.entries).groups[0])
+                == ["working: late a"])
+        // Rows that are gone are forgotten.
+        tracker.update([late], now: 1600)
+        #expect(tracker.entries["a"] == nil)
+    }
+
+    @Test("Idle keeps the manual order while grouping by state")
+    func idleManual() {
+        let sessions = [Self.claude("i1", .idle, created: 1), Self.claude("i2", .idle, created: 2),
+                        Self.claude("i3", .idle, created: 3), Self.claude("i4", .idle, created: 0)]
+        let layout = Layout(pins: ["i2"], order: Layout.Order(sessions: ["i3", "i1"]))
+        #expect(Self.outline(Self.arrange(layout, sessions).groups[0]) == ["idle: i2 i3 i1 i4"])
+    }
+
+    @Test("Resume: pinned first, then newest first")
+    func resumeOrder() {
+        let resumables = [Self.resumable("r1", ended: 10), Self.resumable("r2", ended: 30),
+                          Self.resumable("r3", ended: 20)]
+        let group = Self.arrange(Layout(pins: ["r1"]), [], resumables).groups[0]
+        #expect(Self.outline(group) == ["resume: r1 r2 r3"])
+        #expect(group.sections[0].rows[0] == .resumable(resumables[0], pinned: true))
+    }
+
+    @Test("Terminals: manual order with pins, the others oldest first")
+    func terminals() {
+        let sessions = [Self.terminal("t1", created: 3), Self.terminal("t2", created: 1), Self.terminal("t3", created: 2),
+                        Self.terminal("t4", created: 0)]
+        let layout = Layout(pins: ["t4"], order: Layout.Order(sessions: ["t1"], terminals: ["t3"]))
+        #expect(Self.outline(Self.arrange(layout, sessions).groups[0]) == ["terminals: t4 t3 t2 t1"])
+    }
+
+    // MARK: Workspaces
+
+    static let places = [
+        Layout.Place(id: "w1", name: "Main", color: 1, open: true),
+        Layout.Place(id: "a1", name: "Review", color: 7, parent: "w2", open: true),
+        Layout.Place(id: "w2", name: "Auth", color: 4, folder: "auth-fix", open: false),
+        Layout.Place(id: "a2", name: "Spike", color: 3, parent: "w2", open: false),
+        Layout.Place(id: "orphan", name: "Lost", color: 2, parent: "nowhere", open: true),
+    ]
+
+    static func workspaces(active: String = "w1", activities: Bool = true, members: [String: String]) -> Layout {
+        Layout(workspaces: Layout.Workspaces(active: active, activities: activities, places: places, members: members))
+    }
+
+    @Test("one group per workspace in places order, its activities inside, rows by membership")
+    func workspaceGroups() throws {
+        let sessions = [
+            Self.claude("s1", .working), Self.claude("s2", .needs), Self.claude("s3", .idle),
+            Self.claude("s4", .review), Self.terminal("t1"),
+        ]
+        let layout = Self.workspaces(members: ["s1": "w2", "s2": "a1", "s3": "missing", "s4": "a2", "t1": "w2",
+                                               "r1": "a1"])
+        let arrangement = Self.arrange(layout, sessions, [Self.resumable("r1", ended: 5)])
+        #expect(arrangement.hasWorkspaces)
+        #expect(arrangement.groups.map(\.id) == ["w1", "w2"])
+        let main = arrangement.groups[0]
+        #expect(main.head == .workspace(Self.places[0]))
+        #expect(main.isActive)
+        #expect(main.startsOpen)
+        #expect(Self.outline(main) == ["idle: s3"], "an unknown place: the place in front")
+        #expect(main.activities.isEmpty)
+
+        let auth = arrangement.groups[1]
+        #expect(!auth.isActive)
+        #expect(!auth.startsOpen)
+        #expect(auth.activities.map(\.id) == ["a1", "a2"])
+        #expect(auth.activities[0].head == .activity(Self.places[1]))
+        #expect(Self.outline(auth.activities[0]) == ["needs: s2", "resume: r1"])
+        #expect(Self.outline(auth.activities[1]) == ["review: s4"])
+        #expect(!auth.activities[1].startsOpen)
+        #expect(Self.outline(auth) == ["working: s1", "terminals: t1"])
+        #expect(auth.rowCount == 5)
+    }
+
+    @Test("with activities off, an activity's rows are its workspace's")
+    func activitiesOff() {
+        let sessions = [Self.claude("s1", .working), Self.claude("s2", .needs)]
+        let arrangement = Self.arrange(Self.workspaces(activities: false, members: ["s1": "a1", "s2": "w2"]), sessions)
+        #expect(arrangement.groups[1].activities.isEmpty)
+        #expect(Self.outline(arrangement.groups[1]) == ["needs: s2", "working: s1"])
+    }
+
+    @Test("an activity in front with activities off: its workspace is in front")
+    func activeActivityOff() {
+        let arrangement = Self.arrange(Self.workspaces(active: "a2", activities: false, members: [:]),
+                                       [Self.claude("s1", .idle)])
+        #expect(arrangement.groups.map(\.isActive) == [false, true])
+        #expect(Self.outline(arrangement.groups[1]) == ["idle: s1"])
+    }
+
+    @Test("the activity in front is the active group; rows without a place go there")
+    func activeActivity() {
+        let arrangement = Self.arrange(Self.workspaces(active: "a1", members: [:]), [Self.claude("s1", .idle)])
+        let auth = arrangement.groups[1]
+        #expect(!auth.isActive)
+        #expect(auth.containsActive)
+        #expect(auth.activities[0].isActive)
+        #expect(Self.outline(auth.activities[0]) == ["idle: s1"])
+    }
+
+    @Test("a place in front that doesn't exist: the first workspace")
+    func unknownActive() {
+        let arrangement = Self.arrange(Self.workspaces(active: "gone", members: ["s1": "gone"]), [Self.claude("s1", .idle)])
+        #expect(arrangement.groups[0].isActive)
+        #expect(Self.outline(arrangement.groups[0]) == ["idle: s1"])
+    }
+
+    @Test("an activity whose workspace is gone is left out; its rows go to the place in front")
+    func orphanActivity() {
+        let arrangement = Self.arrange(Self.workspaces(members: ["s1": "orphan"]), [Self.claude("s1", .idle)])
+        #expect(!arrangement.groups.flatMap(\.activities).map(\.id).contains("orphan"))
+        #expect(Self.outline(arrangement.groups[0]) == ["idle: s1"])
+    }
+
+    @Test("workspaces with no places at all: one group without a head")
+    func noPlaces() {
+        let layout = Layout(workspaces: Layout.Workspaces(active: "w1", activities: true, places: []))
+        let arrangement = Self.arrange(layout, [Self.claude("s1", .idle)])
+        #expect(!arrangement.hasWorkspaces)
+        #expect(arrangement.groups.map(\.head) == [.plain])
+    }
+
+    // MARK: Dots
+
+    @Test("a group's dot: waiting, else working, else done, else something to resume", arguments: [
+        ([SessionSection.needs, .working, .review], "waiting 1"),
+        ([.working, .working, .review], "working 2"),
+        ([.review, .idle], "done 1"),
+        ([.idle], "resume 1"),
+    ])
+    func dot(sections: [SessionSection], expected: String) {
+        let sessions = sections.enumerated().map { Self.claude("s\($0.offset)", $0.element) }
+        let group = Self.arrange(nil, sessions, [Self.resumable("r1", ended: 1)]).groups[0]
+        #expect(group.dot.map { "\($0.kind.rawValue) \($0.count)" } == expected)
+    }
+
+    @Test("no dot with nothing going on; a workspace's dot counts its activities' rows")
+    func treeDot() {
+        #expect(Self.arrange(nil, [Self.claude("s", .idle)]).groups[0].dot == nil)
+        let arrangement = Self.arrange(Self.workspaces(members: ["s1": "a1", "s2": "a2", "s3": "w2"]),
+                                       [Self.claude("s1", .needs), Self.claude("s2", .needs), Self.claude("s3", .working)])
+        #expect(arrangement.groups[1].dot == GroupDot(kind: .waiting, count: 2))
+        #expect(arrangement.groups[1].activities[1].dot == GroupDot(kind: .waiting, count: 1))
+        #expect(arrangement.groups[0].dot == nil)
+    }
+
+    @Test("plain terminals count in the dot by their section like any row")
+    func terminalDot() {
+        var busy = Self.terminal("t1")
+        busy.section = .working
+        #expect(Self.arrange(nil, [busy]).groups[0].dot == GroupDot(kind: .working, count: 1))
+    }
+}

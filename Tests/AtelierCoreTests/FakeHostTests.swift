@@ -39,8 +39,8 @@ struct FakeHostTests {
         let connection = try #require(model.selectedConnection)
         #expect(connection.status == .online)
         #expect(await eventually { connection.hasState })
-        #expect(connection.sessions.count == 6)
-        #expect(connection.waitingCount == 1)
+        #expect(connection.sessions.count == 12)
+        #expect(connection.waitingCount == 3)
     }
 
     @Test("pairing codes steer the fake outcome", arguments: [
@@ -101,6 +101,76 @@ struct FakeHostTests {
         await #expect(throws: RequestError.host(code: .notFound, message: "No such project.")) {
             try await connection.create(project: "nope", kind: .terminal)
         }
+    }
+
+    static func online() async throws -> (FakeHost, ComputerConnection) {
+        let host = FakeHost(options: Self.options())
+        let model = Self.model(host: host)
+        let flow = Self.pair(model, code: "7K4Q9MXD2HTR")
+        #expect(await eventually { if case .paired = flow.phase { true } else { false } })
+        let connection = try #require(model.selectedConnection)
+        #expect(await eventually { connection.hasState && !connection.accounts.isEmpty })
+        return (host, connection)
+    }
+
+    @Test("after the state: each project's layout and the usage of two accounts")
+    func sidebarWorld() async throws {
+        let (_, connection) = try await Self.online()
+        #expect(connection.layouts["p-aurora"]?.workspaces?.places.map(\.id) == ["w-main", "w-sidebar", "a-review", "w-docs"])
+        #expect(connection.layouts["p-relay"] == nil)
+        #expect(connection.layouts["p-mobile"]?.groupByState == false)
+        #expect(connection.accounts.map(\.name) == ["Personal", "Work"])
+        #expect(connection.resumables.map(\.id) == ["r-auth", "r-storage"])
+        let aurora = connection.arrangement(for: connection.projects[0])
+        #expect(aurora.groups.map(\.id) == ["w-main", "w-sidebar", "w-docs"])
+        #expect(aurora.groups[1].activities.map(\.id) == ["a-review"])
+        #expect(aurora.groups[2].dot == GroupDot(kind: .done, count: 1))
+        // Every section shows somewhere.
+        let kinds = Set(connection.projects.flatMap { connection.arrangement(for: $0).groups }
+            .flatMap { [$0] + $0.activities }.flatMap(\.sections).map(\.kind))
+        #expect(kinds == Set(SidebarSection.Kind.allCases))
+    }
+
+    @Test("Allow from the list: the session works on; a request that changed is refused, then shows")
+    func answers() async throws {
+        let (_, connection) = try await Self.online()
+        let refactor = try #require(connection.sessions.first { $0.id == "s-refactor" })
+        try await connection.answer(refactor, .allow)
+        #expect(await eventually { connection.sessions.first { $0.id == "s-refactor" }?.state == .running })
+
+        let migrate = try #require(connection.sessions.first { $0.id == "s-migrate" })
+        await #expect(throws: RequestError.host(code: .busy, message: "The request changed")) {
+            try await connection.answer(migrate, .deny)
+        }
+        #expect(await eventually { connection.sessions.first { $0.id == "s-migrate" }?.wait == "w-migrate-2" })
+        let caughtUp = try #require(connection.sessions.first { $0.id == "s-migrate" })
+        try await connection.answer(caughtUp, .deny)
+        #expect(await eventually { connection.sessions.first { $0.id == "s-migrate" }?.section == .idle })
+    }
+
+    @Test("rename, close, resume, dismiss and a new session in a workspace with an account")
+    func rowActions() async throws {
+        let (host, connection) = try await Self.online()
+        try await connection.rename("s-zsh", to: "build shell")
+        #expect(await eventually { connection.sessions.first { $0.id == "s-zsh" }?.title == "build shell" })
+        try await connection.close("s-zsh")
+        #expect(await eventually { !connection.sessions.contains { $0.id == "s-zsh" } })
+
+        let resumed = try await connection.resume("r-auth")
+        #expect(await eventually { connection.sessions.first { $0.id == resumed }?.title == "Auth token rotation" })
+        #expect(!connection.resumables.contains { $0.id == "r-auth" })
+        #expect(await eventually { connection.layouts["p-aurora"]?.workspaces?.members[resumed] == "w-main" })
+        try await connection.dismiss("r-storage")
+        #expect(await eventually { connection.resumables.isEmpty })
+
+        let created = try await connection.create(project: "p-aurora", kind: .claude, place: "a-review", account: "a-work")
+        #expect(await eventually { connection.layouts["p-aurora"]?.workspaces?.members[created] == "a-review" })
+        #expect(connection.sessions.first { $0.id == created }?.account == "a-work")
+
+        try await connection.registerPush(PushRegistration(token: "ab", environment: .sandbox, key: "k"))
+        #expect(host.pushRegistration?.token == "ab")
+        try await connection.registerPush(nil)
+        #expect(host.pushRegistration == nil)
     }
 
     @Test("a paired computer reconnects from the vault, and unpairing forgets it")

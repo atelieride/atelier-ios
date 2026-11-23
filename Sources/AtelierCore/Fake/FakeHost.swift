@@ -4,7 +4,7 @@ import Foundation
 
 /// An Atelier that lives inside the app (Debug builds only): it speaks the protocol's application layer (§6) so
 /// UI tests, previews and demos run without a relay or a computer. Messages still go through the JSON coding of
-/// the real ones. The world is fictional.
+/// the real ones. The world is fictional (`FakeWorld`), and holds one of everything the sidebar can show.
 ///
 /// Pairing codes steer the outcome: `DENY…` is declined, `EXPD…` expired, `0000…` unknown to the relay, `PEND…`
 /// waits for a computer that never comes; any other code is allowed.
@@ -27,6 +27,13 @@ public final class FakeHost {
 
     private(set) var projects: [Project]
     private(set) var sessions: [Session]
+    private(set) var resumables: [Resumable]
+    private(set) var layouts: [String: Layout]
+    private(set) var accounts: [Account]
+    /// What `push` registered last; nil after an unregistration.
+    public private(set) var pushRegistration: PushRegistration?
+    /// The wait the "Mac" really has for a session whose row hasn't caught up with it yet.
+    private var currentWaits: [String: String]
     private var terminals: [String: FakeTerminal] = [:]
     private var links: [WeakLink] = []
     private var nextSession = 100
@@ -36,28 +43,13 @@ public final class FakeHost {
     public init(name: String = "Studio Mac", options: Options = Options()) {
         self.name = name
         self.options = options
-        let now = Date().timeIntervalSince1970 * 1000
-        projects = [
-            Project(id: "p-aurora", name: "aurora-web", color: 1, open: true),
-            Project(id: "p-relay", name: "relay", color: 2, open: true),
-            Project(id: "p-mobile", name: "mobile", color: 7, open: false),
-            Project(id: "p-design", name: "design-system", color: 4, open: false),
-            Project(id: "p-notes", name: "notes", color: nil, open: false),
-        ]
-        sessions = [
-            Session(id: "s-refactor", project: "p-aurora", title: "Refactor the sidebar", claude: true, state: .waiting,
-                    waitingFor: .permission, createdAt: now - 3_600_000),
-            Session(id: "s-dev", project: "p-aurora", title: "dev server", claude: false, state: .running,
-                    createdAt: now - 7_200_000),
-            Session(id: "s-limits", project: "p-relay", title: "Rate limits per room", claude: true, state: .running,
-                    createdAt: now - 1_800_000),
-            Session(id: "s-flaky", project: "p-relay", title: "Fix the flaky reconnect test", claude: true,
-                    state: .done, createdAt: now - 5_400_000),
-            Session(id: "s-pairing", project: "p-mobile", title: "Pairing screen polish", claude: true, state: .error,
-                    createdAt: now - 900_000),
-            Session(id: "s-zsh", project: "p-mobile", title: "zsh", claude: false, state: .idle,
-                    createdAt: now - 600_000),
-        ]
+        let world = FakeWorld(now: Date().timeIntervalSince1970 * 1000)
+        projects = world.projects
+        sessions = world.sessions
+        resumables = world.resumables
+        layouts = world.layouts
+        accounts = world.accounts
+        currentWaits = world.staleWaits
         for session in sessions {
             terminals[session.id] = FakeTerminal(session: session, projectName: projectName(session.project))
         }
@@ -74,26 +66,47 @@ public final class FakeHost {
         links.append(WeakLink(link: link))
     }
 
-    var stateJSON: String {
-        let payload: [String: Any] = [
-            "t": "state",
-            "projects": projects.map { project -> [String: Any] in
-                ["id": project.id, "name": project.name, "color": project.color as Any? ?? NSNull(), "open": project.open]
-            },
-            "sessions": sessions.map { session -> [String: Any] in
-                var object: [String: Any] = ["id": session.id, "project": session.project, "title": session.title,
-                                             "claude": session.claude, "state": session.state.rawValue,
-                                             "createdAt": session.createdAt]
-                switch session.waitingFor {
-                case .permission: object["waitingFor"] = "permission"
-                case .question: object["waitingFor"] = "question"
-                case .other(let value): object["waitingFor"] = value
-                case nil: break
-                }
-                return object
-            },
-        ]
-        return Self.json(payload)
+    // MARK: Host messages
+
+    private struct StatePayload: Encodable {
+        let t = "state"
+        let projects: [Project]
+        let sessions: [Session]
+        let resumables: [Resumable]
+    }
+
+    private struct LayoutPayload: Encodable {
+        let project: String
+        let layout: Layout?
+
+        private enum CodingKeys: String, CodingKey { case t, project, layout }
+
+        func encode(to encoder: any Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode("layout", forKey: .t)
+            try c.encode(project, forKey: .project)
+            // null, not absent: Atelier never showed that project with iPhone access on.
+            try c.encode(layout, forKey: .layout)
+        }
+    }
+
+    private struct UsagePayload: Encodable {
+        let t = "usage"
+        let accounts: [Account]
+    }
+
+    private static func encode(_ value: some Encodable) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return String(decoding: try! encoder.encode(value), as: UTF8.self)
+    }
+
+    var stateJSON: String { Self.encode(StatePayload(projects: projects, sessions: sessions, resumables: resumables)) }
+
+    /// What follows the first `state`: each project's layout, then the accounts' usage.
+    var followUpJSON: [String] {
+        projects.map { Self.encode(LayoutPayload(project: $0.id, layout: layouts[$0.id])) }
+            + [Self.encode(UsagePayload(accounts: accounts))]
     }
 
     static func json(_ object: [String: Any]) -> String {
@@ -101,15 +114,21 @@ public final class FakeHost {
         return String(decoding: data, as: UTF8.self)
     }
 
-    private func broadcastState() {
-        let state = stateJSON
-        for entry in links { entry.link?.deliver(state) }
+    private func broadcast(_ json: String) {
+        for entry in links { entry.link?.deliver(json) }
     }
 
-    private func setState(_ id: String, _ state: SessionState, waitingFor: WaitingFor? = nil) {
+    private func broadcastState() {
+        broadcast(stateJSON)
+    }
+
+    private func broadcastLayout(_ project: String) {
+        broadcast(Self.encode(LayoutPayload(project: project, layout: layouts[project])))
+    }
+
+    private func update(_ id: String, _ change: (inout Session) -> Void) {
         guard let index = sessions.firstIndex(where: { $0.id == id }) else { return }
-        sessions[index].state = state
-        sessions[index].waitingFor = waitingFor
+        change(&sessions[index])
         broadcastState()
     }
 
@@ -123,24 +142,7 @@ public final class FakeHost {
         switch type {
         case "attach":
             guard let rid, let cols = message["cols"] as? Int, let rows = message["rows"] as? Int else { return }
-            guard let terminal = terminals[id] else {
-                link.deliver(Self.json(["t": "error", "rid": rid, "code": "not-found", "message": "This session has ended."]))
-                return
-            }
-            terminal.size = TerminalSize(cols: cols, rows: rows)
-            link.attached.insert(id)
-            link.deliver(Self.json(["t": "snapshot", "id": id, "cols": cols, "rows": rows, "data": terminal.screen()]))
-            link.deliver(Self.json(["t": "ok", "rid": rid]))
-            if id == "s-dev", options.windowTakesSize {
-                Task { [weak self, weak link] in
-                    try? await Task.sleep(for: .milliseconds(1200))
-                    guard let self, let link, link.attached.contains(id), let terminal = self.terminals[id] else { return }
-                    // Someone types in the Mac window: it takes its size back.
-                    terminal.size = TerminalSize(cols: 118, rows: 34)
-                    link.deliver(Self.json(["t": "size", "id": id, "cols": 118, "rows": 34]))
-                    link.deliver(Self.json(["t": "out", "id": id, "data": terminal.screen()]))
-                }
-            }
+            attach(id, rid: rid, size: TerminalSize(cols: cols, rows: rows), link: link)
         case "detach":
             link.attached.remove(id)
         case "input":
@@ -152,7 +154,7 @@ public final class FakeHost {
             if !output.isEmpty { link.deliver(Self.json(["t": "out", "id": id, "data": output])) }
             if terminal.claude, text.contains("\r"), let session = sessions.first(where: { $0.id == id }),
                session.state != .running {
-                setState(id, .running)
+                update(id) { $0.startWorking("Reading the files involved") }
             }
         case "resize":
             guard let terminal = terminals[id], let cols = message["cols"] as? Int, let rows = message["rows"] as? Int
@@ -161,26 +163,193 @@ public final class FakeHost {
             // Programs redraw on SIGWINCH.
             if link.attached.contains(id) { link.deliver(Self.json(["t": "out", "id": id, "data": terminal.screen()])) }
         case "create":
-            guard let rid, let project = message["project"] as? String, let kind = message["kind"] as? String else {
-                return
+            guard let rid else { return }
+            create(message, rid: rid, link: link)
+        case "answer":
+            guard let rid else { return }
+            answer(id: id, wait: message["wait"] as? String, choice: message["choice"] as? String, rid: rid, link: link)
+        case "rename":
+            guard let rid else { return }
+            guard sessions.contains(where: { $0.id == id }), let name = message["name"] as? String else {
+                return refuse(rid, "not-found", "This session has ended.", link)
             }
-            guard projects.contains(where: { $0.id == project }) else {
-                link.deliver(Self.json(["t": "error", "rid": rid, "code": "not-found", "message": "No such project."]))
-                return
+            link.deliver(Self.json(["t": "ok", "rid": rid]))
+            update(id) { session in
+                session.title = name.isEmpty ? (session.claude ? "Claude session" : "zsh") : name
             }
-            nextSession += 1
-            let claude = kind == "claude"
-            let session = Session(id: "s-new-\(nextSession)", project: project,
-                                  title: claude ? "New session" : "zsh", claude: claude, state: .idle,
-                                  createdAt: Date().timeIntervalSince1970 * 1000)
-            sessions.append(session)
-            terminals[session.id] = FakeTerminal(session: session, projectName: projectName(project))
-            if let index = projects.firstIndex(where: { $0.id == project }) { projects[index].open = true }
-            link.deliver(Self.json(["t": "created", "rid": rid, "id": session.id]))
+        case "close":
+            guard let rid else { return }
+            close(id, rid: rid, link: link)
+        case "resume":
+            guard let rid else { return }
+            resume(id, rid: rid, link: link)
+        case "dismiss":
+            guard let rid else { return }
+            guard resumables.contains(where: { $0.id == id }) else {
+                return refuse(rid, "not-found", "Nothing to resume.", link)
+            }
+            resumables.removeAll { $0.id == id }
+            link.deliver(Self.json(["t": "ok", "rid": rid]))
             broadcastState()
+        case "push":
+            guard let rid else { return }
+            if let token = message["token"] as? String,
+               let env = (message["env"] as? String).flatMap(PushEnvironment.init(rawValue:)),
+               let key = message["key"] as? String {
+                pushRegistration = PushRegistration(token: token, environment: env, key: key)
+            } else {
+                pushRegistration = nil
+            }
+            link.deliver(Self.json(["t": "ok", "rid": rid]))
         default:
             break
         }
+    }
+
+    private func refuse(_ rid: Int, _ code: String, _ text: String, _ link: FakeHostLink) {
+        link.deliver(Self.json(["t": "error", "rid": rid, "code": code, "message": text]))
+    }
+
+    private func attach(_ id: String, rid: Int, size: TerminalSize, link: FakeHostLink) {
+        guard let terminal = terminals[id] else {
+            return refuse(rid, "not-found", "This session has ended.", link)
+        }
+        terminal.size = size
+        link.attached.insert(id)
+        link.deliver(Self.json(["t": "snapshot", "id": id, "cols": size.cols, "rows": size.rows,
+                                "data": terminal.screen()]))
+        link.deliver(Self.json(["t": "ok", "rid": rid]))
+        guard id == "s-dev", options.windowTakesSize else { return }
+        Task { [weak self, weak link] in
+            try? await Task.sleep(for: .milliseconds(1200))
+            guard let self, let link, link.attached.contains(id), let terminal = self.terminals[id] else { return }
+            // Someone types in the Mac window: it takes its size back.
+            terminal.size = TerminalSize(cols: 118, rows: 34)
+            link.deliver(Self.json(["t": "size", "id": id, "cols": 118, "rows": 34]))
+            link.deliver(Self.json(["t": "out", "id": id, "data": terminal.screen()]))
+        }
+    }
+
+    private func create(_ message: [String: Any], rid: Int, link: FakeHostLink) {
+        guard let project = message["project"] as? String, let kind = message["kind"] as? String,
+              projects.contains(where: { $0.id == project }) else {
+            return refuse(rid, "not-found", "No such project.", link)
+        }
+        nextSession += 1
+        let claude = kind == "claude"
+        // Only another account than the default one is named on a row.
+        let account = claude
+            ? (message["account"] as? String).flatMap { id in accounts.first { $0.id == id && !$0.isDefault }?.id }
+            : nil
+        let session = Session(
+            id: "s-new-\(nextSession)", project: project, title: claude ? "New session" : "zsh", claude: claude,
+            state: .idle, createdAt: Date().timeIntervalSince1970 * 1000, section: .idle,
+            color: FakeWorld.colors[nextSession % FakeWorld.colors.count], account: account)
+        sessions.append(session)
+        terminals[session.id] = FakeTerminal(session: session, projectName: projectName(project))
+        if let index = projects.firstIndex(where: { $0.id == project }) { projects[index].open = true }
+        if let place = message["place"] as? String {
+            join(session.id, place: place, project: project)
+        }
+        link.deliver(Self.json(["t": "created", "rid": rid, "id": session.id]))
+        broadcastState()
+    }
+
+    /// A row joins a place of its project's layout, if that place exists.
+    private func join(_ id: String, place: String, project: String) {
+        guard var layout = layouts[project], var workspaces = layout.workspaces,
+              workspaces.places.contains(where: { $0.id == place }) else { return }
+        workspaces.members[id] = place
+        layout.workspaces = workspaces
+        layouts[project] = layout
+        broadcastLayout(project)
+    }
+
+    private func close(_ id: String, rid: Int, link: FakeHostLink) {
+        guard sessions.contains(where: { $0.id == id }) else {
+            return refuse(rid, "not-found", "This session has ended.", link)
+        }
+        sessions.removeAll { $0.id == id }
+        terminals[id] = nil
+        link.deliver(Self.json(["t": "ok", "rid": rid]))
+        for entry in links where entry.link?.attached.contains(id) == true {
+            entry.link?.deliver(Self.json(["t": "exit", "id": id]))
+        }
+        broadcastState()
+    }
+
+    private func answer(id: String, wait: String?, choice: String?, rid: Int, link: FakeHostLink) {
+        guard let session = sessions.first(where: { $0.id == id }) else {
+            return refuse(rid, "not-found", "This session has ended.", link)
+        }
+        let current = currentWaits[id] ?? session.wait
+        guard session.state == .waiting, session.waitingFor == .permission, let wait, wait == current,
+              let choice = choice.flatMap(PermissionChoice.init(rawValue:)) else {
+            refuse(rid, "busy", "The request changed", link)
+            // The list catches up with the Mac: the request that is really pending shows.
+            if let current, current != session.wait {
+                currentWaits[id] = nil
+                update(id) { $0.wait = current }
+            }
+            return
+        }
+        link.deliver(Self.json(["t": "ok", "rid": rid]))
+        let what = session.permission ?? "Working"
+        update(id) { session in
+            switch choice {
+            case .allow:
+                session.startWorking(what)
+            case .deny:
+                session.state = .idle
+                session.section = .idle
+                session.waitingFor = nil
+                session.permission = nil
+                session.wait = nil
+                session.detail = nil
+                session.lastMessageAt = Date().timeIntervalSince1970 * 1000
+            }
+        }
+    }
+
+    private func resume(_ id: String, rid: Int, link: FakeHostLink) {
+        guard let resumable = resumables.first(where: { $0.id == id }) else {
+            return refuse(rid, "not-found", "Nothing to resume.", link)
+        }
+        resumables.removeAll { $0.id == id }
+        nextSession += 1
+        let session = Session(
+            id: "s-new-\(nextSession)", project: resumable.project, title: resumable.title, claude: true,
+            state: .idle, createdAt: Date().timeIntervalSince1970 * 1000, section: .idle, color: resumable.color,
+            starting: true, detail: "Starting…", account: resumable.account)
+        sessions.append(session)
+        terminals[session.id] = FakeTerminal(session: session, projectName: projectName(resumable.project))
+        // The resumed session stays where its resumable was.
+        if let place = layouts[resumable.project]?.workspaces?.members[id] {
+            join(session.id, place: place, project: resumable.project)
+        }
+        link.deliver(Self.json(["t": "created", "rid": rid, "id": session.id]))
+        broadcastState()
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            self?.update(session.id) { session in
+                session.starting = false
+                session.detail = nil
+            }
+        }
+    }
+}
+
+extension Session {
+    /// Working on something, as Atelier shows it.
+    fileprivate mutating func startWorking(_ activity: String) {
+        state = .running
+        section = .working
+        waitingFor = nil
+        permission = nil
+        wait = nil
+        detail = activity
+        unread = false
+        lastMessageAt = Date().timeIntervalSince1970 * 1000
     }
 }
 
@@ -213,9 +382,15 @@ public final class FakeHostLink: HostLink {
                 self.continuation.yield(.hostPresence(online: true))
                 self.secure()
                 self.deliver(FakeHost.json(["t": "welcome", "host": ["name": self.host.name, "platform": "darwin"]]))
-                self.deliver(self.host.stateJSON)
+                self.sendState()
             }
         }
+    }
+
+    /// The first `state`, then each project's layout and the usage, as a real host sends them.
+    private func sendState() {
+        deliver(host.stateJSON)
+        host.followUpJSON.forEach(deliver)
     }
 
     private func pair(code: String, options: FakeHost.Options) async {
@@ -237,7 +412,7 @@ public final class FakeHostLink: HostLink {
             return
         }
         deliver(FakeHost.json(["t": "welcome", "host": ["name": host.name, "platform": "darwin"], "room": FakeHost.roomId]))
-        deliver(host.stateJSON)
+        sendState()
     }
 
     private func secure() {

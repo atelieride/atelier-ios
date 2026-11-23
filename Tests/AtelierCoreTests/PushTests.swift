@@ -1,0 +1,125 @@
+import Foundation
+import Testing
+@testable import AtelierCore
+
+@Suite("Push notifications: keys, sealing, the keys' store (protocol §7)")
+struct PushTests {
+    struct Vector {
+        let pushKey: String
+        let keyId: String
+        let nonce: String
+        let plaintext: String
+        let p: String
+    }
+
+    static func vectors() throws -> [Vector] {
+        let root = try #require(try Fixtures.json("push-vectors.json") as? [String: Any])
+        let list = try #require(root["vectors"] as? [[String: String]])
+        return try list.map { item in
+            Vector(pushKey: try #require(item["pushKey"]), keyId: try #require(item["keyId"]),
+                   nonce: try #require(item["nonce"]), plaintext: try #require(item["plaintext"]),
+                   p: try #require(item["p"]))
+        }
+    }
+
+    @Test("keyId and opening every vector, as the relay's fixtures say")
+    func vectorsOpen() throws {
+        let vectors = try Self.vectors()
+        #expect(vectors.count >= 2)
+        for vector in vectors {
+            let key = try #require(PushKey(encoded: vector.pushKey))
+            #expect(key.keyId == vector.keyId)
+            #expect(key.keyId.count == 11)
+            #expect(key.encoded == vector.pushKey)
+            let notice = try PushSeal.open(vector.p, key: key)
+            let expected = try JSONDecoder().decode(PushNotice.self, from: Data(vector.plaintext.utf8))
+            #expect(notice == expected)
+        }
+        let first = try PushSeal.open(vectors[0].p, key: try #require(PushKey(encoded: vectors[0].pushKey)))
+        #expect(first == PushNotice(kind: .waiting, title: "Refactor auth", subtitle: "atelier",
+                                    body: "Needs permission · Bash npm test", project: "Zk3x9QmPa1bC2dE4",
+                                    id: "0b7e6d1c-4f2a-4c3e-9a8b-1d2e3f4a5b6c", at: 1795400000000))
+    }
+
+    @Test("sealing with the vector's nonce gives the vector's p")
+    func vectorsSeal() throws {
+        for vector in try Self.vectors() {
+            let key = try #require(PushKey(encoded: vector.pushKey))
+            let sealed = try PushSeal.seal(Data(vector.plaintext.utf8), key: key,
+                                           nonce: try #require(Base64URL.decode(vector.nonce)))
+            #expect(sealed == vector.p)
+        }
+    }
+
+    @Test("an altered payload, another key or garbage doesn't open")
+    func refusals() throws {
+        let vector = try #require(try Self.vectors().first)
+        let key = try #require(PushKey(encoded: vector.pushKey))
+        var bytes = try #require(Base64URL.decode(vector.p))
+        bytes[20] ^= 0x01
+        #expect(throws: PushSeal.Failure.self) { try PushSeal.open(Base64URL.encode(bytes), key: key) }
+        #expect(throws: PushSeal.Failure.self) { try PushSeal.open(vector.p, key: PushKey.generate()) }
+        #expect(throws: PushSeal.Failure.self) { try PushSeal.open("not base64!", key: key) }
+        #expect(throws: PushSeal.Failure.self) { try PushSeal.open("AAAA", key: key) }
+        // Sealed right, but not a notice.
+        let other = try PushSeal.seal(Data(#"{"hello":1}"#.utf8), key: key, nonce: Data(repeating: 1, count: 12))
+        #expect(throws: PushSeal.Failure.self) { try PushSeal.open(other, key: key) }
+    }
+
+    @Test("a notice of a kind this version doesn't know still opens")
+    func unknownKind() throws {
+        let key = PushKey.generate()
+        let json = #"{"v":1,"kind":"celebrate","title":"T","subtitle":"S","body":"B","project":"p","id":"t","at":1,"x":2}"#
+        let sealed = try PushSeal.seal(Data(json.utf8), key: key, nonce: Data(repeating: 2, count: 12))
+        let notice = try PushSeal.open(sealed, key: key)
+        #expect(notice.kind == .other("celebrate"))
+        #expect(notice.title == "T")
+    }
+
+    @Test("generated keys are 32 random bytes; a key of another length is refused")
+    func generated() {
+        let a = PushKey.generate()
+        let b = PushKey.generate()
+        #expect(a.bytes.count == 32)
+        #expect(a != b)
+        #expect(PushKey(encoded: Base64URL.encode(Data(repeating: 1, count: 31))) == nil)
+        #expect(PushKey(encoded: "nope!") == nil)
+    }
+
+    @Test("the in-memory store: one key per computer, found by keyId, forgotten with the computer")
+    func memoryStore() throws {
+        try Self.exercise(InMemoryPushKeyStore())
+    }
+
+    @Test("the Keychain store: the same, readable after first unlock and never synced")
+    func keychainStore() throws {
+        let store = KeychainPushKeyStore(service: "app.atelier.ios.tests.push.\(UUID().uuidString)", accessGroup: nil)
+        defer { try? store.deleteAll() }
+        try Self.exercise(store)
+        let fresh = KeychainPushKeyStore(service: "app.atelier.ios.tests.push.\(UUID().uuidString)", accessGroup: nil)
+        defer { try? fresh.deleteAll() }
+        _ = try fresh.key(for: UUID())
+        let attributes = try fresh.attributes()
+        #expect(attributes.count == 1)
+        #expect(attributes.first?[kSecAttrAccessible as String] as? String
+                == kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
+        #expect((attributes.first?[kSecAttrSynchronizable as String] as? Bool ?? false) == false)
+    }
+
+    static func exercise(_ store: any PushKeyStore) throws {
+        let first = UUID()
+        let second = UUID()
+        let key = try store.key(for: first)
+        #expect(try store.key(for: first) == key, "the same key on every connection")
+        let other = try store.key(for: second)
+        #expect(other != key)
+        #expect(try store.find(keyId: key.keyId)?.computer == first)
+        #expect(try store.find(keyId: key.keyId)?.key == key)
+        #expect(try store.find(keyId: other.keyId)?.computer == second)
+        #expect(try store.find(keyId: "AAAAAAAAAAA") == nil)
+        try store.delete(for: first)
+        #expect(try store.find(keyId: key.keyId) == nil)
+        #expect(try store.find(keyId: other.keyId)?.computer == second)
+        #expect(try store.key(for: first) != key, "a computer paired again gets a new key")
+    }
+}

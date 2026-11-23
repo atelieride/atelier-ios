@@ -44,6 +44,14 @@ public final class ComputerConnection: Identifiable {
     public private(set) var status: Status = .idle
     public private(set) var projects: [Project] = []
     public private(set) var sessions: [Session] = []
+    /// The sessions Atelier offers to resume, newest first.
+    public private(set) var resumables: [Resumable] = []
+    /// Each project's sidebar arrangement; a project without one (never sent, or null) shows as one group.
+    public private(set) var layouts: [String: Layout] = [:]
+    /// The default Claude account and the others configured in Atelier, with their limits.
+    public private(set) var accounts: [Account] = []
+    /// When each session entered its section, for the order inside a section (protocol §6.5).
+    public private(set) var sectionEntries: [String: SectionTracker.Entry] = [:]
     /// Whether a `state` arrived since pairing; the last one stays shown while reconnecting.
     public private(set) var hasState = false
     /// A short description of why the last attempt failed, while retrying.
@@ -51,11 +59,17 @@ public final class ComputerConnection: Identifiable {
 
     public var waitingCount: Int { sessions.filter { $0.state == .waiting }.count }
 
+    /// Told every time the computer welcomes this device (the app registers for push notifications then).
+    @ObservationIgnored public var onOnline: (@MainActor (ComputerConnection) -> Void)?
+
     @ObservationIgnored private let deviceKey: Data
     @ObservationIgnored private let factory: any HostLinkFactory
     @ObservationIgnored private let deviceHello: DeviceHello
     @ObservationIgnored private let backoff: Backoff
     @ObservationIgnored private let requestTimeout: Duration
+    /// Milliseconds since 1970.
+    @ObservationIgnored private let now: @MainActor () -> Double
+    @ObservationIgnored private var tracker = SectionTracker()
     @ObservationIgnored private let onComputerChanged: @MainActor (PairedComputer) -> Void
 
     @ObservationIgnored private var link: (any HostLink)?
@@ -78,6 +92,7 @@ public final class ComputerConnection: Identifiable {
 
     public init(record: VaultRecord, factory: any HostLinkFactory, deviceHello: DeviceHello,
                 backoff: Backoff = Backoff(), requestTimeout: Duration = .seconds(20),
+                now: @escaping @MainActor () -> Double = { Date().timeIntervalSince1970 * 1000 },
                 onComputerChanged: @escaping @MainActor (PairedComputer) -> Void) {
         id = record.computer.id
         computer = record.computer
@@ -86,6 +101,7 @@ public final class ComputerConnection: Identifiable {
         self.deviceHello = deviceHello
         self.backoff = backoff
         self.requestTimeout = requestTimeout
+        self.now = now
         self.onComputerChanged = onComputerChanged
     }
 
@@ -222,10 +238,17 @@ public final class ComputerConnection: Identifiable {
         switch message {
         case .welcome(let host, _):
             welcomed(host)
-        case .state(let projects, let sessions):
+        case .state(let projects, let sessions, let resumables):
+            tracker.update(sessions, now: now())
+            sectionEntries = tracker.entries
             self.projects = projects
             self.sessions = sessions
+            self.resumables = resumables
             hasState = true
+        case .layout(let project, let layout):
+            layouts[project] = layout
+        case .usage(let accounts):
+            self.accounts = accounts
         case .snapshot(let id, let cols, let rows, let data):
             terminals[id]?.receiveSnapshot(TerminalSize(cols: cols, rows: rows), data: data)
         case .output(let id, let data):
@@ -273,6 +296,7 @@ public final class ComputerConnection: Identifiable {
         computer = updated
         onComputerChanged(updated)
         terminals.values.forEach { attachIfPossible($0) }
+        onOnline?(self)
     }
 
     private func closed(_ closure: LinkClosure) {
@@ -341,10 +365,65 @@ public final class ComputerConnection: Identifiable {
     }
 
     /// Starts a Claude session or a terminal in a listed project, as Atelier's own New Session would; returns its id.
-    public func create(project: String, kind: SessionKind) async throws -> String {
-        let reply = try await request { .create(rid: $0, project: project, kind: kind) }
+    /// `place`: a workspace or activity of the project's layout for the new row; `account`: an `Account` id.
+    public func create(project: String, kind: SessionKind, place: String? = nil, account: String? = nil)
+        async throws -> String {
+        let reply = try await request {
+            .create(rid: $0, project: project, kind: kind, place: place, account: account)
+        }
         guard case .created(let id) = reply else { throw RequestError.unexpectedReply }
         return id
+    }
+
+    /// Allow once or deny the permission a session waits for. The host acts only while that same request is still
+    /// pending; otherwise it answers `busy` ("The request changed").
+    public func answer(_ session: Session, _ choice: PermissionChoice) async throws {
+        guard let wait = session.answerableWait else { throw RequestError.unexpectedReply }
+        try await expectOK { .answer(rid: $0, id: session.id, wait: wait, choice: choice) }
+    }
+
+    /// Renames a session or terminal as Atelier's Rename does; `""` gives back the automatic name.
+    public func rename(_ id: String, to name: String) async throws {
+        try await expectOK { .rename(rid: $0, id: id, name: name) }
+    }
+
+    /// Closes a session or terminal as closing its tab in Atelier does. The caller asks its user first.
+    public func close(_ id: String) async throws {
+        try await expectOK { .close(rid: $0, id: id) }
+    }
+
+    /// Resumes a listed resumable; returns the new terminal's id.
+    public func resume(_ id: String) async throws -> String {
+        let reply = try await request { .resume(rid: $0, id: id) }
+        guard case .created(let terminal) = reply else { throw RequestError.unexpectedReply }
+        return terminal
+    }
+
+    public func dismiss(_ id: String) async throws {
+        try await expectOK { .dismiss(rid: $0, id: id) }
+    }
+
+    /// Registers this device for push notifications from this computer (nil unregisters).
+    public func registerPush(_ registration: PushRegistration?) async throws {
+        try await expectOK { .push(rid: $0, registration: registration) }
+    }
+
+    private func expectOK(_ build: (Int) -> DeviceMessage) async throws {
+        guard case .ok = try await request(build) else { throw RequestError.unexpectedReply }
+    }
+
+    // MARK: Arrangement
+
+    /// A project's rows as Atelier's sidebar arranges them.
+    public func arrangement(for project: Project) -> ProjectArrangement {
+        SidebarArrangement.arrange(project: project, layout: layouts[project.id], sessions: sessions,
+                                   resumables: resumables, entered: sectionEntries)
+    }
+
+    /// The account a session or resumable runs as: its own when named and known, else the default one.
+    public func account(_ id: String?) -> Account? {
+        if let id, let account = accounts.first(where: { $0.id == id }) { return account }
+        return accounts.first(where: \.isDefault)
     }
 
     // MARK: Terminals

@@ -1,21 +1,37 @@
 #!/usr/bin/env bash
-# Runs the tests on the dedicated "Atelier Test" simulator (created on first use; no other simulator is touched).
-#   scripts/test.sh          unit and UI tests
-#   scripts/test.sh unit     AtelierCoreTests only
-#   scripts/test.sh ui       AtelierUITests only
-# Extra arguments go to xcodebuild, e.g. -only-testing:AtelierCoreTests/NoiseVectorTests
+# Runs the tests on one of the two dedicated simulators (no other simulator is touched):
+#   "Atelier Test"      an iPhone 17 Pro, the default; created on first use
+#   "Atelier Test Duo"  an iPhone Duo (--duo); it must exist already
+# Usage:
+#   scripts/test.sh [--duo] [unit | ui] [xcodebuild arguments…]
+#   scripts/test.sh          unit and UI tests on "Atelier Test"
+#   scripts/test.sh --duo ui UI tests on "Atelier Test Duo"
+#   scripts/test.sh unit -only-testing:AtelierCoreTests/NoiseVectorTests
+# The result bundle is build/Results-<iphone|duo>-<time>.xcresult; scripts/screenshots.sh exports its screenshots.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
 SIMULATOR="Atelier Test"
 DEVICE_TYPE="com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro"
+tag=iphone
+if [[ "${1:-}" == "--duo" ]]; then
+  SIMULATOR="Atelier Test Duo"
+  tag=duo
+  shift
+fi
 
 if ! xcrun simctl list devices | grep -q "    $SIMULATOR ("; then
+  if [[ $tag == duo ]]; then
+    echo "error: the \"$SIMULATOR\" simulator doesn't exist; create it with the iPhone Duo device type first." >&2
+    exit 1
+  fi
   runtime=$(xcrun simctl list runtimes | awk '/^iOS / && /com.apple.CoreSimulator.SimRuntime.iOS-[0-9-]*$/ {id=$NF} END {print id}')
   echo "Creating the \"$SIMULATOR\" simulator on $runtime…"
   xcrun simctl create "$SIMULATOR" "$DEVICE_TYPE" "$runtime" >/dev/null
 fi
+# By UDID: "Atelier Test" is also a prefix of "Atelier Test Duo".
+udid=$(xcrun simctl list devices | grep "    $SIMULATOR (" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
 
 scope=()
 case "${1:-all}" in
@@ -27,9 +43,9 @@ esac
 
 exec xcodebuild test \
   -project Atelier.xcodeproj -scheme Atelier \
-  -destination "platform=iOS Simulator,name=$SIMULATOR" \
+  -destination "platform=iOS Simulator,id=$udid" \
   -derivedDataPath build/DerivedData \
-  -resultBundlePath "build/Results-$(date +%Y%m%d-%H%M%S).xcresult" \
+  -resultBundlePath "build/Results-$tag-$(date +%Y%m%d-%H%M%S).xcresult" \
   -skipPackagePluginValidation -skipMacroValidation \
   -parallel-testing-enabled NO \
   ${scope[@]+"${scope[@]}"} "$@"

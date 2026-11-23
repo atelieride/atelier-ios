@@ -5,7 +5,10 @@ import Foundation
 public enum HostMessage: Sendable, Equatable {
     case welcome(host: HostInfo, room: String?)
     case denied(DenialReason)
-    case state(projects: [Project], sessions: [Session])
+    case state(projects: [Project], sessions: [Session], resumables: [Resumable])
+    /// A project's sidebar arrangement; nil while Atelier has never shown it with iPhone access on.
+    case layout(project: String, layout: Layout?)
+    case usage(accounts: [Account])
     case snapshot(id: String, cols: Int, rows: Int, data: String)
     case output(id: String, data: String)
     case size(id: String, cols: Int, rows: Int)
@@ -68,7 +71,8 @@ public enum HostMessage: Sendable, Equatable {
 
 extension HostMessage: Decodable {
     private enum Key: String, CodingKey {
-        case t, host, room, reason, projects, sessions, id, cols, rows, data, rid, code, message
+        case t, host, room, reason, projects, sessions, resumables, project, layout, accounts, id, cols, rows, data,
+             rid, code, message
     }
 
     public init(from decoder: any Decoder) throws {
@@ -82,7 +86,14 @@ extension HostMessage: Decodable {
             self = .denied(DenialReason(try c.decode(String.self, forKey: .reason)))
         case "state":
             self = .state(projects: try c.decode([Project].self, forKey: .projects),
-                          sessions: try c.decode([Session].self, forKey: .sessions))
+                          sessions: try c.decode([Session].self, forKey: .sessions),
+                          resumables: (try? c.decodeIfPresent(Lossy<Resumable>.self, forKey: .resumables))?.items ?? [])
+        case "layout":
+            // A layout this version can't read at all counts as none: the project shows as one group.
+            self = .layout(project: try c.decode(String.self, forKey: .project),
+                           layout: try? c.decodeIfPresent(Layout.self, forKey: .layout))
+        case "usage":
+            self = .usage(accounts: (try? c.decodeIfPresent(Lossy<Account>.self, forKey: .accounts))?.items ?? [])
         case "snapshot":
             self = .snapshot(id: try c.decode(String.self, forKey: .id), cols: try c.decode(Int.self, forKey: .cols),
                              rows: try c.decode(Int.self, forKey: .rows), data: try c.decode(String.self, forKey: .data))
@@ -115,7 +126,29 @@ public enum DeviceMessage: Sendable, Equatable {
     case detach(id: String)
     case input(id: String, data: String)
     case resize(id: String, cols: Int, rows: Int)
-    case create(rid: Int, project: String, kind: SessionKind)
+    case create(rid: Int, project: String, kind: SessionKind, place: String? = nil, account: String? = nil)
+    case answer(rid: Int, id: String, wait: String, choice: PermissionChoice)
+    /// `""` gives back the automatic name.
+    case rename(rid: Int, id: String, name: String)
+    case close(rid: Int, id: String)
+    case resume(rid: Int, id: String)
+    case dismiss(rid: Int, id: String)
+    /// nil unregisters this device.
+    case push(rid: Int, registration: PushRegistration?)
+
+    /// The longest name `rename` takes. Counted in UTF-16 code units, as the host's JavaScript counts a string's
+    /// length, so a name the host accepts is never cut there.
+    public static let nameLimit = 60
+
+    /// A name cut to `nameLimit`, between characters.
+    static func limitedName(_ name: String) -> String {
+        var out = ""
+        for character in name {
+            if out.utf16.count + character.utf16.count > nameLimit { break }
+            out.append(character)
+        }
+        return out
+    }
 
     /// The largest `data` of one `input` message, in UTF-8 bytes. JSON escaping grows a control character to six
     /// bytes (`\u001b`), so 8 KiB of input stays under the protocol's 64 KiB per message in every case.
@@ -154,12 +187,35 @@ public enum DeviceMessage: Sendable, Equatable {
         case .input: "input"
         case .resize: "resize"
         case .create: "create"
+        case .answer: "answer"
+        case .rename: "rename"
+        case .close: "close"
+        case .resume: "resume"
+        case .dismiss: "dismiss"
+        case .push: "push"
         }
     }
 }
 
+/// What `push` registers (protocol §6.2, §7).
+public struct PushRegistration: Sendable, Hashable {
+    /// The APNs device token, hex.
+    public var token: String
+    public var environment: PushEnvironment
+    /// The device's push key for this host, base64url.
+    public var key: String
+
+    public init(token: String, environment: PushEnvironment, key: String) {
+        self.token = token
+        self.environment = environment
+        self.key = key
+    }
+}
+
 extension DeviceMessage: Encodable {
-    private enum Key: String, CodingKey { case t, rid, id, cols, rows, data, project, kind }
+    private enum Key: String, CodingKey {
+        case t, rid, id, cols, rows, data, project, kind, place, account, wait, choice, name, token, env, key
+    }
 
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: Key.self)
@@ -181,10 +237,34 @@ extension DeviceMessage: Encodable {
             try c.encode(id, forKey: .id)
             try c.encode(size.cols, forKey: .cols)
             try c.encode(size.rows, forKey: .rows)
-        case .create(let rid, let project, let kind):
+        case .create(let rid, let project, let kind, let place, let account):
             try c.encode(rid, forKey: .rid)
             try c.encode(project, forKey: .project)
             try c.encode(kind, forKey: .kind)
+            try c.encodeIfPresent(place, forKey: .place)
+            // An account applies to Claude sessions only.
+            if kind == .claude { try c.encodeIfPresent(account, forKey: .account) }
+        case .answer(let rid, let id, let wait, let choice):
+            try c.encode(rid, forKey: .rid)
+            try c.encode(id, forKey: .id)
+            try c.encode(wait, forKey: .wait)
+            try c.encode(choice, forKey: .choice)
+        case .rename(let rid, let id, let name):
+            try c.encode(rid, forKey: .rid)
+            try c.encode(id, forKey: .id)
+            try c.encode(Self.limitedName(name), forKey: .name)
+        case .close(let rid, let id), .resume(let rid, let id), .dismiss(let rid, let id):
+            try c.encode(rid, forKey: .rid)
+            try c.encode(id, forKey: .id)
+        case .push(let rid, let registration):
+            try c.encode(rid, forKey: .rid)
+            if let registration {
+                try c.encode(registration.token, forKey: .token)
+                try c.encode(registration.environment, forKey: .env)
+                try c.encode(registration.key, forKey: .key)
+            } else {
+                try c.encodeNil(forKey: .token)
+            }
         }
     }
 }

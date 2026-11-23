@@ -22,10 +22,24 @@ public struct Project: Codable, Sendable, Hashable, Identifiable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         name = try c.decode(String.self, forKey: .name)
-        // A color this version doesn't know is no color.
-        let raw = try? c.decodeIfPresent(Int.self, forKey: .color)
-        color = raw.flatMap { (1...8).contains($0) ? $0 : nil }
-        open = try c.decodeIfPresent(Bool.self, forKey: .open) ?? false
+        color = Palette.index(try? c.decodeIfPresent(Int.self, forKey: .color))
+        open = (try? c.decodeIfPresent(Bool.self, forKey: .open)) ?? false
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encode(color, forKey: .color)
+        try c.encode(open, forKey: .open)
+    }
+}
+
+/// The protocol's color indexes, 1…8 (`--ws-1…8` for places and projects, `--person-1…8` for accounts).
+enum Palette {
+    /// A color this version doesn't know is no color.
+    static func index(_ raw: Int?) -> Int? {
+        raw.flatMap { (1...8).contains($0) ? $0 : nil }
     }
 }
 
@@ -89,7 +103,102 @@ public enum WaitingFor: Sendable, Hashable, Codable {
     }
 }
 
-/// A terminal Atelier shows in a listed project (protocol §6.1).
+/// The group Atelier's sidebar puts a session in when grouping by state (protocol §6.1, §6.5).
+public enum SessionSection: String, Sendable, Hashable, Codable, CaseIterable {
+    /// Waiting for a permission or a question, or stopped with an error other than a usage limit.
+    case needs
+    /// Done and not looked at yet.
+    case review
+    /// Running, or paused at a usage limit.
+    case working
+    case idle
+
+    /// What a host that doesn't say would mean, from the state alone.
+    static func derived(state: SessionState, unread: Bool) -> SessionSection {
+        switch state {
+        case .waiting, .error: .needs
+        case .running: .working
+        case .done: unread ? .review : .idle
+        case .idle, .unknown: .idle
+        }
+    }
+}
+
+/// Plan mode or bypassing permissions (protocol §6.1 `mode`).
+public enum PermissionMode: String, Sendable, Hashable, Codable {
+    case plan, bypass
+}
+
+/// A port a terminal (or what it started) listens on.
+public struct ListeningPort: Codable, Sendable, Hashable {
+    public var port: Int
+    public var name: String?
+
+    public init(port: Int, name: String? = nil) {
+        self.port = port
+        self.name = name
+    }
+}
+
+/// The pull request of a session's branch and its checks.
+public struct PullRequest: Codable, Sendable, Hashable {
+    public enum State: String, Codable, Sendable, Hashable {
+        case open, draft, merged, closed
+    }
+
+    public enum Checks: String, Codable, Sendable, Hashable {
+        case pass, fail, pending
+    }
+
+    public var number: Int
+    public var title: String
+    public var state: State
+    public var checks: Checks?
+
+    public init(number: Int, title: String, state: State, checks: Checks? = nil) {
+        self.number = number
+        self.title = title
+        self.state = state
+        self.checks = checks
+    }
+
+    private enum CodingKeys: String, CodingKey { case number, title, state, checks }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        number = try c.decode(Int.self, forKey: .number)
+        title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? ""
+        // A state this version doesn't know reads as open.
+        state = (try? c.decodeIfPresent(State.self, forKey: .state)) ?? .open
+        checks = try? c.decodeIfPresent(Checks.self, forKey: .checks)
+    }
+}
+
+/// What the session cost and changed.
+public struct SessionCost: Codable, Sendable, Hashable {
+    public var usd: Double
+    public var added: Int
+    public var removed: Int
+
+    public init(usd: Double, added: Int, removed: Int) {
+        self.usd = usd
+        self.added = added
+        self.removed = removed
+    }
+
+    private enum CodingKeys: String, CodingKey { case usd, added, removed }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        usd = (try? c.decodeIfPresent(Double.self, forKey: .usd)) ?? 0
+        added = (try? c.decodeIfPresent(Int.self, forKey: .added)) ?? 0
+        removed = (try? c.decodeIfPresent(Int.self, forKey: .removed)) ?? 0
+    }
+}
+
+/// A terminal Atelier shows in a listed project (protocol §6.1). Only `id`, `project`, `title` and `state` are
+/// required to read one; everything else may be absent (an older host, or nothing to say) or of a shape this version
+/// doesn't know, and then reads as absent.
 public struct Session: Codable, Sendable, Hashable, Identifiable {
     public var id: String
     public var project: String
@@ -101,9 +210,44 @@ public struct Session: Codable, Sendable, Hashable, Identifiable {
     public var waitingFor: WaitingFor?
     /// Milliseconds since 1970.
     public var createdAt: Double
+    public var section: SessionSection
+    /// The session's own color, `#RRGGBB` (its avatar in Atelier).
+    public var color: String?
+    /// A Claude session still starting.
+    public var starting: Bool
+    /// Finished or stopped, not looked at in Atelier yet.
+    public var unread: Bool
+    /// The second line Atelier shows for it.
+    public var detail: String?
+    /// While waiting for a permission: what for, e.g. "Bash npm test".
+    public var permission: String?
+    /// While waiting: an opaque key of this very wait, which `answer` repeats.
+    public var wait: String?
+    /// Milliseconds since 1970: the last prompt or reply.
+    public var lastMessageAt: Double?
+    public var model: String?
+    /// 0…100: how much of the context window is used.
+    public var contextPct: Double?
+    public var mode: PermissionMode?
+    /// Subagents running.
+    public var agents: Int?
+    /// An `Account` id, only when not the default account.
+    public var account: String?
+    /// The folder or worktree name when it isn't the project's root.
+    public var folder: String?
+    /// Plain terminals: the foreground program's name.
+    public var command: String?
+    public var ports: [ListeningPort]
+    public var pr: PullRequest?
+    public var cost: SessionCost?
 
     public init(id: String, project: String, title: String, claude: Bool, state: SessionState,
-                waitingFor: WaitingFor? = nil, createdAt: Double) {
+                waitingFor: WaitingFor? = nil, createdAt: Double, section: SessionSection? = nil,
+                color: String? = nil, starting: Bool = false, unread: Bool = false, detail: String? = nil,
+                permission: String? = nil, wait: String? = nil, lastMessageAt: Double? = nil, model: String? = nil,
+                contextPct: Double? = nil, mode: PermissionMode? = nil, agents: Int? = nil, account: String? = nil,
+                folder: String? = nil, command: String? = nil, ports: [ListeningPort] = [], pr: PullRequest? = nil,
+                cost: SessionCost? = nil) {
         self.id = id
         self.project = project
         self.title = title
@@ -111,19 +255,343 @@ public struct Session: Codable, Sendable, Hashable, Identifiable {
         self.state = state
         self.waitingFor = waitingFor
         self.createdAt = createdAt
+        self.section = section ?? SessionSection.derived(state: state, unread: unread)
+        self.color = color
+        self.starting = starting
+        self.unread = unread
+        self.detail = detail
+        self.permission = permission
+        self.wait = wait
+        self.lastMessageAt = lastMessageAt
+        self.model = model
+        self.contextPct = contextPct
+        self.mode = mode
+        self.agents = agents
+        self.account = account
+        self.folder = folder
+        self.command = command
+        self.ports = ports
+        self.pr = pr
+        self.cost = cost
     }
 
-    private enum CodingKeys: String, CodingKey { case id, project, title, claude, state, waitingFor, createdAt }
+    private enum CodingKeys: String, CodingKey {
+        case id, project, title, claude, state, waitingFor, createdAt, section, color, starting, unread, detail,
+             permission, wait, lastMessageAt, model, contextPct, mode, agents, account, folder, command, ports, pr,
+             cost
+    }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         project = try c.decode(String.self, forKey: .project)
         title = try c.decode(String.self, forKey: .title)
-        claude = try c.decodeIfPresent(Bool.self, forKey: .claude) ?? false
+        claude = (try? c.decodeIfPresent(Bool.self, forKey: .claude)) ?? false
         state = try c.decode(SessionState.self, forKey: .state)
         waitingFor = try? c.decodeIfPresent(WaitingFor.self, forKey: .waitingFor)
-        createdAt = try c.decodeIfPresent(Double.self, forKey: .createdAt) ?? 0
+        createdAt = (try? c.decodeIfPresent(Double.self, forKey: .createdAt)) ?? 0
+        starting = (try? c.decodeIfPresent(Bool.self, forKey: .starting)) ?? false
+        unread = (try? c.decodeIfPresent(Bool.self, forKey: .unread)) ?? false
+        // A section this version doesn't know, or none from an older host: the one its state implies.
+        section = (try? c.decodeIfPresent(SessionSection.self, forKey: .section))
+            ?? SessionSection.derived(state: state, unread: unread)
+        color = (try? c.decodeIfPresent(String.self, forKey: .color)).flatMap { RGB(hex: $0) == nil ? nil : $0 }
+        detail = Self.text(c, .detail)
+        permission = Self.text(c, .permission)
+        wait = Self.text(c, .wait)
+        lastMessageAt = try? c.decodeIfPresent(Double.self, forKey: .lastMessageAt)
+        model = Self.text(c, .model)
+        contextPct = (try? c.decodeIfPresent(Double.self, forKey: .contextPct)).map { min(max($0, 0), 100) }
+        mode = try? c.decodeIfPresent(PermissionMode.self, forKey: .mode)
+        agents = (try? c.decodeIfPresent(Int.self, forKey: .agents)).flatMap { $0 > 0 ? $0 : nil }
+        account = Self.text(c, .account)
+        folder = Self.text(c, .folder)
+        command = Self.text(c, .command)
+        ports = (try? c.decodeIfPresent(Lossy<ListeningPort>.self, forKey: .ports))?.items ?? []
+        pr = try? c.decodeIfPresent(PullRequest.self, forKey: .pr)
+        cost = try? c.decodeIfPresent(SessionCost.self, forKey: .cost)
+    }
+
+    /// A string field, absent when empty or of another type.
+    private static func text(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> String? {
+        (try? c.decodeIfPresent(String.self, forKey: key)).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(project, forKey: .project)
+        try c.encode(title, forKey: .title)
+        try c.encode(claude, forKey: .claude)
+        try c.encode(state, forKey: .state)
+        try c.encodeIfPresent(waitingFor, forKey: .waitingFor)
+        try c.encode(createdAt, forKey: .createdAt)
+        try c.encode(section, forKey: .section)
+        try c.encodeIfPresent(color, forKey: .color)
+        if starting { try c.encode(true, forKey: .starting) }
+        if unread { try c.encode(true, forKey: .unread) }
+        try c.encodeIfPresent(detail, forKey: .detail)
+        try c.encodeIfPresent(permission, forKey: .permission)
+        try c.encodeIfPresent(wait, forKey: .wait)
+        try c.encodeIfPresent(lastMessageAt, forKey: .lastMessageAt)
+        try c.encodeIfPresent(model, forKey: .model)
+        try c.encodeIfPresent(contextPct, forKey: .contextPct)
+        try c.encodeIfPresent(mode, forKey: .mode)
+        try c.encodeIfPresent(agents, forKey: .agents)
+        try c.encodeIfPresent(account, forKey: .account)
+        try c.encodeIfPresent(folder, forKey: .folder)
+        try c.encodeIfPresent(command, forKey: .command)
+        if !ports.isEmpty { try c.encode(ports, forKey: .ports) }
+        try c.encodeIfPresent(pr, forKey: .pr)
+        try c.encodeIfPresent(cost, forKey: .cost)
+    }
+
+    /// The wait to repeat in `answer` while this session waits for a permission the list can grant or refuse.
+    public var answerableWait: String? {
+        guard state == .waiting, waitingFor == .permission, let wait else { return nil }
+        return wait
+    }
+}
+
+/// A Claude session Atelier offers to resume (protocol §6.1 `resumables`).
+public struct Resumable: Codable, Sendable, Hashable, Identifiable {
+    public var id: String
+    public var project: String
+    public var title: String
+    public var color: String?
+    /// Milliseconds since 1970.
+    public var endedAt: Double
+    public var lastMessageAt: Double?
+    public var account: String?
+
+    public init(id: String, project: String, title: String, color: String? = nil, endedAt: Double,
+                lastMessageAt: Double? = nil, account: String? = nil) {
+        self.id = id
+        self.project = project
+        self.title = title
+        self.color = color
+        self.endedAt = endedAt
+        self.lastMessageAt = lastMessageAt
+        self.account = account
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, project, title, color, endedAt, lastMessageAt, account }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        project = try c.decode(String.self, forKey: .project)
+        title = try c.decode(String.self, forKey: .title)
+        color = (try? c.decodeIfPresent(String.self, forKey: .color)).flatMap { RGB(hex: $0) == nil ? nil : $0 }
+        endedAt = (try? c.decodeIfPresent(Double.self, forKey: .endedAt)) ?? 0
+        lastMessageAt = try? c.decodeIfPresent(Double.self, forKey: .lastMessageAt)
+        account = (try? c.decodeIfPresent(String.self, forKey: .account)).flatMap { $0.isEmpty ? nil : $0 }
+    }
+}
+
+/// How a project's sidebar is arranged, as its window last showed it (protocol §6.1 `layout`, §6.5).
+public struct Layout: Codable, Sendable, Hashable {
+    public struct Order: Codable, Sendable, Hashable {
+        public var sessions: [String]
+        public var terminals: [String]
+
+        public init(sessions: [String] = [], terminals: [String] = []) {
+            self.sessions = sessions
+            self.terminals = terminals
+        }
+
+        private enum CodingKeys: String, CodingKey { case sessions, terminals }
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            sessions = (try? c.decodeIfPresent([String].self, forKey: .sessions)) ?? []
+            terminals = (try? c.decodeIfPresent([String].self, forKey: .terminals)) ?? []
+        }
+    }
+
+    /// A workspace (no `parent`) or one of its activities.
+    public struct Place: Codable, Sendable, Hashable, Identifiable {
+        public var id: String
+        public var name: String
+        /// 1…8; nil for a color this version doesn't know.
+        public var color: Int?
+        public var folder: String?
+        /// The workspace an activity belongs to.
+        public var parent: String?
+        /// Whether its group starts open.
+        public var open: Bool
+
+        public init(id: String, name: String, color: Int?, folder: String? = nil, parent: String? = nil,
+                    open: Bool = true) {
+            self.id = id
+            self.name = name
+            self.color = color
+            self.folder = folder
+            self.parent = parent
+            self.open = open
+        }
+
+        private enum CodingKeys: String, CodingKey { case id, name, color, folder, parent, open }
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = try c.decode(String.self, forKey: .id)
+            name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
+            color = Palette.index(try? c.decodeIfPresent(Int.self, forKey: .color))
+            folder = (try? c.decodeIfPresent(String.self, forKey: .folder)).flatMap { $0.isEmpty ? nil : $0 }
+            parent = (try? c.decodeIfPresent(String.self, forKey: .parent)).flatMap { $0.isEmpty ? nil : $0 }
+            open = (try? c.decodeIfPresent(Bool.self, forKey: .open)) ?? true
+        }
+    }
+
+    public struct Workspaces: Codable, Sendable, Hashable {
+        /// The place in front.
+        public var active: String
+        /// Whether Atelier shows activities.
+        public var activities: Bool
+        /// In sidebar order.
+        public var places: [Place]
+        /// Row id (session, terminal or resumable) → place id.
+        public var members: [String: String]
+
+        public init(active: String, activities: Bool, places: [Place], members: [String: String] = [:]) {
+            self.active = active
+            self.activities = activities
+            self.places = places
+            self.members = members
+        }
+
+        private enum CodingKeys: String, CodingKey { case active, activities, places, members }
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            active = (try? c.decodeIfPresent(String.self, forKey: .active)) ?? ""
+            activities = (try? c.decodeIfPresent(Bool.self, forKey: .activities)) ?? false
+            places = (try? c.decodeIfPresent(Lossy<Place>.self, forKey: .places))?.items ?? []
+            members = (try? c.decodeIfPresent([String: String].self, forKey: .members)) ?? [:]
+        }
+    }
+
+    public var groupByState: Bool
+    /// Session, terminal and resumable ids, in pin order.
+    public var pins: [String]
+    public var order: Order
+    /// Absent when workspaces are off in that project.
+    public var workspaces: Workspaces?
+
+    public init(groupByState: Bool = true, pins: [String] = [], order: Order = Order(),
+                workspaces: Workspaces? = nil) {
+        self.groupByState = groupByState
+        self.pins = pins
+        self.order = order
+        self.workspaces = workspaces
+    }
+
+    private enum CodingKeys: String, CodingKey { case groupByState, pins, order, workspaces }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        // Atelier groups by state unless told otherwise.
+        groupByState = (try? c.decodeIfPresent(Bool.self, forKey: .groupByState)) ?? true
+        pins = (try? c.decodeIfPresent([String].self, forKey: .pins)) ?? []
+        order = (try? c.decodeIfPresent(Order.self, forKey: .order)) ?? Order()
+        workspaces = try? c.decodeIfPresent(Workspaces.self, forKey: .workspaces)
+    }
+}
+
+/// A Claude account and its limits (protocol §6.1 `usage`).
+public struct Account: Codable, Sendable, Hashable, Identifiable {
+    public struct Window: Codable, Sendable, Hashable {
+        /// 0…100.
+        public var pct: Double
+        /// Milliseconds since 1970.
+        public var resetsAt: Double
+
+        public init(pct: Double, resetsAt: Double) {
+            self.pct = pct
+            self.resetsAt = resetsAt
+        }
+
+        private enum CodingKeys: String, CodingKey { case pct, resetsAt }
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            pct = min(max(try c.decode(Double.self, forKey: .pct), 0), 100)
+            resetsAt = try c.decode(Double.self, forKey: .resetsAt)
+        }
+    }
+
+    public var id: String
+    public var name: String
+    /// 1…8 (`--person-1…8`); nil without a color.
+    public var color: Int?
+    public var isDefault: Bool
+    public var fiveHour: Window?
+    public var sevenDay: Window?
+    public var updatedAt: Double?
+
+    public init(id: String, name: String, color: Int? = nil, isDefault: Bool = false, fiveHour: Window? = nil,
+                sevenDay: Window? = nil, updatedAt: Double? = nil) {
+        self.id = id
+        self.name = name
+        self.color = color
+        self.isDefault = isDefault
+        self.fiveHour = fiveHour
+        self.sevenDay = sevenDay
+        self.updatedAt = updatedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, color, isDefault = "default", fiveHour, sevenDay, updatedAt
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
+        color = Palette.index(try? c.decodeIfPresent(Int.self, forKey: .color))
+        isDefault = (try? c.decodeIfPresent(Bool.self, forKey: .isDefault)) ?? false
+        fiveHour = try? c.decodeIfPresent(Window.self, forKey: .fiveHour)
+        sevenDay = try? c.decodeIfPresent(Window.self, forKey: .sevenDay)
+        updatedAt = try? c.decodeIfPresent(Double.self, forKey: .updatedAt)
+    }
+
+    /// Whether either window is still running at `now` (ms): an account whose windows all reset has no data.
+    public func hasUsage(at now: Double) -> Bool {
+        (fiveHour.map { $0.resetsAt > now } ?? false) || (sevenDay.map { $0.resetsAt > now } ?? false)
+    }
+}
+
+/// A `#RRGGBB` color as a 24-bit value.
+public struct RGB: Sendable, Hashable {
+    public var value: UInt32
+
+    public init?(hex: String) {
+        guard hex.count == 7, hex.first == "#", let value = UInt32(hex.dropFirst(), radix: 16) else { return nil }
+        self.value = value
+    }
+}
+
+/// An array that drops the elements it can't read instead of failing whole.
+struct Lossy<Element: Decodable>: Decodable {
+    var items: [Element]
+
+    /// Reads any JSON value as nothing, so the container moves past an element it couldn't read.
+    private struct Skip: Decodable {
+        init(from decoder: any Decoder) throws {}
+    }
+
+    init(from decoder: any Decoder) throws {
+        var container = try decoder.unkeyedContainer()
+        var items: [Element] = []
+        while !container.isAtEnd {
+            if let item = try? container.decode(Element.self) {
+                items.append(item)
+            } else if (try? container.decode(Skip.self)) == nil {
+                break
+            }
+        }
+        self.items = items
     }
 }
 
@@ -142,6 +610,16 @@ public struct HostInfo: Codable, Sendable, Hashable {
 public enum SessionKind: String, Codable, Sendable, Hashable, CaseIterable {
     case claude
     case terminal
+}
+
+/// A permission answer (protocol §6.2 `answer`).
+public enum PermissionChoice: String, Codable, Sendable, Hashable {
+    case allow, deny
+}
+
+/// The APNs environment a build registers for (protocol §6.2 `push`).
+public enum PushEnvironment: String, Codable, Sendable, Hashable {
+    case sandbox, production
 }
 
 public struct TerminalSize: Sendable, Hashable, Codable, CustomStringConvertible {

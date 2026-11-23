@@ -40,7 +40,7 @@ struct ComputerConnectionTests {
         link.comeOnline()
         #expect(await eventually { connection.status == .online })
         #expect(!connection.hasState)
-        link.host(.state(projects: Self.projects, sessions: Self.sessions))
+        link.host(.state(projects: Self.projects, sessions: Self.sessions, resumables: []))
         #expect(await eventually { connection.hasState })
         #expect(connection.projects == Self.projects)
         #expect(connection.sessions == Self.sessions)
@@ -68,7 +68,7 @@ struct ComputerConnectionTests {
         connection.start()
         let first = try #require(await factory.link(1))
         first.comeOnline()
-        first.host(.state(projects: Self.projects, sessions: Self.sessions))
+        first.host(.state(projects: Self.projects, sessions: Self.sessions, resumables: []))
         #expect(await eventually { connection.hasState })
         first.emit(.closed(.network("lost")))
         #expect(await eventually { if case .retrying = connection.status { true } else { false } })
@@ -144,7 +144,7 @@ struct ComputerConnectionTests {
         #expect(await eventually { connection.status == .online })
         async let created = connection.create(project: "p1", kind: .claude)
         #expect(await eventually { !link.sent.isEmpty })
-        guard case .create(let rid, "p1", .claude)? = link.sent.last else {
+        guard case .create(let rid, "p1", .claude, nil, nil)? = link.sent.last else {
             Issue.record("expected create, got \(link.sent)")
             return
         }
@@ -163,7 +163,7 @@ struct ComputerConnectionTests {
 
         let refused = Task { try await connection.create(project: "p1", kind: .terminal) }
         #expect(await eventually { !link.sent.isEmpty })
-        guard case .create(let rid, _, _)? = link.sent.last else { Issue.record("no create"); return }
+        guard case .create(let rid, _, _, _, _)? = link.sent.last else { Issue.record("no create"); return }
         link.host(.error(rid: rid, code: .busy, message: "Too many sessions"))
         await #expect(throws: RequestError.host(code: .busy, message: "Too many sessions")) { try await refused.value }
 
@@ -183,7 +183,7 @@ struct ComputerConnectionTests {
         #expect(await eventually { connection.status == .online })
         let created = Task { try await connection.create(project: "p1", kind: .claude) }
         #expect(await eventually { !link.sent.isEmpty })
-        guard case .create(let rid, _, _)? = link.sent.last else { Issue.record("no create"); return }
+        guard case .create(let rid, _, _, _, _)? = link.sent.last else { Issue.record("no create"); return }
         link.host(.error(rid: 0, code: .invalid, message: "Not attached"))
         link.host(.created(rid: rid, id: "t9"))
         #expect(try await created.value == "t9")
@@ -194,6 +194,157 @@ struct ComputerConnectionTests {
         let factory = ScriptedLinkFactory()
         let connection = Self.connection(factory)
         await #expect(throws: RequestError.notConnected) { try await connection.create(project: "p1", kind: .claude) }
+    }
+
+    static func online() async throws -> (ComputerConnection, ScriptedLink) {
+        let factory = ScriptedLinkFactory()
+        let connection = Self.connection(factory)
+        connection.start()
+        let link = try #require(await factory.link(1))
+        link.comeOnline()
+        #expect(await eventually { connection.status == .online })
+        return (connection, link)
+    }
+
+    @Test("keeps resumables, each project's layout and the accounts' usage")
+    func sidebarState() async throws {
+        let (connection, link) = try await Self.online()
+        let resumable = Resumable(id: "r1", project: "p1", title: "Old", endedAt: 5)
+        link.host(.state(projects: Self.projects, sessions: Self.sessions, resumables: [resumable]))
+        let layout = Layout(groupByState: false, pins: ["t2"])
+        link.host(.layout(project: "p1", layout: layout))
+        link.host(.usage(accounts: [Account(id: "a", name: "Personal", isDefault: true)]))
+        #expect(await eventually { !connection.accounts.isEmpty })
+        #expect(connection.resumables == [resumable])
+        #expect(connection.layouts["p1"] == layout)
+        #expect(connection.accounts.map(\.id) == ["a"])
+        let arrangement = connection.arrangement(for: Self.projects[0])
+        #expect(arrangement.groups[0].sections.map(\.kind) == [.sessions, .resume, .terminals])
+        #expect(arrangement.groups[0].sections[2].rows.first?.isPinned == true)
+
+        link.host(.layout(project: "p1", layout: nil))
+        #expect(await eventually { connection.layouts["p1"] == nil })
+        #expect(connection.arrangement(for: Self.projects[0]).groups[0].sections.first?.kind == .needs)
+    }
+
+    @Test("notes when each row entered its section, with its own clock")
+    func entered() async throws {
+        let factory = ScriptedLinkFactory()
+        let clock = TestClock(1000)
+        let connection = ComputerConnection(
+            record: VaultRecord(computer: Self.computer, deviceKey: Data(repeating: 1, count: 32)), factory: factory,
+            deviceHello: DeviceHello(name: "iPhone", model: "iPhone17,1", app: "1.0.0"), now: { clock.now },
+            onComputerChanged: { _ in })
+        connection.start()
+        let link = try #require(await factory.link(1))
+        link.comeOnline()
+        link.host(.state(projects: Self.projects, sessions: Self.sessions, resumables: []))
+        #expect(await eventually { connection.hasState })
+        #expect(connection.sectionEntries["t1"] == SectionTracker.Entry(section: .needs, at: 1000))
+        clock.now = 5000
+        var moved = Self.sessions
+        moved[0].state = .running
+        moved[0].section = .working
+        link.host(.state(projects: Self.projects, sessions: moved, resumables: []))
+        #expect(await eventually { connection.sectionEntries["t1"]?.section == .working })
+        #expect(connection.sectionEntries["t1"]?.at == 5000)
+        #expect(connection.sectionEntries["t2"]?.at == 1000)
+    }
+
+    @Test("Allow and Deny repeat the row's wait; a changed request comes back as the host's error")
+    func answer() async throws {
+        let (connection, link) = try await Self.online()
+        let session = Session(id: "t1", project: "p1", title: "Refactor", claude: true, state: .waiting,
+                              waitingFor: .permission, createdAt: 1, permission: "Bash npm test", wait: "w-1")
+        let allowed = Task { try await connection.answer(session, .allow) }
+        #expect(await eventually { !link.sent.isEmpty })
+        guard case .answer(let rid, "t1", "w-1", .allow)? = link.sent.last else {
+            Issue.record("expected answer, got \(link.sent)")
+            return
+        }
+        link.host(.ok(rid: rid))
+        try await allowed.value
+
+        let denied = Task { try await connection.answer(session, .deny) }
+        #expect(await eventually { link.sent.count == 2 })
+        guard case .answer(let rid2, "t1", "w-1", .deny)? = link.sent.last else { Issue.record("no deny"); return }
+        link.host(.error(rid: rid2, code: .busy, message: "The request changed"))
+        await #expect(throws: RequestError.host(code: .busy, message: "The request changed")) { try await denied.value }
+
+        // A row that isn't waiting for a permission has nothing to answer.
+        var question = session
+        question.waitingFor = .question
+        await #expect(throws: RequestError.unexpectedReply) { try await connection.answer(question, .allow) }
+        #expect(link.sent.count == 2)
+    }
+
+    @Test("rename, close, resume and dismiss")
+    func rowActions() async throws {
+        let (connection, link) = try await Self.online()
+        let renamed = Task { try await connection.rename("t1", to: "Docs pass") }
+        #expect(await eventually { link.sent.count == 1 })
+        guard case .rename(let rid, "t1", "Docs pass")? = link.sent.last else { Issue.record("no rename"); return }
+        link.host(.ok(rid: rid))
+        try await renamed.value
+
+        let closed = Task { try await connection.close("t1") }
+        #expect(await eventually { link.sent.count == 2 })
+        guard case .close(let rid2, "t1")? = link.sent.last else { Issue.record("no close"); return }
+        link.host(.ok(rid: rid2))
+        try await closed.value
+
+        let resumed = Task { try await connection.resume("r1") }
+        #expect(await eventually { link.sent.count == 3 })
+        guard case .resume(let rid3, "r1")? = link.sent.last else { Issue.record("no resume"); return }
+        link.host(.created(rid: rid3, id: "t7"))
+        #expect(try await resumed.value == "t7")
+
+        let dismissed = Task { try await connection.dismiss("r2") }
+        #expect(await eventually { link.sent.count == 4 })
+        guard case .dismiss(let rid4, "r2")? = link.sent.last else { Issue.record("no dismiss"); return }
+        link.host(.ok(rid: rid4))
+        try await dismissed.value
+
+        let created = Task { try await connection.create(project: "p1", kind: .claude, place: "w2", account: "a-work") }
+        #expect(await eventually { link.sent.count == 5 })
+        guard case .create(let rid5, "p1", .claude, "w2", "a-work")? = link.sent.last else { Issue.record("no create"); return }
+        link.host(.created(rid: rid5, id: "t8"))
+        #expect(try await created.value == "t8")
+    }
+
+    @Test("every time the computer comes online, the app hears of it (to register for push)")
+    func onOnline() async throws {
+        let factory = ScriptedLinkFactory()
+        let connection = Self.connection(factory)
+        var count = 0
+        connection.onOnline = { _ in count += 1 }
+        connection.start()
+        let first = try #require(await factory.link(1))
+        first.comeOnline()
+        #expect(await eventually { count == 1 })
+        first.emit(.closed(.network("lost")))
+        let second = try #require(await factory.link(2))
+        second.comeOnline()
+        #expect(await eventually { count == 2 })
+
+        let registered = Task {
+            try await connection.registerPush(PushRegistration(token: "ab", environment: .sandbox, key: "k"))
+        }
+        #expect(await eventually { !second.sent.isEmpty })
+        guard case .push(let rid, let registration?)? = second.sent.last else { Issue.record("no push"); return }
+        #expect(registration.token == "ab")
+        second.host(.ok(rid: rid))
+        try await registered.value
+    }
+}
+
+/// A clock a test moves by hand (milliseconds since 1970).
+@MainActor
+final class TestClock {
+    var now: Double
+
+    init(_ now: Double) {
+        self.now = now
     }
 }
 

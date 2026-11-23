@@ -1,0 +1,265 @@
+import CryptoKit
+import Foundation
+import Security
+import Synchronization
+
+/// The key a computer seals this device's notifications with (protocol §7): 32 random bytes, one per paired
+/// computer, never leaving the device but in the `push` registration to that computer.
+public struct PushKey: Sendable, Hashable {
+    public let bytes: Data
+
+    public init?(bytes: Data) {
+        guard bytes.count == 32 else { return nil }
+        // Zero-based: CryptoKit traps on a slice.
+        self.bytes = Data(bytes)
+    }
+
+    public init?(encoded: String) {
+        guard let bytes = Base64URL.decode(encoded) else { return nil }
+        self.init(bytes: bytes)
+    }
+
+    public static func generate() -> PushKey {
+        PushKey(bytes: SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) })!
+    }
+
+    /// base64url, as `push` sends it.
+    public var encoded: String { Base64URL.encode(bytes) }
+
+    /// `b64url(SHA-256("atelier-push-v1" ‖ pushKey)[0..8])`: how a notification names its key without giving it away.
+    public var keyId: String {
+        let digest = SHA256.hash(data: Data(PushSeal.label.utf8) + bytes)
+        return Base64URL.encode(Data(digest.prefix(8)))
+    }
+}
+
+/// What a notification says, once opened (protocol §7).
+public struct PushNotice: Codable, Sendable, Hashable {
+    public enum Kind: Sendable, Hashable, Codable {
+        case waiting, done, error
+        case other(String)
+
+        public init(from decoder: any Decoder) throws {
+            switch try decoder.singleValueContainer().decode(String.self) {
+            case "waiting": self = .waiting
+            case "done": self = .done
+            case "error": self = .error
+            case let other: self = .other(other)
+            }
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.singleValueContainer()
+            switch self {
+            case .waiting: try container.encode("waiting")
+            case .done: try container.encode("done")
+            case .error: try container.encode("error")
+            case .other(let value): try container.encode(value)
+            }
+        }
+    }
+
+    public var kind: Kind
+    public var title: String
+    /// The project's name.
+    public var subtitle: String
+    public var body: String
+    /// The project's id: notifications are threaded by it.
+    public var project: String
+    /// The terminal's id: a tap opens it.
+    public var id: String
+    /// Milliseconds since 1970.
+    public var at: Double
+
+    public init(kind: Kind, title: String, subtitle: String, body: String, project: String, id: String, at: Double) {
+        self.kind = kind
+        self.title = title
+        self.subtitle = subtitle
+        self.body = body
+        self.project = project
+        self.id = id
+        self.at = at
+    }
+
+    private enum CodingKeys: String, CodingKey { case kind, title, subtitle, body, project, id, at }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = (try? c.decodeIfPresent(Kind.self, forKey: .kind)) ?? .other("")
+        title = try c.decode(String.self, forKey: .title)
+        subtitle = (try? c.decodeIfPresent(String.self, forKey: .subtitle)) ?? ""
+        body = try c.decode(String.self, forKey: .body)
+        project = try c.decode(String.self, forKey: .project)
+        id = try c.decode(String.self, forKey: .id)
+        at = (try? c.decodeIfPresent(Double.self, forKey: .at)) ?? 0
+    }
+}
+
+/// `p = b64url(nonce ‖ AES-256-GCM(pushKey, nonce, plaintext, aad = "atelier-push-v1" ‖ keyId))`, the tag after the
+/// ciphertext (protocol §7).
+public enum PushSeal {
+    static let label = "atelier-push-v1"
+    private static let nonceLength = 12
+    private static let tagLength = 16
+
+    public enum Failure: Error, Equatable, Sendable {
+        /// Not base64url, or too short to hold a nonce and a tag.
+        case malformed
+        /// Another key, or an altered payload.
+        case notAuthentic
+        /// Authentic, but not a notice this version can read.
+        case unreadable
+    }
+
+    private static func aad(_ key: PushKey) -> Data {
+        Data((label + key.keyId).utf8)
+    }
+
+    public static func open(_ p: String, key: PushKey) throws -> PushNotice {
+        guard let bytes = Base64URL.decode(p), bytes.count >= nonceLength + tagLength else { throw Failure.malformed }
+        let plaintext: Data
+        do {
+            let box = try AES.GCM.SealedBox(
+                nonce: AES.GCM.Nonce(data: Data(bytes.prefix(nonceLength))),
+                ciphertext: Data(bytes.dropFirst(nonceLength).dropLast(tagLength)),
+                tag: Data(bytes.suffix(tagLength)))
+            plaintext = try AES.GCM.open(box, using: SymmetricKey(data: key.bytes), authenticating: aad(key))
+        } catch {
+            throw Failure.notAuthentic
+        }
+        do {
+            return try JSONDecoder().decode(PushNotice.self, from: plaintext)
+        } catch {
+            throw Failure.unreadable
+        }
+    }
+
+    /// What the computer does; here for the fake host and the tests.
+    public static func seal(_ plaintext: Data, key: PushKey, nonce: Data? = nil) throws -> String {
+        let nonce = try nonce.map { try AES.GCM.Nonce(data: Data($0)) } ?? AES.GCM.Nonce()
+        let box = try AES.GCM.seal(Data(plaintext), using: SymmetricKey(data: key.bytes), nonce: nonce,
+                                   authenticating: aad(key))
+        return Base64URL.encode(Data(nonce) + box.ciphertext + box.tag)
+    }
+}
+
+/// Each paired computer's push key, where the notification service extension can read it.
+public protocol PushKeyStore: Sendable {
+    /// The computer's key, made the first time it's asked for.
+    func key(for computer: UUID) throws -> PushKey
+    /// The key a notification names, and whose it is.
+    func find(keyId: String) throws -> (computer: UUID, key: PushKey)?
+    /// Unpairing forgets the key.
+    func delete(for computer: UUID) throws
+}
+
+/// Push keys in the Keychain, one generic-password item per computer, in a group the app and its notification
+/// service extension share. Readable after the first unlock (notifications arrive while the phone is locked), never
+/// synced or restored to another device.
+public struct KeychainPushKeyStore: PushKeyStore {
+    public static let defaultService = "app.atelier.ios.push"
+    public let service: String
+    /// The keychain access group shared with the extension; nil uses the app's default group.
+    public let accessGroup: String?
+
+    public init(service: String = KeychainPushKeyStore.defaultService, accessGroup: String?) {
+        self.service = service
+        self.accessGroup = accessGroup
+    }
+
+    private var baseQuery: [String: Any] {
+        var query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                    kSecAttrService as String: service,
+                                    kSecUseDataProtectionKeychain as String: true]
+        if let accessGroup { query[kSecAttrAccessGroup as String] = accessGroup }
+        return query
+    }
+
+    public func key(for computer: UUID) throws -> PushKey {
+        var query = baseQuery
+        query[kSecAttrAccount as String] = computer.uuidString
+        query[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecSuccess, let data = result as? Data, let key = PushKey(bytes: data) { return key }
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw VaultError.keychain(status) }
+        if status == errSecSuccess { try delete(for: computer) }
+
+        let key = PushKey.generate()
+        var add = baseQuery
+        add[kSecAttrAccount as String] = computer.uuidString
+        add[kSecValueData as String] = key.bytes
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        add[kSecAttrSynchronizable as String] = false
+        add[kSecAttrLabel as String] = "Atelier notifications"
+        let added = SecItemAdd(add as CFDictionary, nil)
+        guard added == errSecSuccess else { throw VaultError.keychain(added) }
+        return key
+    }
+
+    public func find(keyId: String) throws -> (computer: UUID, key: PushKey)? {
+        var query = baseQuery
+        query[kSecMatchLimit as String] = kSecMatchLimitAll
+        query[kSecReturnAttributes as String] = true
+        query[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess else { throw VaultError.keychain(status) }
+        for item in result as? [[String: Any]] ?? [] {
+            guard let account = item[kSecAttrAccount as String] as? String, let computer = UUID(uuidString: account),
+                  let data = item[kSecValueData as String] as? Data, let key = PushKey(bytes: data),
+                  key.keyId == keyId else { continue }
+            return (computer, key)
+        }
+        return nil
+    }
+
+    public func delete(for computer: UUID) throws {
+        var query = baseQuery
+        query[kSecAttrAccount as String] = computer.uuidString
+        let status = SecItemDelete(query as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw VaultError.keychain(status) }
+    }
+
+    /// Removes every key of this service (tests use a service of their own).
+    func deleteAll() throws {
+        let status = SecItemDelete(baseQuery as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw VaultError.keychain(status) }
+    }
+
+    /// The items' attributes, for tests that check how they're stored.
+    func attributes() throws -> [[String: Any]] {
+        var query = baseQuery
+        query[kSecMatchLimit as String] = kSecMatchLimitAll
+        query[kSecReturnAttributes as String] = true
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        guard status == errSecSuccess else { throw VaultError.keychain(status) }
+        return result as? [[String: Any]] ?? []
+    }
+}
+
+/// Push keys that live as long as the process: tests, previews and the fake host.
+public final class InMemoryPushKeyStore: PushKeyStore {
+    private let keys = Mutex<[UUID: PushKey]>([:])
+
+    public init() {}
+
+    public func key(for computer: UUID) throws -> PushKey {
+        keys.withLock { keys in
+            if let key = keys[computer] { return key }
+            let key = PushKey.generate()
+            keys[computer] = key
+            return key
+        }
+    }
+
+    public func find(keyId: String) throws -> (computer: UUID, key: PushKey)? {
+        keys.withLock { keys in keys.first { $0.value.keyId == keyId }.map { ($0.key, $0.value) } }
+    }
+
+    public func delete(for computer: UUID) throws {
+        _ = keys.withLock { $0.removeValue(forKey: computer) }
+    }
+}
