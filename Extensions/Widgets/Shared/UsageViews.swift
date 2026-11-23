@@ -5,21 +5,28 @@ import WidgetKit
 // Claude usage: the five-hour and seven-day limits of an account, as rings (small) or bars for two accounts
 // (medium), each with the time left until it resets. A window that is not known shows "—"; amber from 80%.
 
-private extension Account {
+extension Account {
     /// Whether the computer reported either limit.
     var hasLimits: Bool { fiveHour != nil || sevenDay != nil }
 }
 
-private extension WidgetSnapshot {
+extension WidgetSnapshot {
     /// The accounts a usage widget can show: those with a limit, the default one first.
     var usageAccounts: [Account] {
         let shown = accounts.filter(\.hasLimits)
         return shown.filter(\.isDefault) + shown.filter { !$0.isDefault }
     }
+
+    /// The account a usage widget shows first: the one it was set up with while that reported a limit, else the
+    /// default one, else the first that reported a limit.
+    func usageAccount(preferring id: String?) -> Account? {
+        if let id, let chosen = accounts.first(where: { $0.id == id && $0.hasLimits }) { return chosen }
+        return defaultAccount.flatMap { $0.hasLimits ? $0 : nil } ?? usageAccounts.first
+    }
 }
 
 /// How a window draws: the fill (the brand gradient, amber from 80%), and its numbers.
-private struct UsageWindow {
+struct UsageWindow {
     let label: String
     let window: Account.Window?
     let date: Date
@@ -93,8 +100,7 @@ struct UsageSmall: View {
     }
 
     private func content(_ snapshot: WidgetSnapshot) -> some View {
-        // The default account, or the first that reported a limit when the default one hasn't.
-        let account = snapshot.defaultAccount.flatMap { $0.hasLimits ? $0 : nil } ?? snapshot.usageAccounts.first
+        let account = snapshot.usageAccount(preferring: entry.account)
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 WidgetLabel("Usage")
@@ -167,7 +173,9 @@ struct UsageMedium: View {
     }
 
     private func content(_ snapshot: WidgetSnapshot) -> some View {
-        let accounts = Array(snapshot.usageAccounts.prefix(2))
+        // The one it was set up with first, then the others that reported a limit.
+        let first = snapshot.usageAccount(preferring: entry.account)
+        let accounts = Array(([first].compactMap { $0 } + snapshot.usageAccounts.filter { $0.id != first?.id }).prefix(2))
         return VStack(alignment: .leading, spacing: 12) {
             header(accounts, snapshot)
             if accounts.isEmpty {

@@ -24,10 +24,12 @@ final class NotificationService: UNNotificationServiceExtension {
             content.body = opened.notice.body
             content.threadIdentifier = opened.threadIdentifier
             content.userInfo.merge(opened.routeInfo) { _, new in new }
-            // Keeps the widgets current while the app is closed; a failure here never costs the notification.
+            // Keeps the widgets and the Needs you control current while the app is closed; a failure here never costs
+            // the notification.
             if let store = WidgetStore.shared,
                (try? store.patch(with: opened.notice, now: Date())) == true {
                 WidgetCenter.shared.reloadAllTimelines()
+                ControlCenter.shared.reloadAllControls()
             }
         }
         contentHandler(content)

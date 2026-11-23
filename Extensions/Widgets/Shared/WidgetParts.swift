@@ -18,6 +18,8 @@ struct SnapshotEntry: TimelineEntry {
     var pinned: String?
     /// The tiles a New session widget shows; nil: Claude in the first projects (`defaultShortcuts`).
     var shortcuts: [LaunchShortcut]?
+    /// The account a Claude usage widget shows first (its id); nil: the default one.
+    var account: String?
 }
 
 enum WidgetKind {

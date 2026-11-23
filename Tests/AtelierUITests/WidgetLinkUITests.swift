@@ -107,6 +107,17 @@ final class WidgetLinkUITests: XCTestCase {
         shot("31-link-new")
     }
 
+    /// Shortcuts, Siri, a control or the Action button run Start a session: the app opens and starts it as a link does
+    /// (here the intent runs in the app as it launches, as the system runs it there).
+    func testStartSessionIntentOpensANewSession() {
+        launch(["-RunStartSessionIntent", "p-notes"])
+        waitFor(element("terminal"), timeout: 10)
+        waitUntil({ self.element("terminal-title").label.contains("New session") }, "not the new session's terminal")
+        waitUntil({ (self.element("terminal").value as? String)?.contains("Claude Code · notes") == true },
+                  "the new session's screen didn't show")
+        shot("33-intent-new")
+    }
+
     /// "Other…" on a widget opens `atelier://new` without a project: the app asks, in the New session sheet, and
     /// starts nothing by itself.
     func testNewLinkWithoutProjectOpensTheSheet() throws {

@@ -70,6 +70,8 @@ final class WidgetGalleryUITests: XCTestCase {
         let question = widget("gallery-needs-you-medium-question")
         XCTAssertTrue(shows("Cap the retry backoff", in: question))
         XCTAssertTrue(question.links["Answer"].exists)
+        // The arrow is a button that moves on to the next request in the widget itself, without opening the app.
+        XCTAssertTrue(medium.buttons["Next request"].exists)
         shot("40-needs-you")
         // The cases a widget must survive, to look at: a patched request, 30 waiting with long titles, stale data,
         // nothing paired.
@@ -159,5 +161,41 @@ final class WidgetGalleryUITests: XCTestCase {
         shot("45-usage")
         reveal("gallery-usage-medium-oneAccount")
         shot("45-usage-2")
+    }
+
+    /// The Lock Screen's widgets, drawn as iOS draws them there (monochrome) on a dark wallpaper.
+    func testLockScreenAccessories() {
+        launch(section: "lock-screen")
+        // Above the clock: the counts in a line; "All clear" when nobody waits; "Pair your Mac" before any pairing.
+        XCTAssertTrue(shows("2 waiting · 2 working", in: widget("gallery-needs-you-inline-sample")))
+        XCTAssertTrue(shows("All clear", in: widget("gallery-needs-you-inline-allClear")))
+        XCTAssertTrue(shows("Pair your Mac", in: widget("gallery-needs-you-inline-empty")))
+        // Under it: the first in line, the count, New session, the overview, usage.
+        let first = widget("gallery-needs-you-rectangular-sample")
+        XCTAssertTrue(shows("Needs you · 2", in: first))
+        XCTAssertTrue(shows("Refactor the sidebar", in: first))
+        XCTAssertTrue(shows("Bash npm test", in: first))
+        XCTAssertTrue(shows("2 sessions waiting", in: widget("gallery-needs-you-circular-sample")))
+        XCTAssertTrue(shows("New session", in: widget("gallery-new-session-circular-sample")))
+        let overview = widget("gallery-overview-rectangular-sample")
+        XCTAssertTrue(shows("Studio Mac", in: overview))
+        XCTAssertTrue(shows("2 wait", in: overview))
+        XCTAssertTrue(shows("1 ready", in: overview))
+        let usage = widget("gallery-usage-rectangular-sample")
+        XCTAssertTrue(shows("34%", in: usage))
+        XCTAssertTrue(shows("61%", in: usage))
+        XCTAssertTrue(shows("No data yet", in: widget("gallery-usage-rectangular-noLimits")))
+        // While the phone is locked the counts stay. The titles and commands hide: the screenshot shows it (SwiftUI
+        // keeps a redacted text's words for accessibility, so the test can't read it).
+        XCTAssertTrue(shows("Needs you · 2", in: widget("gallery-needs-you-rectangular-locked")))
+        XCTAssertTrue(shows("2 waiting · 2 working", in: widget("gallery-needs-you-inline-locked")))
+        XCTAssertTrue(shows("2 sessions waiting", in: widget("gallery-needs-you-circular-locked")))
+        shot("46-lock-screen")
+        // The cases a Lock Screen widget must survive: all clear, 30 waiting with long titles, stale data, nothing
+        // paired.
+        reveal("gallery-needs-you-inline-crowded")
+        shot("46-lock-screen-2")
+        reveal("gallery-needs-you-inline-empty")
+        shot("46-lock-screen-3")
     }
 }

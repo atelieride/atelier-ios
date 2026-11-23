@@ -39,7 +39,7 @@ private struct LaunchTile: Identifiable {
 }
 
 /// The link of "Other…" and of a button with no project to name: the app asks.
-private func askLink(_ snapshot: WidgetSnapshot) -> URL {
+func askLink(_ snapshot: WidgetSnapshot) -> URL {
     AtelierLink.new(computer: snapshot.computer.id, project: "", kind: .claude, account: nil).url
 }
 

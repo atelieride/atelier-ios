@@ -71,6 +71,15 @@ struct StateCount: Identifiable {
 
     var id: SessionSection { section }
 
+    /// How bright its share is where widgets are drawn in one color (the Lock Screen): who needs the person most.
+    var shade: Double {
+        switch section {
+        case .needs: 0.95
+        case .working: 0.55
+        default: 0.28
+        }
+    }
+
     static func all(_ snapshot: WidgetSnapshot) -> [StateCount] {
         [StateCount(section: .needs, label: "Needs you", color: Aurora.waiting, value: snapshot.count(.needs)),
          StateCount(section: .working, label: "Working", color: Aurora.working, value: snapshot.count(.working)),
@@ -114,9 +123,12 @@ struct LaptopGlyph: Shape {
     }
 }
 
-/// The counts as one bar, each state's share in its color; an empty track when there is nothing to count.
+/// The counts as one bar, each state's share in its color (or, `monochrome`, in its shade of the text's color); an
+/// empty track when there is nothing to count.
 struct StateBar: View {
     let counts: [StateCount]
+    var monochrome = false
+    var height: CGFloat = 6
     /// The narrowest a share gets, so one session among hundreds still shows.
     private let least: CGFloat = 6
 
@@ -127,16 +139,16 @@ struct StateBar: View {
             let spare = geometry.size.width - CGFloat(max(shown.count - 1, 0)) * 3 - least * CGFloat(shown.count)
             HStack(spacing: 3) {
                 if shown.isEmpty {
-                    Capsule().fill(Aurora.widgetControl)
+                    Capsule().fill(monochrome ? Color.primary.opacity(0.2) : Aurora.widgetControl)
                 }
                 ForEach(shown) { count in
                     Capsule()
-                        .fill(count.color)
+                        .fill(monochrome ? Color.primary.opacity(count.shade) : count.color)
                         .frame(width: least + max(spare, 0) * CGFloat(count.value) / total)
                 }
             }
         }
-        .frame(height: 6)
+        .frame(height: height)
         .accessibilityHidden(true)
     }
 }

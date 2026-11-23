@@ -36,6 +36,13 @@ struct AtelierApp: App {
                     Aurora.bg0.ignoresSafeArea()
                         .onAppear {
                             if let url = options.openLinkAtLaunch { receive(url) }
+                            // Start a session and Open Needs you (Shortcuts, Siri, controls, the Action button) run
+                            // here and hand over a link, followed as a widget's tap: the one that launched the app
+                            // waits in the inbox until now.
+                            LinkInbox.shared.listen { receive($0.url) }
+                            #if DEBUG
+                            if let project = options.runStartSessionIntent { runStartSessionIntent(in: project) }
+                            #endif
                             boot()
                         }
                 }
@@ -100,6 +107,14 @@ struct AtelierApp: App {
             earlyLink = url
         }
     }
+
+    #if DEBUG
+    /// Runs Start a session in `project` as the system does for Shortcuts or a control: in the app, as it launches.
+    private func runStartSessionIntent(in project: String) {
+        let intent = StartSessionIntent(project: ProjectEntity(id: project, name: project), kind: .claude, account: nil)
+        Task { _ = try? await intent.perform() }
+    }
+    #endif
 }
 
 /// Where the app is: onboarding or sessions, the open terminal, sheets and alerts, and which groups are folded.

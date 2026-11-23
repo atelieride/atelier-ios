@@ -100,6 +100,13 @@ enum Aurora {
     static let widgetShadow = bg0.opacity(0.6)
     /// The Home Screen's corner radius for widgets (the system clips real ones itself).
     static let widgetRadius: CGFloat = 22
+    /// The Debug gallery's Lock Screen: a dark wallpaper, indigo at the top to night at the bottom, and its faded clock.
+    static let lockWallpaperTop = Color(hex: 0x17143A)
+    static let lockWallpaperBottom = Color(hex: 0x0A0A14)
+    static let lockClock = Color.white.opacity(0.28)
+    /// The disc or panel behind a Lock Screen widget there: the system draws its own on the Lock Screen
+    /// (`AccessoryWidgetBackground`), which draws nothing in the app.
+    static let lockPanel = Color.white.opacity(0.10)
 
     // Shape.
     static let radiusSmall: CGFloat = 6

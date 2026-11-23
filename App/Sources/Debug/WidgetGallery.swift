@@ -72,10 +72,15 @@ struct WidgetGallery: View {
         ]
     }
 
+    /// The Home Screen widgets shown: the section's alone, none for the Lock Screen's section, all otherwise.
     private var shown: [GalleryWidget] {
+        if section == LockScreenGallery.section { return [] }
         let one = widgets.filter { $0.id == section }
         return one.isEmpty ? widgets : one
     }
+
+    /// The Lock Screen's widgets: alone in their section, or after all the others.
+    private var showsLockScreen: Bool { section == LockScreenGallery.section || shown.count == widgets.count }
 
     var body: some View {
         ScrollView {
@@ -91,6 +96,9 @@ struct WidgetGallery: View {
                             }
                         }
                     }
+                }
+                if showsLockScreen {
+                    LockScreenGallery(now: now)
                 }
             }
             .padding(.horizontal, 19)
@@ -208,6 +216,103 @@ private struct GalleryCell: View {
                 .font(AuroraFont.ui(11, .medium, relativeTo: .caption2))
                 .foregroundStyle(Aurora.text2)
         }
+    }
+}
+
+// MARK: Lock Screen
+
+/// The Lock Screen's widgets as iOS draws them there, in one color (vibrant), on a dark wallpaper: for each case the
+/// line above the clock, then the two rows under it as the canvas lays them out (the first in line, the count and New
+/// session; the overview and usage). "locked" is the sample while the phone is locked: titles hidden, counts kept.
+private struct LockScreenGallery: View {
+    static let section = "lock-screen"
+    static let cases = ["sample", "locked", "allClear", "crowded", "stale", "noLimits", "empty"]
+
+    let now: Date
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("Lock Screen").sectionLabelStyle()
+            ForEach(Self.cases, id: \.self) { name in
+                VStack(spacing: 6) {
+                    LockScreenScene(name: name, entry: SnapshotEntry(
+                        date: now, snapshot: WidgetFixtures.named(name == "locked" ? "sample" : name, at: now)))
+                    Text(name)
+                        .font(AuroraFont.ui(11, .medium, relativeTo: .caption2))
+                        .foregroundStyle(Aurora.text2)
+                }
+            }
+        }
+    }
+}
+
+/// One Lock Screen: every accessory widget drawn from one entry, at its family's size on an iPhone 17 Pro.
+private struct LockScreenScene: View {
+    let name: String
+    let entry: SnapshotEntry
+
+    var body: some View {
+        VStack(spacing: 12) {
+            VStack(spacing: 2) {
+                cell("needs-you", .accessoryInline) { NeedsYouInline(entry: entry) }
+                if name == "sample" {
+                    // The clock the widgets sit around, as the canvas fades it.
+                    Text("9:41")
+                        .font(AuroraFont.ui(80, .semibold, relativeTo: .largeTitle))
+                        .tracking(-1.6)
+                        .foregroundStyle(Aurora.lockClock)
+                        .frame(height: 84)
+                        .accessibilityHidden(true)
+                }
+            }
+            HStack(spacing: 12) {
+                cell("needs-you", .accessoryRectangular) { NeedsYouRectangular(entry: entry) }
+                cell("needs-you", .accessoryCircular) { NeedsYouCircular(entry: entry) }
+                cell("new-session", .accessoryCircular) { LauncherCircular(entry: entry) }
+            }
+            HStack(spacing: 12) {
+                cell("overview", .accessoryRectangular) { OverviewRectangular(entry: entry) }
+                cell("usage", .accessoryRectangular) { UsageRectangular(entry: entry) }
+            }
+        }
+        .padding(.vertical, 18)
+        .frame(maxWidth: .infinity)
+        .background {
+            LockWallpaper().clipShape(RoundedRectangle(cornerRadius: Aurora.widgetRadius, style: .continuous))
+        }
+        .environment(\.widgetRenderingMode, .vibrant)
+        .redacted(reason: name == "locked" ? .privacy : [])
+    }
+
+    /// A widget at its size, found by the tests as `gallery-<widget>-<family>-<case>`.
+    private func cell(_ widget: String, _ family: WidgetFamily, @ViewBuilder _ face: () -> some View) -> some View {
+        let size = GalleryCase.size(family)
+        return face()
+            .frame(width: size.width, height: size.height)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("gallery-\(widget)-\(GalleryCase.familyName(family))-\(name)")
+    }
+}
+
+/// The canvas's Lock Screen wallpaper: indigo night, violet from the top, pink from the bottom corner.
+private struct LockWallpaper: View {
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [Aurora.lockWallpaperTop, Aurora.lockWallpaperBottom], startPoint: .top,
+                           endPoint: .bottom)
+            GeometryReader { geometry in
+                let size = geometry.size
+                EllipticalGradient(colors: [Aurora.violet.opacity(0.42), Aurora.violet.opacity(0)], center: .center,
+                                   startRadiusFraction: 0, endRadiusFraction: 0.5)
+                    .frame(width: size.width * 1.4, height: size.height * 1.1)
+                    .position(x: size.width / 2, y: 0)
+                EllipticalGradient(colors: [Aurora.pink.opacity(0.26), Aurora.pink.opacity(0)], center: .center,
+                                   startRadiusFraction: 0, endRadiusFraction: 0.5)
+                    .frame(width: size.width * 1.2, height: size.height)
+                    .position(x: size.width * 0.85, y: size.height)
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 #endif

@@ -10,25 +10,52 @@ struct SnapshotProvider: TimelineProvider {
     static let span: TimeInterval = 60 * 60
 
     func placeholder(in context: Context) -> SnapshotEntry {
-        SnapshotEntry(date: .now, snapshot: WidgetFixtures.sample)
+        Self.placeholder
     }
 
     func getSnapshot(in context: Context, completion: @escaping (SnapshotEntry) -> Void) {
-        let store = WidgetStore.shared
-        let snapshot = store?.load()
-        // The system's widget gallery shows the sample world until there is something of the person's own.
-        completion(SnapshotEntry(date: .now, snapshot: context.isPreview ? snapshot ?? WidgetFixtures.sample : snapshot,
-                                 requestIndex: store?.requestIndex ?? 0))
+        completion(Self.entry(preview: context.isPreview))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<SnapshotEntry>) -> Void) {
+        completion(Timeline(entries: Self.entries(), policy: .atEnd))
+    }
+
+    static var placeholder: SnapshotEntry { SnapshotEntry(date: .now, snapshot: WidgetFixtures.sample) }
+
+    /// What a widget shows now. The system's widget gallery shows the sample world until there is something of the
+    /// person's own.
+    static func entry(preview: Bool) -> SnapshotEntry {
+        let store = WidgetStore.shared
+        let snapshot = store?.load()
+        return SnapshotEntry(date: .now, snapshot: preview ? snapshot ?? WidgetFixtures.sample : snapshot,
+                             requestIndex: store?.requestIndex ?? 0)
+    }
+
+    /// The stored snapshot, from now to the end of the span.
+    static func entries() -> [SnapshotEntry] {
         let store = WidgetStore.shared
         let snapshot = store?.load()
         let requestIndex = store?.requestIndex ?? 0
         let now = Date()
-        let entries = stride(from: 0, through: Self.span, by: Self.step).map { offset in
+        return stride(from: 0, through: span, by: step).map { offset in
             SnapshotEntry(date: now.addingTimeInterval(offset), snapshot: snapshot, requestIndex: requestIndex)
         }
-        completion(Timeline(entries: entries, policy: .atEnd))
+    }
+}
+
+/// The timeline of a widget the person sets up (a session, shortcuts, an account): the same entries, drawn as its
+/// configuration has them.
+struct ConfiguredProvider<Configuration: SnapshotConfiguration>: AppIntentTimelineProvider {
+    func placeholder(in context: Context) -> SnapshotEntry {
+        SnapshotProvider.placeholder
+    }
+
+    func snapshot(for configuration: Configuration, in context: Context) async -> SnapshotEntry {
+        configuration.configured(SnapshotProvider.entry(preview: context.isPreview))
+    }
+
+    func timeline(for configuration: Configuration, in context: Context) async -> Timeline<SnapshotEntry> {
+        Timeline(entries: SnapshotProvider.entries().map(configuration.configured), policy: .atEnd)
     }
 }

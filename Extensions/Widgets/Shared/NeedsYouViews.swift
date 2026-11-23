@@ -1,10 +1,12 @@
+import AppIntents
 import AtelierCore
 import SwiftUI
 import WidgetKit
 
 // Needs you: how many sessions wait for the person and the first in line (small); one request at a time, with Allow
 // and Deny for a permission or Answer for a question, and an arrow to the next one (medium). "All clear" when nobody
-// waits. Every tap is a link into the app: Allow and Deny open its Face ID confirmation of that very request.
+// waits. Every tap but the arrow's is a link into the app: Allow and Deny open its Face ID confirmation of that very
+// request. The Lock Screen's Needs you widgets are in AccessoryViews.swift.
 
 /// What a waiting session asks, as the widgets show it.
 enum WaitingRequest {
@@ -68,7 +70,7 @@ enum WaitingRequest {
 }
 
 /// "3 working · 1 ready": what the rest of the computer is doing when nobody waits.
-private func restLine(_ snapshot: WidgetSnapshot) -> String {
+func restLine(_ snapshot: WidgetSnapshot) -> String {
     var parts: [String] = []
     let working = snapshot.count(.working)
     let review = snapshot.count(.review)
@@ -130,6 +132,7 @@ struct NeedsYouSmall: View {
                     .font(AuroraFont.ui(12.5, .semibold, relativeTo: .footnote))
                     .foregroundStyle(Aurora.text)
                     .lineLimit(1)
+                    .privacySensitive()
                 if snapshot.isStale(at: entry.date) {
                     // Old data: how old matters more than the command.
                     UpdatedNote(snapshot: snapshot, date: entry.date)
@@ -138,6 +141,7 @@ struct NeedsYouSmall: View {
                         .font(AuroraFont.mono(10.5, relativeTo: .caption2))
                         .foregroundStyle(Aurora.text3)
                         .lineLimit(1)
+                        .privacySensitive()
                 } else {
                     Text(request.status)
                         .font(AuroraFont.ui(11, .medium, relativeTo: .caption2))
@@ -285,6 +289,7 @@ struct NeedsYouMedium: View {
                         .font(AuroraFont.ui(14, .semibold, relativeTo: .subheadline))
                         .foregroundStyle(Aurora.text)
                         .lineLimit(1)
+                        .privacySensitive()
                     Text([project, request.status].compactMap { $0 }.joined(separator: " · "))
                         .font(AuroraFont.ui(11.5, relativeTo: .caption))
                         .foregroundStyle(Aurora.text3)
@@ -308,19 +313,21 @@ struct NeedsYouMedium: View {
     }
 }
 
-/// The arrow to the next request. Drawn only for now: the intent that moves it on comes with the configurable
-/// widgets.
+/// The arrow to the next request: it moves the widget on in place, without opening the app (`NextRequestIntent`).
 private struct NextRequestArrow: View {
     var body: some View {
-        Circle()
-            .fill(Aurora.widgetControl)
-            .overlay {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(Aurora.text2)
-            }
-            .frame(width: 22, height: 22)
-            .accessibilityLabel("Next request")
+        Button(intent: NextRequestIntent()) {
+            Circle()
+                .fill(Aurora.widgetControl)
+                .overlay {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Aurora.text2)
+                }
+                .frame(width: 22, height: 22)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Next request")
     }
 }
 
@@ -361,12 +368,14 @@ private struct RequestWell: View {
                 .foregroundStyle(Aurora.text)
                 .lineLimit(1)
                 .accessibilityLabel("Wants to run \(command)")
+                .privacySensitive()
         } else {
             Text(request.text)
                 .font(AuroraFont.ui(12.5, relativeTo: .footnote))
                 .foregroundStyle(Aurora.text)
                 .lineLimit(2)
                 .lineSpacing(0)
+                .privacySensitive()
         }
     }
 
