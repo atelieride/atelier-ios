@@ -48,6 +48,18 @@ final class AppLock {
         }
     }
 
+    /// The SF Symbol of the method `methodName` names.
+    static var methodSymbol: String {
+        let context = LAContext()
+        _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+        return switch context.biometryType {
+        case .faceID: "faceid"
+        case .touchID: "touchid"
+        case .opticID: "opticid"
+        default: "lock.fill"
+        }
+    }
+
     func didEnterBackground() {
         backgroundedAt = Date()
     }
@@ -134,7 +146,7 @@ struct LockScreen: View {
                 Button {
                     Task { await lock.unlock() }
                 } label: {
-                    Label("Unlock with \(AppLock.methodName)", systemImage: "lock.open.fill")
+                    Label("Unlock with \(AppLock.methodName)", systemImage: AppLock.methodSymbol)
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(lock.isAuthenticating)

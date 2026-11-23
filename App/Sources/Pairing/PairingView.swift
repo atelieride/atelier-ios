@@ -7,18 +7,24 @@ struct PairingView: View {
     let isModal: Bool
     @Environment(AppModel.self) private var model
     @Environment(Router.self) private var router
+    @Environment(Notifications.self) private var notifications
 
     var body: some View {
         ZStack {
             AuroraBackground()
             if let flow = model.pairing {
-                Content(flow: flow, retry: { retry(flow) }, back: back, finish: { router.pairingFinished(model: model) })
+                Content(flow: flow, retry: { retry(flow) }, back: back, finish: finish)
             } else {
                 BrandSpinner()
             }
         }
         .navigationBarBackButtonHidden(true)
         .toolbarBackground(.hidden, for: .navigationBar)
+    }
+
+    private func finish() {
+        router.pairingFinished(model: model, firstComputer: model.computers.count == 1,
+                               askNotifications: notifications.shouldAsk)
     }
 
     private func retry(_ flow: PairingFlow) {

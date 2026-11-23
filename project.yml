@@ -59,6 +59,8 @@ targets:
         INSTALL_PATH: "$(LOCAL_LIBRARY_DIR)/Frameworks"
         DYLIB_INSTALL_NAME_BASE: "@rpath"
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @loader_path/Frameworks"
+        # The notification service extension links it too.
+        APPLICATION_EXTENSION_API_ONLY: YES
 
   Atelier:
     type: application
@@ -73,12 +75,16 @@ targets:
         buildPhase: none
     dependencies:
       - target: AtelierCore
+      - target: AtelierNotifications
       - package: SwiftTerm
         product: SwiftTerm
     settings:
       base:
         PRODUCT_NAME: Atelier
         PRODUCT_BUNDLE_IDENTIFIER: app.atelier.ios
+        # Push (aps-environment) and the App Group shared with the notification service extension. Simulator builds
+        # need no team; a device build needs App IDs with both capabilities (see docs/design.md, v1.1).
+        CODE_SIGN_ENTITLEMENTS: Config/Atelier.entitlements
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Atelier
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
@@ -101,6 +107,30 @@ targets:
           INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Debug builds reach a development relay on your Mac over the local network."
         Release:
           INFOPLIST_FILE: App/Support/Info.plist
+
+  # Opens what a computer sealed for this device and shows it, threaded by project (protocol §7).
+  AtelierNotifications:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Extensions/Notifications
+        excludes:
+          - "*.plist"
+    dependencies:
+      # Embedded once, in the app; the extension finds it there.
+      - target: AtelierCore
+        embed: false
+    settings:
+      base:
+        PRODUCT_NAME: AtelierNotifications
+        PRODUCT_BUNDLE_IDENTIFIER: app.atelier.ios.notifications
+        INFOPLIST_FILE: Extensions/Notifications/Info.plist
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Atelier Notifications
+        CODE_SIGN_ENTITLEMENTS: Config/AtelierNotifications.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
 
   AtelierCoreTests:
     type: bundle.unit-test

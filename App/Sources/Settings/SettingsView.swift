@@ -5,7 +5,9 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(AppLock.self) private var lock
     @Environment(Router.self) private var router
+    @Environment(Notifications.self) private var notifications
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @State private var unpairing: PairedComputer?
     @State private var relay = ""
 
@@ -48,7 +50,7 @@ struct SettingsView: View {
 
                 Section {
                     Toggle(isOn: $lock.isEnabled) {
-                        Label("Require \(AppLock.methodName)", systemImage: "faceid")
+                        Label("Require \(AppLock.methodName)", systemImage: AppLock.methodSymbol)
                     }
                     .tint(Aurora.violet)
                     .disabled(!AppLock.canAuthenticate)
@@ -60,6 +62,33 @@ struct SettingsView: View {
                     Text(AppLock.canAuthenticate
                          ? "Asked when Atelier opens and after a minute in the background. The app switcher never shows your sessions."
                          : "Set a passcode in the Settings app to lock Atelier.")
+                }
+
+                Section {
+                    HStack {
+                        Label("Notifications", systemImage: "bell.badge")
+                        Spacer()
+                        Text(notificationState)
+                            .foregroundStyle(Aurora.text3)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("notifications-state")
+                    .listRowBackground(Aurora.bg2)
+                    if notifications.status == .notDetermined {
+                        Button("Turn On Notifications") { Task { await notifications.request() } }
+                            .foregroundStyle(Aurora.violetLight)
+                            .listRowBackground(Aurora.bg2)
+                    } else {
+                        Button("Notification Settings") {
+                            if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+                        }
+                        .foregroundStyle(Aurora.violetLight)
+                        .listRowBackground(Aurora.bg2)
+                    }
+                } header: {
+                    Text("Notifications").sectionLabelStyle()
+                } footer: {
+                    Text("Atelier on your computer chooses which events ring and rings only while you're away from it. What notifications say is encrypted for this \(UIDevice.current.model).")
                 }
 
                 if model.environment.relayPolicy.allowsLocalHTTP {
@@ -119,6 +148,14 @@ struct SettingsView: View {
         }
         .presentationBackground(Aurora.bg1)
         .onAppear { relay = model.relayForCodes }
+    }
+
+    private var notificationState: String {
+        switch notifications.status {
+        case .authorized, .provisional, .ephemeral: "On"
+        case .denied: "Off"
+        default: "Not asked"
+        }
     }
 
     private func saveRelay() {

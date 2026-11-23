@@ -1,14 +1,24 @@
 import AtelierCore
 import SwiftUI
 
-/// "+": a project and Claude session or Terminal, started exactly as Atelier's own New Session would there.
+/// Where a new session should start: chosen in the sheet, or given by the "+" that opened it.
+struct NewSessionTarget: Hashable {
+    var project: String?
+    /// A workspace or activity of the project's layout.
+    var place: String?
+}
+
+/// "+": project, then workspace or activity, then Claude session or Terminal, then account; started exactly as
+/// Atelier's own New Session would there.
 struct NewSessionSheet: View {
     let connection: ComputerConnection
-    let preselected: String?
+    let target: NewSessionTarget
     let onCreated: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var kind = SessionKind.claude
     @State private var project: String?
+    @State private var place: String?
+    @State private var account: String?
     @State private var creating = false
     @State private var error: String?
 
@@ -17,24 +27,106 @@ struct NewSessionSheet: View {
         connection.projects.filter(\.open) + connection.projects.filter { !$0.open }
     }
 
+    private var workspaces: AtelierCore.Layout.Workspaces? {
+        guard let project, let workspaces = connection.layouts[project]?.workspaces,
+              workspaces.places.contains(where: { $0.parent == nil }) else { return nil }
+        return workspaces
+    }
+
+    private struct PlaceOption: Identifiable {
+        let place: AtelierCore.Layout.Place
+        let isActivity: Bool
+        var id: String { place.id }
+    }
+
+    /// Workspaces in sidebar order, each followed by its activities when Atelier shows them.
+    private var places: [PlaceOption] {
+        guard let workspaces else { return [] }
+        var options: [PlaceOption] = []
+        for root in workspaces.places where root.parent == nil {
+            options.append(PlaceOption(place: root, isActivity: false))
+            if workspaces.activities {
+                options += workspaces.places.filter { $0.parent == root.id }
+                    .map { PlaceOption(place: $0, isActivity: true) }
+            }
+        }
+        return options
+    }
+
+    private var accounts: [Account] { connection.accounts }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Project").sectionLabelStyle().padding(.leading, 4)
-                        VStack(spacing: 0) {
-                            ForEach(Array(projects.enumerated()), id: \.element.id) { index, item in
-                                if index > 0 { Divider().overlay(Aurora.lineSoft).padding(.leading, 44) }
-                                ProjectChoice(project: item, selected: project == item.id) {
-                                    withAnimation(Aurora.fast) { project = item.id }
+                    section("Project") {
+                        ForEach(Array(projects.enumerated()), id: \.element.id) { index, item in
+                            if index > 0 { Divider().overlay(Aurora.lineSoft).padding(.leading, 44) }
+                            Choice(selected: project == item.id, id: "project-\(item.id)") {
+                                choose(project: item.id)
+                            } label: {
+                                ProjectDot(color: item.color, size: 10)
+                                    .frame(width: 18)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.name)
+                                        .font(AuroraFont.ui(16, .medium, relativeTo: .body))
+                                        .foregroundStyle(Aurora.text)
+                                    if !item.open {
+                                        Text("window closed")
+                                            .font(AuroraFont.ui(13, relativeTo: .caption))
+                                            .foregroundStyle(Aurora.text4)
+                                    }
                                 }
                             }
                         }
-                        .background(RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous).fill(Aurora.bg2))
-                        .overlay(RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous)
-                            .strokeBorder(Aurora.line, lineWidth: 1))
-                        .clipShape(RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous))
+                    }
+                    if !places.isEmpty {
+                        section("Workspace") {
+                            ForEach(Array(places.enumerated()), id: \.element.id) { index, entry in
+                                if index > 0 { Divider().overlay(Aurora.lineSoft).padding(.leading, 44) }
+                                Choice(selected: place == entry.place.id, id: "place-\(entry.place.id)") {
+                                    withAnimation(Aurora.fast) { place = entry.place.id }
+                                } label: {
+                                    WorkspaceGlyph(color: Aurora.projectColor(entry.place.color),
+                                                   size: entry.isActivity ? 16 : 19, outline: entry.isActivity)
+                                        .frame(width: 18)
+                                        .padding(.leading, entry.isActivity ? 16 : 0)
+                                    Text(entry.place.name)
+                                        .font(AuroraFont.ui(16, entry.isActivity ? .regular : .medium, relativeTo: .body))
+                                        .foregroundStyle(Aurora.text)
+                                    if entry.place.id == workspaces?.active {
+                                        Text("in front")
+                                            .font(AuroraFont.ui(12, relativeTo: .caption))
+                                            .foregroundStyle(Aurora.text4)
+                                    }
+                                }
+                            }
+                        }
+                        .transition(.opacity)
+                    }
+                    if kind == .claude, accounts.count > 1 {
+                        section("Account") {
+                            ForEach(Array(accounts.enumerated()), id: \.element.id) { index, item in
+                                if index > 0 { Divider().overlay(Aurora.lineSoft).padding(.leading, 44) }
+                                Choice(selected: account == item.id, id: "account-\(item.id)") {
+                                    withAnimation(Aurora.fast) { account = item.id }
+                                } label: {
+                                    Image(systemName: "person.crop.circle.fill")
+                                        .font(.system(size: 17))
+                                        .foregroundStyle(Aurora.personColor(item.color))
+                                        .frame(width: 18)
+                                    Text(item.name)
+                                        .font(AuroraFont.ui(16, .medium, relativeTo: .body))
+                                        .foregroundStyle(Aurora.text)
+                                    if item.isDefault {
+                                        Text("default")
+                                            .font(AuroraFont.ui(12, relativeTo: .caption))
+                                            .foregroundStyle(Aurora.text4)
+                                    }
+                                }
+                            }
+                        }
+                        .transition(.opacity)
                     }
                     if let error {
                         Label(error, systemImage: "exclamationmark.triangle.fill")
@@ -44,8 +136,10 @@ struct NewSessionSheet: View {
                     }
                 }
                 .padding(16)
+                .animation(Aurora.medium, value: kind)
+                .animation(Aurora.medium, value: project)
             }
-            // The kind stays in view while the project list scrolls.
+            // The kind stays in view while the lists scroll.
             .safeAreaInset(edge: .top, spacing: 0) {
                 KindPicker(kind: $kind)
                     .padding(.horizontal, 16)
@@ -81,18 +175,47 @@ struct NewSessionSheet: View {
         .presentationDragIndicator(.visible)
         .presentationBackground(Aurora.bg1)
         .presentationCornerRadius(24)
-        .onAppear { project = preselected ?? projects.first?.id }
+        .onAppear {
+            choose(project: target.project ?? projects.first?.id)
+            if let wanted = target.place, places.contains(where: { $0.place.id == wanted }) { place = wanted }
+            account = accounts.first(where: \.isDefault)?.id ?? accounts.first?.id
+        }
         .sensoryFeedback(.selection, trigger: project)
+        .sensoryFeedback(.selection, trigger: place)
         .sensoryFeedback(.selection, trigger: kind)
+    }
+
+    private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).sectionLabelStyle().padding(.leading, 4)
+            VStack(spacing: 0, content: content)
+                .background(RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous).fill(Aurora.bg2))
+                .overlay(RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous)
+                    .strokeBorder(Aurora.line, lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous))
+        }
+    }
+
+    /// A project chosen: its place in front is where a new row would land in Atelier.
+    private func choose(project id: String?) {
+        withAnimation(Aurora.fast) {
+            project = id
+            place = workspaces.map { active in
+                places.first { $0.place.id == active.active }?.place.id ?? places.first?.place.id
+            } ?? nil
+        }
     }
 
     private func create() {
         guard let project else { return }
         creating = true
         error = nil
+        // The default account is what Atelier uses anyway: only another one is named.
+        let chosenAccount = kind == .claude ? accounts.first { $0.id == account && !$0.isDefault }?.id : nil
         Task {
             do {
-                let id = try await connection.create(project: project, kind: kind)
+                let id = try await connection.create(project: project, kind: kind,
+                                                     place: workspaces == nil ? nil : place, account: chosenAccount)
                 onCreated(id)
             } catch RequestError.host(_, let message) {
                 withAnimation { error = message.isEmpty ? "The computer couldn't start it." : message }
@@ -104,7 +227,7 @@ struct NewSessionSheet: View {
     }
 }
 
-/// Claude session or Terminal, as a two-segment control with arrow-key support.
+/// Claude session or Terminal, as a two-segment control.
 private struct KindPicker: View {
     @Binding var kind: SessionKind
     @Namespace private var namespace
@@ -148,26 +271,17 @@ private struct KindPicker: View {
     }
 }
 
-private struct ProjectChoice: View {
-    let project: Project
+/// One choice in a list: a radio on the trailing side.
+private struct Choice<Label: View>: View {
     let selected: Bool
+    let id: String
     let choose: () -> Void
+    @ViewBuilder let label: Label
 
     var body: some View {
         Button(action: choose) {
             HStack(spacing: 12) {
-                ProjectDot(color: project.color, size: 10)
-                    .frame(width: 18)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(project.name)
-                        .font(AuroraFont.ui(16, .medium, relativeTo: .body))
-                        .foregroundStyle(Aurora.text)
-                    if !project.open {
-                        Text("window closed")
-                            .font(AuroraFont.ui(13, relativeTo: .caption))
-                            .foregroundStyle(Aurora.text4)
-                    }
-                }
+                label
                 Spacer()
                 ZStack {
                     Circle().strokeBorder(selected ? Aurora.violet : Aurora.lineStrong, lineWidth: 1.5)
@@ -184,7 +298,8 @@ private struct ProjectChoice: View {
             .background(selected ? Aurora.violet.opacity(0.08) : .clear)
         }
         .buttonStyle(RowButtonStyle())
+        .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier("project-\(project.id)")
+        .accessibilityIdentifier(id)
     }
 }

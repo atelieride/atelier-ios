@@ -33,6 +33,14 @@ fi
 # By UDID: "Atelier Test" is also a prefix of "Atelier Test Duo".
 udid=$(xcrun simctl list devices | grep "    $SIMULATOR (" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
 
+# A test run is never heard: a simulator plays its sounds through the Mac's speakers. Keyboard clicks go off before
+# any test types (the notification payloads the tests send carry no sound either).
+xcrun simctl boot "$udid" 2>/dev/null || true
+xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1 || true
+for setting in keyboard keyboard-audio; do
+  xcrun simctl spawn "$udid" defaults write com.apple.preferences.sounds "$setting" -bool NO
+done
+
 scope=()
 case "${1:-all}" in
   unit) scope=(-only-testing:AtelierCoreTests); shift ;;

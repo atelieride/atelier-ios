@@ -8,12 +8,20 @@ import UIKit
 ///   -FakeHostPaired YES   start already paired with it
 ///   -FakeHostFast YES     shorter fake delays (UI tests)
 ///   -DisableAppLock YES   no app lock
+///   -DisableNotifications YES   never ask for notification permission
+///   -FakeHostAppLock YES  keep the app lock with the fake host (to see it ask for Face ID or Touch ID)
+///   -FakeHostPushKey <b64url>   with -FakeHostPaired: the paired computer's push key, in the shared keychain, so a
+///                               simulated push sealed with it opens (scripts/push-check.sh)
+///   -FakeHostComputerID <uuid>  with -FakeHostPaired: that computer's id (a tapped push names it)
 /// Release builds ignore them: the fake host isn't compiled in.
 struct LaunchOptions {
     var useFakeHost = false
     var fakeHostPaired = false
     var fakeHostFast = false
     var disableAppLock = false
+    var disableNotifications = false
+    var fakePushKey: String?
+    var fakeComputerID: UUID?
     /// Hosting the unit tests: no UI, no connection.
     var isUnitTestHost = false
 
@@ -24,7 +32,11 @@ struct LaunchOptions {
         options.useFakeHost = defaults.bool(forKey: "UseFakeHost")
         options.fakeHostPaired = defaults.bool(forKey: "FakeHostPaired")
         options.fakeHostFast = defaults.bool(forKey: "FakeHostFast")
-        options.disableAppLock = defaults.bool(forKey: "DisableAppLock") || options.useFakeHost
+        options.disableAppLock = defaults.bool(forKey: "DisableAppLock")
+            || (options.useFakeHost && !defaults.bool(forKey: "FakeHostAppLock"))
+        options.disableNotifications = defaults.bool(forKey: "DisableNotifications")
+        options.fakePushKey = defaults.string(forKey: "FakeHostPushKey")
+        options.fakeComputerID = defaults.string(forKey: "FakeHostComputerID").flatMap(UUID.init(uuidString:))
         #endif
         options.isUnitTestHost = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
             && !options.useFakeHost
@@ -66,7 +78,7 @@ enum AppServices {
         #endif
         return AppModel(environment: AppEnvironment(
             vault: KeychainVault(), linkFactory: RelayLinkFactory(), deviceHello: DeviceInfo.hello,
-            defaults: .standard))
+            defaults: .standard, pushKeys: KeychainPushKeyStore(accessGroup: SharedGroup.identifier)))
     }
 
     #if DEBUG
@@ -82,16 +94,24 @@ enum AppServices {
         let defaults = UserDefaults(suiteName: suite)!
         defaults.removePersistentDomain(forName: suite)
         var records: [VaultRecord] = []
+        let computerID = options.fakeComputerID ?? UUID()
         if options.fakeHostPaired {
             let relay = try! RelayEndpoint(validating: RelayEndpoint.developmentDefault, policy: .debug)
             records.append(VaultRecord(
-                computer: PairedComputer(id: UUID(), name: host.name, platform: "darwin", roomId: FakeHost.roomId,
+                computer: PairedComputer(id: computerID, name: host.name, platform: "darwin", roomId: FakeHost.roomId,
                                          relay: relay, hostKey: host.hostKey, pairedAt: Date()),
                 deviceKey: Data(repeating: 7, count: 32)))
         }
+        // Push keys stay in memory, unless a push check gives one: then it goes where the extension reads it.
+        var pushKeys: any PushKeyStore = InMemoryPushKeyStore()
+        if let encoded = options.fakePushKey, let key = PushKey(encoded: encoded) {
+            let shared = KeychainPushKeyStore(accessGroup: SharedGroup.identifier)
+            try? shared.adopt(key, for: computerID)
+            pushKeys = shared
+        }
         return AppModel(environment: AppEnvironment(
             vault: InMemoryVault(records), linkFactory: FakeHostLinkFactory(host: host), deviceHello: DeviceInfo.hello,
-            defaults: defaults, relayPolicy: .debug))
+            defaults: defaults, relayPolicy: .debug, pushKeys: pushKeys))
     }
     #endif
 }

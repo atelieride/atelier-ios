@@ -5,6 +5,7 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(AppLock.self) private var lock
     @Environment(Router.self) private var router
+    @Environment(Notifications.self) private var notifications
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -26,6 +27,12 @@ struct RootView: View {
             PairingStack(path: $router.pairingAnotherPath, isModal: true)
                 .environment(model)
                 .environment(router)
+                .environment(notifications)
+        }
+        .sheet(isPresented: $router.notificationIntro) {
+            NotificationIntro()
+                .environment(notifications)
+                .presentationBackground(Aurora.bg0)
         }
         .alert("Can't pair", isPresented: Binding(get: { router.alert != nil }, set: { if !$0 { router.alert = nil } })) {
             Button("OK", role: .cancel) {}

@@ -228,6 +228,20 @@ public struct KeychainPushKeyStore: PushKeyStore {
         guard status == errSecSuccess || status == errSecItemNotFound else { throw VaultError.keychain(status) }
     }
 
+    #if DEBUG
+    /// A given key for a computer: the fake host's push check seals with a key it knows.
+    public func adopt(_ key: PushKey, for computer: UUID) throws {
+        try delete(for: computer)
+        var add = baseQuery
+        add[kSecAttrAccount as String] = computer.uuidString
+        add[kSecValueData as String] = key.bytes
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        add[kSecAttrSynchronizable as String] = false
+        let status = SecItemAdd(add as CFDictionary, nil)
+        guard status == errSecSuccess else { throw VaultError.keychain(status) }
+    }
+    #endif
+
     /// The items' attributes, for tests that check how they're stored.
     func attributes() throws -> [[String: Any]] {
         var query = baseQuery
@@ -262,4 +276,60 @@ public final class InMemoryPushKeyStore: PushKeyStore {
     public func delete(for computer: UUID) throws {
         _ = keys.withLock { $0.removeValue(forKey: computer) }
     }
+
+    /// A given key for a computer (tests that open fixed vectors).
+    func adopt(_ key: PushKey, for computer: UUID) throws {
+        keys.withLock { $0[computer] = key }
+    }
+}
+
+/// A delivered notification, as the notification service extension and the app read it: `k` names the key, `p` is
+/// the sealed notice (protocol §7).
+public enum PushInbox {
+    /// What the extension adds to a notification it opened, so the app routes a tap without opening it again.
+    static let routeKey = "atelier"
+
+    public struct Opened: Sendable, Equatable {
+        public let computer: UUID
+        public let notice: PushNotice
+
+        /// Notifications are threaded by project, per computer.
+        public var threadIdentifier: String { "\(computer.uuidString)/\(notice.project)" }
+
+        /// Added to the notification's `userInfo`.
+        public var routeInfo: [AnyHashable: Any] {
+            [PushInbox.routeKey: ["computer": computer.uuidString, "id": notice.id, "project": notice.project]]
+        }
+    }
+
+    public struct Route: Sendable, Equatable {
+        public let computer: UUID
+        public let terminal: String
+    }
+
+    /// Opens `p` with the key `k` names; nil when it can't (unknown key, altered or missing payload): the generic
+    /// text then stays.
+    public static func open(_ userInfo: [AnyHashable: Any], keys: any PushKeyStore) -> Opened? {
+        guard let keyId = userInfo["k"] as? String, let sealed = userInfo["p"] as? String,
+              let found = try? keys.find(keyId: keyId),
+              let notice = try? PushSeal.open(sealed, key: found.key) else { return nil }
+        return Opened(computer: found.computer, notice: notice)
+    }
+
+    /// Where a tap goes: what the extension left, or (it couldn't run or open it) what the payload says when this
+    /// device can open it.
+    public static func route(_ userInfo: [AnyHashable: Any], keys: (any PushKeyStore)? = nil) -> Route? {
+        if let info = userInfo[routeKey] as? [String: Any], let computer = (info["computer"] as? String).flatMap(UUID.init),
+           let terminal = info["id"] as? String {
+            return Route(computer: computer, terminal: terminal)
+        }
+        guard let keys, let opened = open(userInfo, keys: keys) else { return nil }
+        return Route(computer: opened.computer, terminal: opened.notice.id)
+    }
+}
+
+/// The App Group the app and its notification service extension share; its name is also the keychain access group
+/// of the push keys.
+public enum SharedGroup {
+    public static let identifier = "group.app.atelier.ios"
 }

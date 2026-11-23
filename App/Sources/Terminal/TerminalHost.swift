@@ -4,13 +4,55 @@ import SwiftTerm
 import SwiftUI
 import UIKit
 
-/// What the SwiftUI screen needs from the UIKit terminal: the keyboard, and whether anything was shown yet.
+/// What the SwiftUI screen needs from the UIKit terminal: the keyboard, whether anything was shown yet, and the keys
+/// an iPhone lacks for when they sit in the action rail rather than above the keyboard.
 @MainActor
 @Observable
 final class TerminalController {
     private(set) var keyboardShown = false
     private(set) var hasContent = false
+    /// Ctrl applies to the next key.
+    private(set) var controlArmed = false
     @ObservationIgnored weak var terminalView: AtelierTerminalView?
+    @ObservationIgnored private var resetObserver: NSObjectProtocol?
+
+    /// Follows SwiftTerm's own reset of Ctrl after the next key.
+    func observeControlReset() {
+        guard resetObserver == nil, let terminalView else { return }
+        resetObserver = NotificationCenter.default.addObserver(
+            forName: .terminalViewControlModifierReset, object: terminalView, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.controlArmed = false }
+        }
+    }
+
+    enum Key {
+        case escape, tab, left, up, down, right
+        /// ESC CR: a newline inside Claude Code's prompt, where Return would send it.
+        case newline
+    }
+
+    func press(_ key: Key) {
+        guard let terminalView else { return }
+        switch key {
+        case .escape: terminalView.send([0x1b])
+        case .tab: terminalView.send([0x09])
+        case .left: terminalView.sendKeyLeft()
+        case .up: terminalView.sendKeyUp()
+        case .down: terminalView.sendKeyDown()
+        case .right: terminalView.sendKeyRight()
+        case .newline: terminalView.send([0x1b, 0x0d])
+        }
+    }
+
+    func toggleControl() {
+        guard let terminalView else { return }
+        terminalView.controlModifier.toggle()
+        controlArmed = terminalView.controlModifier
+    }
+
+    func paste(_ text: String) {
+        terminalView?.pasteText(text)
+    }
 
     func toggleKeyboard() {
         guard let terminalView else { return }
@@ -35,6 +77,8 @@ final class TerminalController {
 struct TerminalHost: UIViewRepresentable {
     let stream: TerminalStream
     let controller: TerminalController
+    /// The keys sit in the action rail: none above the keyboard.
+    var keysInRail = false
 
     func makeCoordinator() -> Coordinator { Coordinator(stream: stream, controller: controller) }
 
@@ -44,7 +88,9 @@ struct TerminalHost: UIViewRepresentable {
         return container
     }
 
-    func updateUIView(_ container: TerminalContainerView, context: Context) {}
+    func updateUIView(_ container: TerminalContainerView, context: Context) {
+        context.coordinator.setAccessoryShown(!keysInRail)
+    }
 
     static func dismantleUIView(_ container: TerminalContainerView, coordinator: Coordinator) {
         coordinator.detach()
@@ -58,6 +104,7 @@ struct TerminalHost: UIViewRepresentable {
         private var resizeTask: Task<Void, Never>?
         private var reportedOnce = false
         private var observers: [NSObjectProtocol] = []
+        private var accessory: TerminalAccessoryBar?
 
         init(stream: TerminalStream, controller: TerminalController) {
             self.stream = stream
@@ -69,7 +116,9 @@ struct TerminalHost: UIViewRepresentable {
             container.terminalView.terminalDelegate = self
             controller.terminalView = container.terminalView
             container.onNaturalSize = { [weak self] size in self?.naturalSizeChanged(size) }
+            controller.observeControlReset()
             let accessory = TerminalAccessoryBar(terminal: container.terminalView)
+            self.accessory = accessory
             container.terminalView.inputAccessoryView = accessory
             let center = NotificationCenter.default
             observers.append(center.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil,
@@ -81,6 +130,15 @@ struct TerminalHost: UIViewRepresentable {
                 MainActor.assumeIsolated { self?.controller.setKeyboardShown(false) }
             })
             stream.sink = { [weak self] event in self?.apply(event) }
+        }
+
+        /// The keys above the keyboard, or not (folding and unfolding change it live).
+        func setAccessoryShown(_ shown: Bool) {
+            guard let terminalView = container?.terminalView else { return }
+            let wanted: UIView? = shown ? accessory : nil
+            guard terminalView.inputAccessoryView !== wanted else { return }
+            terminalView.inputAccessoryView = wanted
+            if terminalView.isFirstResponder { terminalView.reloadInputViews() }
         }
 
         func detach() {

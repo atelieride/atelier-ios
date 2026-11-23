@@ -1,7 +1,55 @@
 import AtelierCore
 import SwiftUI
 
+/// The sessions and their terminals. Compact width: a stack, the list then a terminal. Regular width (an unfolded
+/// iPhone Duo, an iPad): the list and the terminal side by side. Where the window's safe area holds the system's
+/// status column on the trailing side (a folded iPhone Duo), toolbar actions become that column's vertical rail.
 struct SessionsStack: View {
+    @Environment(AppModel.self) private var model
+    @Environment(Router.self) private var router
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    var body: some View {
+        GeometryReader { proxy in
+            let insets = proxy.safeAreaInsets
+            let width = proxy.size.width + insets.leading + insets.trailing
+            let split = sizeClass == .regular && width >= 700
+            Group {
+                if split {
+                    SplitSessions()
+                } else {
+                    StackedSessions()
+                }
+            }
+            .environment(\.actionRail, insets.trailing - insets.leading >= 40)
+            .environment(\.railWidth, insets.trailing - insets.leading >= 40 ? insets.trailing : 0)
+            .environment(\.isSplit, split)
+        }
+        .sheet(item: Binding(get: { router.sheet }, set: { router.sheet = $0 })) { sheet in
+            switch sheet {
+            case .newSession(let target):
+                if let connection = model.selectedConnection {
+                    NewSessionSheet(connection: connection, target: target) { id in
+                        router.sheet = nil
+                        Task {
+                            // Let the sheet go before showing the terminal.
+                            try? await Task.sleep(for: .milliseconds(350))
+                            router.openTerminal(id)
+                        }
+                    }
+                }
+            case .settings:
+                SettingsView()
+            case .usage(let current):
+                if let connection = model.selectedConnection {
+                    AccountsUsageSheet(accounts: connection.accounts, current: current)
+                }
+            }
+        }
+    }
+}
+
+private struct StackedSessions: View {
     @Environment(AppModel.self) private var model
     @Environment(Router.self) private var router
 
@@ -24,44 +72,77 @@ struct SessionsStack: View {
                 }
             }
         }
-        .sheet(item: $router.sheet) { sheet in
-            switch sheet {
-            case .newSession:
-                if let connection = model.selectedConnection {
-                    NewSessionSheet(connection: connection, preselected: router.newSessionProject) { id in
-                        router.sheet = nil
-                        Task {
-                            // Let the sheet go before pushing the terminal.
-                            try? await Task.sleep(for: .milliseconds(350))
-                            router.openTerminal(id)
-                        }
-                    }
-                }
-            case .settings:
-                SettingsView()
-            }
-        }
     }
 }
+
+/// The list beside the open terminal.
+private struct SplitSessions: View {
+    @Environment(AppModel.self) private var model
+    @Environment(Router.self) private var router
+
+    var body: some View {
+        HStack(spacing: 0) {
+            NavigationStack {
+                if let connection = model.selectedConnection {
+                    SessionsView(connection: connection)
+                }
+            }
+            .frame(width: 390)
+            Rectangle().fill(Aurora.line).frame(width: 1).ignoresSafeArea()
+            NavigationStack {
+                if let connection = model.selectedConnection, let id = router.openSessionID {
+                    TerminalScreen(connection: connection, sessionID: id)
+                        .id(id)
+                } else {
+                    SplitPlaceholder()
+                }
+            }
+        }
+        .background(Aurora.bg0.ignoresSafeArea())
+    }
+}
+
+private struct SplitPlaceholder: View {
+    var body: some View {
+        ZStack {
+            Aurora.bg0.ignoresSafeArea()
+            MessageView(symbol: "rectangle.split.2x1", title: "Pick a session",
+                        message: "Its terminal opens here, beside the list.")
+        }
+        .accessibilityIdentifier("split-placeholder")
+    }
+}
+
+// MARK: The list
 
 struct SessionsView: View {
     let connection: ComputerConnection
     @Environment(AppModel.self) private var model
     @Environment(Router.self) private var router
+    @Environment(\.isSplit) private var isSplit
+    @State private var answers: [String: AnswerFeedback] = [:]
+    @State private var resuming: Set<String> = []
+    @State private var renaming: Session?
+    @State private var renameText = ""
+    @State private var closing: Session?
+    @State private var toast: Toast?
+
+    private var online: Bool { connection.status == .online }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: []) {
-                ComputerHeader(connection: connection)
-                    .padding(.bottom, 18)
+        List {
+            Group {
+                ComputerHeader(connection: connection) { current in router.sheet = .usage(current) }
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 6, trailing: 16))
                 content
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 32)
-            .frame(maxWidth: 680)
-            .frame(maxWidth: .infinity)
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
         }
-        .scrollBounceBehavior(.basedOnSize)
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .environment(\.defaultMinListRowHeight, 1)
+        .contentMargins(.bottom, 32, for: .scrollContent)
         .refreshable {
             if connection.status != .online { connection.retry() }
             try? await Task.sleep(for: .milliseconds(500))
@@ -79,8 +160,7 @@ struct SessionsView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
-                    router.newSessionProject = nil
-                    router.sheet = .newSession
+                    router.sheet = .newSession(NewSessionTarget())
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 15, weight: .bold))
@@ -89,13 +169,45 @@ struct SessionsView: View {
                         .background(Circle().fill(Aurora.brand))
                         .shadow(color: Aurora.pink.opacity(0.4), radius: 6, y: 2)
                 }
-                .disabled(connection.status != .online || connection.projects.isEmpty)
+                .disabled(!online || connection.projects.isEmpty)
                 .accessibilityLabel("New session")
                 .accessibilityIdentifier("new-session")
             }
         }
         .toolbarBackground(Aurora.bg0, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
+        .overlay(alignment: .bottom) {
+            if let toast {
+                ToastView(toast: toast)
+                    .padding(.bottom, 18)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .id(toast.id)
+            }
+        }
+        .animation(Aurora.slow, value: toast)
+        .alert("Rename", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }),
+               presenting: renaming) { session in
+            TextField("Name", text: $renameText)
+                .accessibilityIdentifier("rename-field")
+            Button("Rename") { rename(session, to: renameText) }
+                .accessibilityIdentifier("rename-confirm")
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Leave it empty to give back the automatic name.")
+        }
+        .confirmationDialog(
+            "Close “\(closing?.title ?? "")”?",
+            isPresented: Binding(get: { closing != nil }, set: { if !$0 { closing = nil } }),
+            titleVisibility: .visible, presenting: closing
+        ) { session in
+            Button(session.claude ? "Close Session" : "Close Terminal", role: .destructive) { close(session) }
+                .accessibilityIdentifier("close-confirm")
+        } message: { session in
+            Text(session.claude
+                 ? "It closes on \(connection.computer.name) as closing its tab there does."
+                 : "Its shell and what runs in it end on \(connection.computer.name).")
+        }
+        .sensoryFeedback(.success, trigger: answers.values.filter { if case .answered = $0 { true } else { false } }.count)
     }
 
     @ViewBuilder
@@ -107,97 +219,371 @@ struct SessionsView: View {
         } else if connection.projects.isEmpty {
             MessageView(symbol: "folder", title: "No projects yet",
                         message: "Open a project in Atelier on \(connection.computer.name) and it shows up here.")
+                .frame(maxWidth: .infinity)
                 .padding(.top, 40)
         } else {
-            sessions
+            if connection.waitingCount > 0 {
+                WaitingBanner(count: connection.waitingCount)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+            }
+            let items = SidebarItems(connection: connection, folds: router.folds)
+            ForEach(items.items) { item in
+                row(item)
+                    .listRowInsets(EdgeInsets(top: item.spacing.top, leading: 16 + item.indent,
+                                              bottom: item.spacing.bottom, trailing: item.band == nil ? 16 : 20))
+                    .listRowBackground(ItemBackground(item: item))
+            }
+            if !items.others.isEmpty {
+                OtherProjects(projects: items.others, online: online) { project in
+                    router.sheet = .newSession(NewSessionTarget(project: project.id))
+                }
+                .listRowInsets(EdgeInsets(top: 22, leading: 16, bottom: 8, trailing: 16))
+            }
         }
     }
 
     @ViewBuilder
-    private var sessions: some View {
-        let groups = SessionGroups(projects: connection.projects, sessions: connection.sessions)
-        if connection.waitingCount > 0 {
-            WaitingBanner(count: connection.waitingCount)
-                .padding(.bottom, 16)
-                .transition(.move(edge: .top).combined(with: .opacity))
+    private func row(_ item: SidebarItem) -> some View {
+        switch item.content {
+        case .projectHead(let project):
+            ProjectHeadRow(project: project, canCreate: online) {
+                router.sheet = .newSession(NewSessionTarget(project: project.id))
+            }
+        case .workspaceHead(let group, let place, let project, let folded):
+            WorkspaceHeadRow(group: group, place: place, folded: folded, canCreate: online) {
+                toggle(item.foldKey, folded: folded)
+            } newSession: {
+                router.sheet = .newSession(NewSessionTarget(project: project.id, place: place.id))
+            }
+        case .activityHead(let group, let place, let project, let folded):
+            ActivityHeadRow(group: group, place: place, folded: folded, canCreate: online) {
+                toggle(item.foldKey, folded: folded)
+            } newSession: {
+                router.sheet = .newSession(NewSessionTarget(project: project.id, place: place.id))
+            }
+        case .sectionLabel(let kind, let count):
+            SectionLabelRow(kind: kind, count: count)
+        case .emptyPlace:
+            Text("Nothing here yet")
+                .font(AuroraFont.ui(13.5, relativeTo: .footnote))
+                .foregroundStyle(Aurora.text4)
+                .padding(.vertical, 6)
+                .padding(.leading, 4)
+        case .row(.session(let session, let pinned)):
+            sessionRow(session, pinned: pinned)
+        case .row(.resumable(let resumable, let pinned)):
+            ResumeRowView(resumable: resumable, account: chipAccount(resumable.account), pinned: pinned,
+                          busy: resuming.contains(resumable.id)) {
+                resume(resumable)
+            } dismiss: {
+                dismiss(resumable)
+            }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                Button { dismiss(resumable) } label: { Label("Dismiss", systemImage: "xmark") }
+                    .tint(Aurora.error)
+            }
+            .contextMenu {
+                Button("Resume", systemImage: "arrow.clockwise") { resume(resumable) }
+                Button("Dismiss", systemImage: "xmark", role: .destructive) { dismiss(resumable) }
+            }
         }
-        ForEach(groups.withSessions, id: \.project.id) { group in
-            VStack(alignment: .leading, spacing: 8) {
-                ProjectHeader(project: group.project) {
-                    router.newSessionProject = group.project.id
-                    router.sheet = .newSession
+    }
+
+    @ViewBuilder
+    private func sessionRow(_ session: Session, pinned: Bool) -> some View {
+        let selected = isSplit && router.openSessionID == session.id
+        Group {
+            if session.claude {
+                SessionRowView(session: session, account: chipAccount(session.account), pinned: pinned,
+                               selected: selected, feedback: answers[session.id]) {
+                    router.openTerminal(session.id)
+                } answer: { choice in
+                    answer(session, choice)
                 }
-                ForEach(group.sessions) { session in
-                    Button {
-                        router.openTerminal(session.id)
-                    } label: {
-                        SessionRow(session: session)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("session-\(session.id)")
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+            } else {
+                TerminalRowView(session: session, pinned: pinned, selected: selected) {
+                    router.openTerminal(session.id)
                 }
             }
-            .padding(.bottom, 22)
         }
-        if !groups.withoutSessions.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Other projects").sectionLabelStyle().padding(.leading, 4)
-                VStack(spacing: 0) {
-                    ForEach(Array(groups.withoutSessions.enumerated()), id: \.element.id) { index, project in
-                        if index > 0 { Divider().overlay(Aurora.lineSoft).padding(.leading, 40) }
-                        Button {
-                            router.newSessionProject = project.id
-                            router.sheet = .newSession
-                        } label: {
-                            HStack(spacing: 12) {
-                                ProjectDot(color: project.color)
-                                    .frame(width: 16)
-                                Text(project.name)
-                                    .font(AuroraFont.ui(16, .medium, relativeTo: .body))
-                                    .foregroundStyle(Aurora.text2)
-                                Spacer()
-                                Image(systemName: "plus.circle")
-                                    .foregroundStyle(Aurora.text4)
-                            }
-                            .padding(.horizontal, 14)
-                            .frame(minHeight: 48)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(RowButtonStyle())
-                        .disabled(connection.status != .online)
-                        .accessibilityLabel("New session in \(project.name)")
-                    }
-                }
-                .background(RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous).fill(Aurora.bg2))
-                .overlay(RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous)
-                    .strokeBorder(Aurora.line, lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous))
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button { closing = session } label: { Label("Close", systemImage: "xmark") }
+                .tint(Aurora.error)
+                .accessibilityIdentifier("swipe-close-\(session.id)")
+            Button {
+                renameText = session.title
+                renaming = session
+            } label: { Label("Rename", systemImage: "pencil") }
+                .tint(Aurora.violet)
+                .accessibilityIdentifier("swipe-rename-\(session.id)")
+        }
+        .contextMenu {
+            Button("Open", systemImage: "terminal") { router.openTerminal(session.id) }
+            if session.answerableWait != nil {
+                Button("Allow", systemImage: "checkmark") { answer(session, .allow) }
+                Button("Deny", systemImage: "hand.raised") { answer(session, .deny) }
             }
+            Divider()
+            Button("Rename…", systemImage: "pencil") {
+                renameText = session.title
+                renaming = session
+            }
+            Button(session.claude ? "Close Session…" : "Close Terminal…", systemImage: "xmark", role: .destructive) {
+                closing = session
+            }
+        }
+        .accessibilityActions {
+            if session.answerableWait != nil {
+                Button("Allow") { answer(session, .allow) }
+                Button("Deny") { answer(session, .deny) }
+            }
+            Button("Rename") {
+                renameText = session.title
+                renaming = session
+            }
+            Button("Close") { closing = session }
+        }
+    }
+
+    /// An account worth naming on a row: a known one other than the default.
+    private func chipAccount(_ id: String?) -> Account? {
+        guard let id, let account = connection.accounts.first(where: { $0.id == id }), !account.isDefault else {
+            return nil
+        }
+        return account
+    }
+
+    private func toggle(_ key: String, folded: Bool) {
+        withAnimation(Aurora.medium) { router.folds[key] = !folded }
+    }
+
+    // MARK: Actions
+
+    private func answer(_ session: Session, _ choice: PermissionChoice) {
+        guard answers[session.id] == nil || answers[session.id].map({ if case .failed = $0 { true } else { false } }) == true
+        else { return }
+        answers[session.id] = .sending(choice)
+        Task {
+            do {
+                try await connection.answer(session, choice)
+                answers[session.id] = .answered(choice)
+                show(Toast(symbol: choice == .allow ? "checkmark.circle.fill" : "hand.raised.fill",
+                           tint: choice == .allow ? Aurora.done : Aurora.text3,
+                           text: choice == .allow ? "Allowed · \(session.title)" : "Denied · \(session.title)"))
+                try? await Task.sleep(for: .seconds(2.2))
+                if answers[session.id] == .answered(choice) { answers[session.id] = nil }
+            } catch {
+                answers[session.id] = .failed(Self.answerError(error))
+                try? await Task.sleep(for: .seconds(5))
+                if case .failed? = answers[session.id] { answers[session.id] = nil }
+            }
+        }
+    }
+
+    static func answerError(_ error: any Error) -> String {
+        switch error {
+        case RequestError.host(.busy, let message) where message == "The request changed":
+            "The request changed. Look at it again before answering."
+        case RequestError.host(_, let message) where !message.isEmpty:
+            message
+        default:
+            "Couldn't reach the computer. Try again."
+        }
+    }
+
+    private func rename(_ session: Session, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed != session.title else { return }
+        perform("Couldn't rename") { try await connection.rename(session.id, to: trimmed) }
+    }
+
+    private func close(_ session: Session) {
+        if router.openSessionID == session.id { router.openSessionID = nil }
+        perform("Couldn't close") { try await connection.close(session.id) }
+    }
+
+    private func resume(_ resumable: Resumable) {
+        guard !resuming.contains(resumable.id) else { return }
+        resuming.insert(resumable.id)
+        Task {
+            do {
+                let id = try await connection.resume(resumable.id)
+                resuming.remove(resumable.id)
+                router.openTerminal(id)
+            } catch {
+                resuming.remove(resumable.id)
+                show(Toast(symbol: "exclamationmark.triangle.fill", tint: Aurora.textError,
+                           text: "Couldn't resume: \(Self.message(error))"))
+            }
+        }
+    }
+
+    private func dismiss(_ resumable: Resumable) {
+        perform("Couldn't dismiss") { try await connection.dismiss(resumable.id) }
+    }
+
+    private func perform(_ failure: String, _ work: @escaping () async throws -> Void) {
+        Task {
+            do {
+                try await work()
+            } catch {
+                show(Toast(symbol: "exclamationmark.triangle.fill", tint: Aurora.textError,
+                           text: "\(failure): \(Self.message(error))"))
+            }
+        }
+    }
+
+    static func message(_ error: any Error) -> String {
+        if case RequestError.host(_, let message) = error, !message.isEmpty { return message }
+        return "the computer didn't answer."
+    }
+
+    private func show(_ toast: Toast) {
+        self.toast = toast
+        Task {
+            try? await Task.sleep(for: .seconds(2.6))
+            if self.toast?.id == toast.id { self.toast = nil }
         }
     }
 }
 
-/// Projects in the host's order, split into those with sessions and the rest.
-struct SessionGroups {
-    struct Group {
-        let project: Project
-        let sessions: [Session]
+/// The list's rows, flattened from each project's arrangement, with what decides their look: indent under a
+/// workspace, an activity's band.
+struct SidebarItems {
+    let items: [SidebarItem]
+    /// Projects with nothing in them, listed at the end to start something.
+    let others: [Project]
+
+    @MainActor
+    init(connection: ComputerConnection, folds: [String: Bool]) {
+        var items: [SidebarItem] = []
+        var others: [Project] = []
+        for project in connection.projects {
+            let arrangement = connection.arrangement(for: project)
+            if arrangement.isEmpty {
+                others.append(project)
+                continue
+            }
+            items.append(SidebarItem(id: "project-\(project.id)", content: .projectHead(project)))
+            for group in arrangement.groups {
+                let key = "\(connection.id.uuidString)/\(project.id)/\(group.id)"
+                switch group.head {
+                case .plain:
+                    items += Self.sections(group, project: project, indent: 0)
+                case .workspace(let place), .activity(let place):
+                    let folded = folds[key] ?? !group.startsOpen
+                    items.append(SidebarItem(id: "ws-\(project.id)-\(group.id)",
+                                             content: .workspaceHead(group, place, project, folded: folded),
+                                             foldKey: key, spacing: (8, 2)))
+                    guard !folded else { continue }
+                    for activity in group.activities {
+                        items += Self.activity(activity, project: project, connection: connection, folds: folds)
+                    }
+                    let own = Self.sections(group, project: project, indent: 14)
+                    items += own
+                    if group.rowCount == 0 {
+                        items.append(SidebarItem(id: "empty-\(project.id)-\(group.id)", content: .emptyPlace,
+                                                 indent: 14))
+                    }
+                }
+            }
+        }
+        self.items = items
+        self.others = others
     }
 
-    let withSessions: [Group]
-    let withoutSessions: [Project]
-
-    init(projects: [Project], sessions: [Session]) {
-        var withSessions: [Group] = []
-        var withoutSessions: [Project] = []
-        for project in projects {
-            // The host's order: the order Atelier shows them in.
-            let own = sessions.filter { $0.project == project.id }
-            if own.isEmpty { withoutSessions.append(project) } else { withSessions.append(Group(project: project, sessions: own)) }
+    private static func sections(_ group: SidebarGroup, project: Project, indent: CGFloat,
+                                 band: SidebarItem.Band? = nil) -> [SidebarItem] {
+        var items: [SidebarItem] = []
+        for section in group.sections {
+            items.append(SidebarItem(id: "label-\(project.id)-\(group.id)-\(section.kind.rawValue)",
+                                     content: .sectionLabel(section.kind, count: section.rows.count),
+                                     indent: indent, band: band, spacing: (4, 2)))
+            for row in section.rows {
+                items.append(SidebarItem(id: "row-\(row.id)", content: .row(row), indent: indent, band: band))
+            }
         }
-        self.withSessions = withSessions
-        self.withoutSessions = withoutSessions
+        return items
+    }
+
+    @MainActor
+    private static func activity(_ group: SidebarGroup, project: Project, connection: ComputerConnection,
+                                 folds: [String: Bool]) -> [SidebarItem] {
+        guard case .activity(let place) = group.head else { return [] }
+        let key = "\(connection.id.uuidString)/\(project.id)/\(group.id)"
+        let folded = folds[key] ?? !group.startsOpen
+        let band = SidebarItem.Band(color: place.color, edge: .middle)
+        var items = [SidebarItem(id: "act-\(project.id)-\(group.id)",
+                                 content: .activityHead(group, place, project, folded: folded), foldKey: key,
+                                 indent: 14, band: band, spacing: (6, 2))]
+        if !folded {
+            items += sections(group, project: project, indent: 22, band: band)
+            if group.rowCount == 0 {
+                items.append(SidebarItem(id: "empty-\(project.id)-\(group.id)", content: .emptyPlace, indent: 22,
+                                         band: band))
+            }
+        }
+        // The band's ends round off.
+        let count = items.count
+        items[0].band?.edge = count == 1 ? .single : .top
+        if count > 1 {
+            items[count - 1].band?.edge = .bottom
+            items[count - 1].spacing.bottom = 8
+        }
+        return items
+    }
+}
+
+struct SidebarItem: Identifiable {
+    enum Content {
+        case projectHead(Project)
+        case workspaceHead(SidebarGroup, AtelierCore.Layout.Place, Project, folded: Bool)
+        case activityHead(SidebarGroup, AtelierCore.Layout.Place, Project, folded: Bool)
+        case sectionLabel(SidebarSection.Kind, count: Int)
+        case row(SidebarRow)
+        case emptyPlace
+    }
+
+    struct Band {
+        enum Edge { case top, middle, bottom, single }
+        let color: Int?
+        var edge: Edge
+    }
+
+    let id: String
+    let content: Content
+    var foldKey = ""
+    var indent: CGFloat = 0
+    var band: Band?
+    var spacing: (top: CGFloat, bottom: CGFloat) = (4, 4)
+}
+
+/// Behind a row: an activity's band in its color, and the guide line of the workspace it sits in.
+private struct ItemBackground: View {
+    let item: SidebarItem
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            if item.indent > 0 {
+                // Under the workspace head's chevron.
+                Rectangle()
+                    .fill(Aurora.line)
+                    .frame(width: 1)
+                    .padding(.leading, 16 + 7)
+            }
+            if let band = item.band {
+                let radius: CGFloat = 14
+                let top = band.edge == .top || band.edge == .single ? radius : 0
+                let bottom = band.edge == .bottom || band.edge == .single ? radius : 0
+                UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom,
+                                       bottomTrailingRadius: bottom, topTrailingRadius: top, style: .continuous)
+                    .fill(Aurora.projectColor(band.color).opacity(0.09))
+                    .padding(.leading, 16 + 14 - 6)
+                    .padding(.trailing, 12)
+                    .padding(.top, band.edge == .top || band.edge == .single ? 2 : 0)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 }
 
@@ -205,10 +591,11 @@ struct SessionGroups {
 
 private struct ComputerHeader: View {
     let connection: ComputerConnection
+    let showUsage: (String?) -> Void
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 10) {
                 if model.computers.count > 1 {
                     Menu {
@@ -236,9 +623,26 @@ private struct ComputerHeader: View {
                 }
                 Spacer(minLength: 0)
             }
-            ConnectionPill(connection: connection)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    ConnectionPill(connection: connection)
+                    usage
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    ConnectionPill(connection: connection)
+                    usage
+                }
+            }
         }
         .padding(.top, 4)
+    }
+
+    @ViewBuilder
+    private var usage: some View {
+        let now = Date().timeIntervalSince1970 * 1000
+        if let account = UsageFormat.relevant(connection.accounts, now: now) {
+            UsageSummary(account: account, named: connection.accounts.count > 1) { showUsage(nil) }
+        }
     }
 
     private var name: some View {
@@ -315,97 +719,46 @@ private struct WaitingBanner: View {
     }
 }
 
-private struct ProjectHeader: View {
-    let project: Project
-    let newSession: () -> Void
+/// Projects with nothing in them yet: a tap starts something there.
+private struct OtherProjects: View {
+    let projects: [Project]
+    let online: Bool
+    let newSession: (Project) -> Void
 
     var body: some View {
-        HStack(spacing: 9) {
-            ProjectDot(color: project.color)
-            Text(project.name)
-                .font(AuroraFont.ui(15, .semibold, relativeTo: .subheadline))
-                .foregroundStyle(Aurora.text2)
-            if !project.open {
-                Text("window closed")
-                    .font(AuroraFont.ui(12, relativeTo: .caption))
-                    .foregroundStyle(Aurora.text4)
-            }
-            Spacer()
-            Button(action: newSession) {
-                Image(systemName: "plus")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Aurora.text3)
-                    .frame(width: 30, height: 30)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("New session in \(project.name)")
-        }
-        .padding(.leading, 4)
-    }
-}
-
-// MARK: Rows
-
-struct SessionRow: View {
-    let session: Session
-
-    var body: some View {
-        let waiting = session.state == .waiting
-        HStack(spacing: 14) {
-            StateDot(state: session.state)
-                .frame(width: 14)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(session.title)
-                    .font(AuroraFont.ui(17, .medium, relativeTo: .body))
-                    .foregroundStyle(Aurora.text)
-                    .lineLimit(1)
-                HStack(spacing: 6) {
-                    Text(stateText)
-                        .foregroundStyle(Aurora.state(session.state))
-                        .fontWeight(waiting ? .semibold : .regular)
-                    Text("·").foregroundStyle(Aurora.text4)
-                    Image(systemName: session.claude ? "sparkle" : "terminal")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Aurora.text4)
-                    Text(age).foregroundStyle(Aurora.text4)
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Other projects").sectionLabelStyle().padding(.leading, 4)
+            VStack(spacing: 0) {
+                ForEach(Array(projects.enumerated()), id: \.element.id) { index, project in
+                    if index > 0 { Divider().overlay(Aurora.lineSoft).padding(.leading, 40) }
+                    Button {
+                        newSession(project)
+                    } label: {
+                        HStack(spacing: 12) {
+                            ProjectDot(color: project.color)
+                                .frame(width: 16)
+                            Text(project.name)
+                                .font(AuroraFont.ui(16, .medium, relativeTo: .body))
+                                .foregroundStyle(Aurora.text2)
+                            Spacer()
+                            Image(systemName: "plus.circle")
+                                .foregroundStyle(Aurora.text4)
+                        }
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 48)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(RowButtonStyle())
+                    .disabled(!online)
+                    .accessibilityLabel("New session in \(project.name)")
+                    .accessibilityIdentifier("other-project-\(project.id)")
                 }
-                .font(AuroraFont.ui(14, relativeTo: .footnote))
-                .lineLimit(1)
             }
-            Spacer(minLength: 4)
-            Image(systemName: "chevron.right")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Aurora.text4)
+            .background(RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous).fill(Aurora.bg2))
+            .overlay(RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous)
+                .strokeBorder(Aurora.line, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous))
         }
-        .padding(.horizontal, 14)
-        .frame(minHeight: 64)
-        .contentShape(Rectangle())
-        .background {
-            RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous)
-                .fill(waiting ? Aurora.waiting.opacity(0.07) : Aurora.bg2)
-                .background(RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous).fill(Aurora.bg2))
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous)
-                .strokeBorder(waiting ? Aurora.waiting.opacity(0.45) : Aurora.line, lineWidth: 1)
-        }
-        .shadow(color: waiting ? Aurora.waiting.opacity(0.14) : .clear, radius: 12, y: 4)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(session.title), \(stateText)")
-        .accessibilityHint(session.claude ? "Claude session" : "Terminal")
-    }
-
-    private var stateText: String {
-        switch (session.state, session.waitingFor) {
-        case (.waiting, .permission?): "waiting for you · permission"
-        case (.waiting, .question?): "waiting for you · question"
-        default: Aurora.label(session.state)
-        }
-    }
-
-    private var age: String {
-        let created = Date(timeIntervalSince1970: session.createdAt / 1000)
-        return created.formatted(.relative(presentation: .numeric, unitsStyle: .narrow))
     }
 }
 
@@ -438,34 +791,80 @@ private struct StoppedCard: View {
 
     var body: some View {
         let name = connection.computer.name
-        switch problem {
-        case .removed:
-            MessageView(symbol: "iphone.slash", tint: Aurora.error, title: "This \(UIDevice.current.model) is no longer paired",
-                        message: "\(name) removed it. Pair again to use \(name) from here.") {
-                Button("Pair again") { pairAgain() }.buttonStyle(PrimaryButtonStyle())
-                Button("Forget \(name)", role: .destructive) { model.unpair(connection.id) }
-                    .buttonStyle(SecondaryButtonStyle())
+        Group {
+            switch problem {
+            case .removed:
+                MessageView(symbol: "iphone.slash", tint: Aurora.error, title: "This \(UIDevice.current.model) is no longer paired",
+                            message: "\(name) removed it. Pair again to use \(name) from here.") {
+                    Button("Pair again") { pairAgain() }.buttonStyle(PrimaryButtonStyle())
+                    Button("Forget \(name)", role: .destructive) { model.unpair(connection.id) }
+                        .buttonStyle(SecondaryButtonStyle())
+                }
+            case .identityChanged:
+                MessageView(symbol: "exclamationmark.shield.fill", tint: Aurora.error, title: "\(name) changed identity",
+                            message: "It answered with another key than the one paired. If Atelier's iPhone access was reset there, pair again; otherwise someone may be impersonating it.") {
+                    Button("Pair again") { pairAgain() }.buttonStyle(PrimaryButtonStyle())
+                    Button("Forget \(name)", role: .destructive) { model.unpair(connection.id) }
+                        .buttonStyle(SecondaryButtonStyle())
+                }
+            case .remoteAccessOff:
+                MessageView(symbol: "iphone.slash", tint: Aurora.waiting, title: "Remote access is off",
+                            message: "Turn on “Allow access from iPhone” in Atelier's settings on \(name).") {
+                    Button("Try again") { connection.retry() }.buttonStyle(PrimaryButtonStyle())
+                }
             }
-            .padding(.top, 30)
-        case .identityChanged:
-            MessageView(symbol: "exclamationmark.shield.fill", tint: Aurora.error, title: "\(name) changed identity",
-                        message: "It answered with another key than the one paired. If Atelier's iPhone access was reset there, pair again; otherwise someone may be impersonating it.") {
-                Button("Pair again") { pairAgain() }.buttonStyle(PrimaryButtonStyle())
-                Button("Forget \(name)", role: .destructive) { model.unpair(connection.id) }
-                    .buttonStyle(SecondaryButtonStyle())
-            }
-            .padding(.top, 30)
-        case .remoteAccessOff:
-            MessageView(symbol: "iphone.slash", tint: Aurora.waiting, title: "Remote access is off",
-                        message: "Turn on “Allow access from iPhone” in Atelier's settings on \(name).") {
-                Button("Try again") { connection.retry() }.buttonStyle(PrimaryButtonStyle())
-            }
-            .padding(.top, 30)
         }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 30)
     }
 
     private func pairAgain() {
         router.pairingAnotherPath = []
         router.pairingAnother = true
     }
+}
+
+// MARK: Toasts
+
+struct Toast: Equatable, Identifiable {
+    let id = UUID()
+    let symbol: String
+    let tint: Color
+    let text: String
+}
+
+struct ToastView: View {
+    let toast: Toast
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: toast.symbol)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(toast.tint)
+            Text(toast.text)
+                .font(AuroraFont.ui(15, .medium, relativeTo: .subheadline))
+                .foregroundStyle(Aurora.text)
+                .lineLimit(2)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 11)
+        .background(Capsule().fill(Aurora.bgFloat))
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(Aurora.lineStrong, lineWidth: 1))
+        .shadow(color: .black.opacity(0.45), radius: 18, y: 8)
+        .padding(.horizontal, 20)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("toast")
+    }
+}
+
+// MARK: Layout environment
+
+extension EnvironmentValues {
+    /// The window's trailing safe area holds the system's status column: toolbar actions sit there, in a rail.
+    @Entry var actionRail = false
+    /// The rail's width: the trailing safe area.
+    @Entry var railWidth: CGFloat = 0
+    /// The list and the terminal side by side.
+    @Entry var isSplit = false
 }

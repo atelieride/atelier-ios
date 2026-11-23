@@ -32,7 +32,7 @@ final class AtelierLiveTests: XCTestCase {
 
         app = XCUIApplication()
         // The real app (Keychain, relay, no fake host); no Face ID prompt in the way.
-        app.launchArguments = ["-DisableAppLock", "YES"]
+        app.launchArguments = ["-DisableAppLock", "YES", "-DisableNotifications", "YES"]
         app.launch()
         waitFor(element("welcome-enter-code"), timeout: 60)
 

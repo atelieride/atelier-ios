@@ -106,6 +106,16 @@ struct PushTests {
         #expect((attributes.first?[kSecAttrSynchronizable as String] as? Bool ?? false) == false)
     }
 
+    @Test("the keychain group the app shares with its notification service extension works where the tests run")
+    func sharedGroup() throws {
+        let store = KeychainPushKeyStore(service: "app.atelier.ios.tests.push.\(UUID().uuidString)",
+                                         accessGroup: SharedGroup.identifier)
+        defer { try? store.deleteAll() }
+        try Self.exercise(store)
+        let attributes = try store.attributes()
+        #expect(attributes.allSatisfy { $0[kSecAttrAccessGroup as String] as? String == SharedGroup.identifier })
+    }
+
     static func exercise(_ store: any PushKeyStore) throws {
         let first = UUID()
         let second = UUID()
@@ -121,5 +131,53 @@ struct PushTests {
         #expect(try store.find(keyId: key.keyId) == nil)
         #expect(try store.find(keyId: other.keyId)?.computer == second)
         #expect(try store.key(for: first) != key, "a computer paired again gets a new key")
+    }
+}
+
+@Suite("What a delivered notification carries (protocol §7)")
+struct PushInboxTests {
+    static func payload(_ vector: PushTests.Vector) -> [AnyHashable: Any] {
+        ["aps": ["alert": ["title": "Atelier", "body": "A session needs you"], "mutable-content": 1],
+         "k": vector.keyId, "p": vector.p]
+    }
+
+    @Test("opens with the key the notification names, and says whose computer it is")
+    func opens() throws {
+        let vector = try #require(try PushTests.vectors().first)
+        let store = InMemoryPushKeyStore()
+        let computer = UUID()
+        try store.adopt(try #require(PushKey(encoded: vector.pushKey)), for: computer)
+        let opened = try #require(PushInbox.open(Self.payload(vector), keys: store))
+        #expect(opened.computer == computer)
+        #expect(opened.notice.title == "Refactor auth")
+        #expect(opened.threadIdentifier == "\(computer.uuidString)/Zk3x9QmPa1bC2dE4")
+        // What the extension leaves for the app: where a tap goes.
+        let route = try #require(PushInbox.route(opened.routeInfo))
+        #expect(route.computer == computer)
+        #expect(route.terminal == "0b7e6d1c-4f2a-4c3e-9a8b-1d2e3f4a5b6c")
+    }
+
+    @Test("an unknown key, a missing or altered payload: nothing opens, the generic text stays")
+    func refuses() throws {
+        let vector = try #require(try PushTests.vectors().first)
+        let store = InMemoryPushKeyStore()
+        #expect(PushInbox.open(Self.payload(vector), keys: store) == nil)
+        try store.adopt(try #require(PushKey(encoded: vector.pushKey)), for: UUID())
+        #expect(PushInbox.open(["aps": [:], "k": vector.keyId], keys: store) == nil)
+        var altered = Self.payload(vector)
+        altered["p"] = String(vector.p.dropLast(2)) + "AA"
+        #expect(PushInbox.open(altered, keys: store) == nil)
+        #expect(PushInbox.route(["aps": [:]]) == nil)
+    }
+
+    @Test("a tap on a notice the extension couldn't open still finds its session through the key")
+    func routeFallback() throws {
+        let vector = try #require(try PushTests.vectors()[1])
+        let store = InMemoryPushKeyStore()
+        let computer = UUID()
+        try store.adopt(try #require(PushKey(encoded: vector.pushKey)), for: computer)
+        let route = try #require(PushInbox.route(Self.payload(vector), keys: store))
+        #expect(route.computer == computer)
+        #expect(route.terminal == "7c1b2a3d-0000-4000-8000-000000000001")
     }
 }

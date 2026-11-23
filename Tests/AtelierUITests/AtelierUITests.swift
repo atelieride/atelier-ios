@@ -1,18 +1,23 @@
 import XCTest
 
-/// The app against its in-app fake host: no network, no Keychain, no app lock, a fresh world each launch.
+/// The app against its in-app fake host: no network, no Keychain, no app lock, a fresh world each launch. The same
+/// tests run on "Atelier Test" (iPhone 17 Pro) and on "Atelier Test Duo" (a folded iPhone Duo, whose window keeps the
+/// system's status column on its trailing side: the action rail).
 @MainActor
 final class AtelierUITests: XCTestCase {
     private var app: XCUIApplication!
+    /// Whether the window has the action rail, read on the sessions screen (`openSessions`).
+    private var hasActionRail = false
 
     override func setUp() async throws {
         continueAfterFailure = false
     }
 
-    private func launch(paired: Bool) {
+    private func launch(paired: Bool, notifications: Bool = false) {
         app = XCUIApplication()
         app.launchArguments = ["-UseFakeHost", "YES", "-FakeHostFast", "YES"]
         if paired { app.launchArguments += ["-FakeHostPaired", "YES"] }
+        if !notifications { app.launchArguments += ["-DisableNotifications", "YES"] }
         app.launch()
     }
 
@@ -43,6 +48,44 @@ final class AtelierUITests: XCTestCase {
         XCTAssertTrue(condition(), message, file: file, line: line)
     }
 
+    /// The list is lazy: scrolls until the row is on screen (in `container`, the list by default).
+    @discardableResult
+    private func scrollTo(_ id: String, in container: XCUIElement? = nil, file: StaticString = #filePath,
+                          line: UInt = #line) -> XCUIElement {
+        let target = element(id)
+        let list = container ?? app.collectionViews.firstMatch
+        var swipes = 0
+        while !(target.exists && target.isHittable), swipes < 14 {
+            list.swipeUp(velocity: .slow)
+            swipes += 1
+        }
+        XCTAssertTrue(target.exists && target.isHittable, "\(id) never came into view", file: file, line: line)
+        return target
+    }
+
+    private func scrollToTop() {
+        let list = app.collectionViews.firstMatch
+        for _ in 0..<6 { list.swipeDown(velocity: .fast) }
+    }
+
+    private func openSessions() {
+        launch(paired: true)
+        waitFor(element("session-s-polish"), timeout: 10)
+        waitUntil({ self.element("connection-status").label.contains("Online") }, "not online")
+        // A folded iPhone Duo: the trailing safe area holds the system's status column, and the toolbar's actions
+        // sit in it.
+        hasActionRail = element("open-settings").frame.minX > app.windows.firstMatch.frame.maxX - 110
+    }
+
+    /// The text field of the alert on screen.
+    private var alertField: XCUIElement { app.alerts.textFields.firstMatch }
+
+    /// Back to the list: the navigation bar's button, or the rail's on a folded Duo.
+    private func back() {
+        let rail = element("rail-back")
+        if rail.exists { rail.tap() } else { app.navigationBars.buttons.element(boundBy: 0).tap() }
+    }
+
     // MARK: Pairing
 
     func testPairingByCode() {
@@ -66,7 +109,30 @@ final class AtelierUITests: XCTestCase {
         // "Paired" shows for about a second, too short to rely on under load: check where it leads.
         waitFor(element("computer-name"), timeout: 15)
         XCTAssertEqual(element("computer-name").label, "Studio Mac")
-        waitFor(element("session-s-refactor"))
+        waitFor(element("session-s-polish"))
+    }
+
+    func testNotificationsAreExplainedAfterTheFirstPairing() throws {
+        launch(paired: false, notifications: true)
+        waitFor(element("welcome-enter-code"))
+        element("welcome-enter-code").tap()
+        let field = app.textFields["code-field"]
+        waitFor(field)
+        field.typeText("7K4Q9MXD2HTR")
+        element("code-pair").tap()
+        let intro = element("notifications-later")
+        // A simulator that already answered the system's question doesn't ask again.
+        guard intro.waitForExistence(timeout: 15) else {
+            shot("05-notifications-not-asked")
+            waitFor(element("computer-name"))
+            throw XCTSkip("Notifications were already decided on this simulator.")
+        }
+        XCTAssertTrue(app.staticTexts["Know when a session needs you"].exists)
+        XCTAssertTrue(element("notifications-allow").exists)
+        shot("05-notifications-intro")
+        intro.tap()
+        waitFor(element("computer-name"))
+        waitUntil({ !self.app.staticTexts["Know when a session needs you"].exists }, "the explanation stayed")
     }
 
     func testRefusedCodeCharactersAreExplained() {
@@ -78,7 +144,6 @@ final class AtelierUITests: XCTestCase {
         field.typeText("7K4U")
         waitFor(app.staticTexts["“U” isn't used in Atelier codes"])
         XCTAssertFalse(element("code-pair").isEnabled)
-        shot("05-enter-code-refused")
     }
 
     func testDeclinedPairingSaysSo() {
@@ -105,7 +170,7 @@ final class AtelierUITests: XCTestCase {
         // Opening a URL relaunches the automation session, which can outlast the fake's confirmation: check the
         // outcome, the computer paired and its sessions shown.
         app.open(try XCTUnwrap(URL(string: link)))
-        waitFor(element("session-s-refactor"), timeout: 15)
+        waitFor(element("session-s-polish"), timeout: 15)
         XCTAssertEqual(element("computer-name").label, "Studio Mac")
     }
 
@@ -120,84 +185,274 @@ final class AtelierUITests: XCTestCase {
         waitFor(app.textFields["code-field"])
     }
 
-    // MARK: Sessions
+    // MARK: The sidebar on the phone
 
-    func testSessionsList() {
-        launch(paired: true)
-        waitFor(element("session-s-refactor"), timeout: 10)
+    func testSessionsMirrorTheSidebar() {
+        openSessions()
         XCTAssertTrue(element("waiting-banner").exists)
-        XCTAssertTrue(element("session-s-dev").exists)
-        XCTAssertTrue(element("session-s-limits").exists)
-        waitUntil({ self.element("connection-status").label.contains("Online") }, "not online")
-        XCTAssertTrue(element("session-s-refactor").label.contains("waiting for you"))
+        XCTAssertTrue(element("usage-summary").label.contains("5 hours: 34 percent"))
+        XCTAssertTrue(element("project-head-p-aurora").exists)
+        XCTAssertTrue(element("workspace-w-main").exists)
+        // Main's rows: a pinned idle session in bypass mode, a session to resume, a dev server with its port.
+        let polish = element("session-s-polish")
+        XCTAssertTrue(polish.label.contains("pinned"))
+        XCTAssertTrue(polish.label.contains("bypassing permissions"))
+        XCTAssertTrue(polish.label.contains("3h ago"))
+        XCTAssertTrue(element("resume-r-auth").exists)
+        XCTAssertTrue(element("session-s-dev").label.contains("port 5173"))
         shot("08-sessions")
+
+        // Sidebar v2: a permission wait with its Deny and Allow, then its Review activity.
+        let refactor = scrollTo("allow-s-refactor")
+        XCTAssertTrue(refactor.exists)
+        XCTAssertTrue(element("session-s-refactor").label.contains("Needs permission: Bash npm test"))
+        XCTAssertTrue(element("session-s-refactor").label.contains("account Work"))
+        XCTAssertTrue(element("session-s-refactor").label.contains("pull request 128"))
+        XCTAssertTrue(element("activity-a-review").exists)
+        let tests = scrollTo("session-s-tests")
+        XCTAssertTrue(tests.label.contains("plan mode"))
+        XCTAssertTrue(tests.label.contains("2 agents"))
+        shot("09-sessions-workspaces")
+
+        // Docs starts folded, its dot says one is done.
+        let docs = scrollTo("workspace-w-docs")
+        XCTAssertEqual(docs.value as? String, "folded")
+        XCTAssertTrue(docs.label.contains("1 done"))
+        XCTAssertFalse(element("session-s-docs").exists)
+
+        // relay has no layout: one group, by state.
+        scrollTo("session-s-question")
+        XCTAssertTrue(element("session-s-limits").exists || scrollTo("session-s-limits").exists)
+        shot("10-sessions-relay")
+        scrollTo("session-s-migrate")
+        scrollTo("session-s-zsh")
+        scrollTo("other-project-p-notes")
+        shot("11-sessions-end")
     }
 
+    func testFoldingAWorkspace() {
+        openSessions()
+        let docs = scrollTo("workspace-w-docs")
+        docs.tap()
+        waitUntil({ docs.value as? String == "open" }, "Docs didn't open")
+        scrollTo("session-s-docs")
+        shot("12-workspace-unfolded")
+        element("workspace-w-docs").tap()
+        waitUntil({ !self.element("session-s-docs").exists }, "Docs didn't fold")
+        // Main folds too, and keeps its dot to itself: nothing going on there.
+        scrollToTop()
+        element("workspace-w-main").tap()
+        waitUntil({ !self.element("session-s-polish").exists }, "Main didn't fold")
+    }
+
+    func testAllowFromTheList() {
+        openSessions()
+        scrollTo("allow-s-refactor").tap()
+        waitFor(element("toast"))
+        XCTAssertTrue(element("toast").label.contains("Allowed"))
+        shot("13-allowed")
+        // The Mac works on: the row moves to Working, with what it's doing.
+        waitUntil({ self.element("session-s-refactor").label.contains("Bash npm test") && !self.element("allow-s-refactor").exists },
+                  "the row didn't move on")
+        XCTAssertTrue(element("session-s-refactor").label.contains("working"))
+    }
+
+    func testARequestThatChangedSaysSo() {
+        openSessions()
+        scrollTo("deny-s-migrate").tap()
+        let error = element("answer-error-s-migrate")
+        waitFor(error)
+        XCTAssertTrue(error.label.contains("The request changed"))
+        shot("14-request-changed")
+        // The row now shows the request that is really pending: answering it works.
+        waitUntil({ self.element("deny-s-migrate").exists }, "no new request")
+        element("deny-s-migrate").tap()
+        waitUntil({ !self.element("deny-s-migrate").exists }, "deny didn't take")
+    }
+
+    func testRenameAndCloseFromTheRow() {
+        openSessions()
+        let zsh = scrollTo("session-s-zsh")
+        zsh.swipeLeft()
+        let rename = element("swipe-rename-s-zsh")
+        waitFor(rename)
+        shot("15-row-swipe")
+        rename.tap()
+        let field = alertField
+        waitFor(field)
+        field.tap()
+        field.clearAndType("build shell")
+        // The alert lists its buttons more than once; the one on screen is the hittable one. A tap while the
+        // keyboard still moves the alert can miss: tapped again until the alert goes.
+        for _ in 0..<3 where app.alerts.firstMatch.exists {
+            let renameButtons = app.alerts.buttons.matching(NSPredicate(format: "label == 'Rename'"))
+                .allElementsBoundByIndex
+            renameButtons.first(where: \.isHittable)?.tap()
+            _ = app.alerts.firstMatch.waitForNonExistence(timeout: 2)
+        }
+        XCTAssertFalse(app.alerts.firstMatch.exists, "the rename alert stayed")
+        waitUntil({ self.element("session-s-zsh").label.contains("build shell") }, "not renamed")
+
+        element("session-s-zsh").swipeLeft()
+        waitFor(element("swipe-close-s-zsh"))
+        element("swipe-close-s-zsh").tap()
+        let confirm = element("close-confirm")
+        waitFor(confirm)
+        shot("16-close-confirm")
+        confirm.tap()
+        waitUntil({ !self.element("session-s-zsh").exists }, "not closed")
+    }
+
+    func testContextMenuOffersTheRowsActions() {
+        openSessions()
+        element("session-s-polish").press(forDuration: 1.2)
+        waitFor(app.buttons["Rename…"])
+        XCTAssertTrue(app.buttons["Close Session…"].exists)
+        shot("17-row-menu")
+        app.buttons["Rename…"].tap()
+        waitFor(alertField)
+        app.alerts.buttons["Cancel"].tap()
+    }
+
+    func testResumeAndDismiss() {
+        openSessions()
+        element("resume-r-auth").tap()
+        let terminal = element("terminal")
+        waitFor(terminal, timeout: 10)
+        waitFor(element("terminal-title"))
+        XCTAssertTrue(element("terminal-title").label.contains("Auth token rotation"))
+        back()
+        waitFor(element("session-s-polish"))
+        XCTAssertFalse(element("resume-r-auth").exists)
+        scrollTo("dismiss-r-storage").tap()
+        waitUntil({ !self.element("resume-r-storage").exists }, "not dismissed")
+    }
+
+    func testUsageOfEveryAccount() {
+        openSessions()
+        element("usage-summary").tap()
+        waitFor(element("usage-sheet"))
+        XCTAssertTrue(app.staticTexts["Personal"].exists)
+        XCTAssertTrue(app.staticTexts["Work"].exists)
+        shot("18-usage")
+        element("usage-done").tap()
+    }
+
+    // MARK: Terminals
+
     func testOpenTerminalAndType() {
-        launch(paired: true)
-        waitFor(element("session-s-zsh"), timeout: 10)
-        element("session-s-zsh").tap()
+        openSessions()
+        scrollTo("session-s-zsh").tap()
         let terminal = element("terminal")
         waitFor(terminal)
         waitUntil({ (terminal.value as? String)?.contains("~/mobile") == true }, "no prompt on screen")
         terminal.tap()
-        waitFor(element("key-esc"))
+        if hasActionRail {
+            // Folded Duo: the keys sit in the rail, not above the keyboard.
+            waitFor(element("rail-esc"))
+            XCTAssertFalse(element("key-esc").exists)
+        } else {
+            waitFor(element("key-esc"))
+        }
         terminal.typeText("echo hello from the phone\n")
         waitUntil({ (terminal.value as? String)?.contains("\nhello from the phone") == true }, "no echo on screen")
-        shot("09-terminal-typing")
-        element("key-ctrl").tap()
-        XCTAssertEqual(element("key-ctrl").value as? String, "on")
+        shot("19-terminal-typing")
+        let ctrl = hasActionRail ? element("rail-ctrl") : element("key-ctrl")
+        ctrl.tap()
+        XCTAssertEqual(ctrl.value as? String, "on")
         terminal.typeText("c")
         waitUntil({ (terminal.value as? String)?.contains("^C") == true }, "ctrl-c didn't reach the terminal")
-        XCTAssertEqual(element("key-ctrl").value as? String, "off")
+        waitUntil({ ctrl.value as? String == "off" }, "ctrl stayed on")
     }
 
     func testClaudeSessionScreen() {
-        launch(paired: true)
-        waitFor(element("session-s-refactor"), timeout: 10)
-        element("session-s-refactor").tap()
+        openSessions()
+        scrollTo("session-s-refactor").tap()
         let terminal = element("terminal")
         waitFor(terminal)
         waitUntil({ (terminal.value as? String)?.contains("Allow this command?") == true }, "no permission prompt")
-        shot("10-terminal-claude")
+        // Above the terminal: what it waits for, model and context, and Allow / Deny.
+        waitFor(element("terminal-detail"))
+        XCTAssertTrue(element("terminal-detail").label.contains("Needs permission: Bash npm test"))
+        XCTAssertTrue(element("terminal-context").label.contains("64 percent"))
+        XCTAssertTrue(element("allow-s-refactor").exists)
+        shot("20-terminal-claude")
+        element("allow-s-refactor").tap()
+        waitUntil({ self.element("terminal-detail").label.contains("Bash npm test") && !self.element("allow-s-refactor").exists },
+                  "the bar didn't follow the answer")
+    }
+
+    func testTerminalShowsWhatTheSessionDoes() {
+        openSessions()
+        scrollTo("session-s-tests").tap()
+        waitFor(element("terminal-detail"))
+        XCTAssertTrue(element("terminal-detail").label.contains("Edit SidebarRow.test.tsx"))
+        XCTAssertTrue(element("terminal-context").label.contains("38 percent"))
+        if hasActionRail {
+            XCTAssertTrue(element("rail-up").exists)
+            XCTAssertTrue(element("toggle-keyboard").exists)
+        }
+        shot("21-terminal-working")
     }
 
     func testFitToDevice() {
-        launch(paired: true)
-        waitFor(element("session-s-dev"), timeout: 10)
+        openSessions()
         element("session-s-dev").tap()
         // The fake "Mac window" takes the size a moment after attaching.
         let fit = element("fit-to-device")
         waitFor(fit, timeout: 8)
-        shot("11-terminal-scaled")
+        shot("22-terminal-scaled")
         fit.tap()
         waitUntil({ !fit.exists }, "Fit to iPhone stayed")
-        shot("12-terminal-fitted")
+        shot("23-terminal-fitted")
     }
 
+    // MARK: New sessions
+
     func testNewSession() {
-        launch(paired: true)
-        waitFor(element("session-s-refactor"), timeout: 10)
+        openSessions()
         waitFor(element("new-session"))
         waitUntil({ self.element("new-session").isEnabled }, "+ stayed disabled")
         element("new-session").tap()
         waitFor(element("new-session-start"))
         element("kind-terminal").tap()
         element("project-p-notes").tap()
-        shot("13-new-session")
+        shot("24-new-session")
         element("new-session-start").tap()
         waitFor(element("terminal"), timeout: 10)
         waitUntil({ (self.element("terminal").value as? String)?.contains("~/notes") == true }, "new terminal not shown")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        waitFor(element("session-s-new-101"))
+        back()
+        scrollTo("session-s-new-101")
     }
 
+    func testNewSessionInAWorkspaceWithAnAccount() {
+        openSessions()
+        scrollTo("workspace-w-sidebar")
+        app.buttons["New session in Sidebar v2"].tap()
+        waitFor(element("new-session-start"))
+        // The workspace whose "+" opened it is chosen; the account is the default one until another is picked.
+        waitFor(element("place-w-sidebar"))
+        XCTAssertTrue(element("place-w-sidebar").isSelected)
+        XCTAssertTrue(element("account-a-me").isSelected)
+        element("place-a-review").tap()
+        scrollTo("account-a-work", in: app.scrollViews.firstMatch).tap()
+        shot("25-new-session-place-account")
+        element("new-session-start").tap()
+        waitFor(element("terminal"), timeout: 10)
+        back()
+        let created = scrollTo("session-s-new-101")
+        XCTAssertTrue(created.label.contains("account Work"))
+        XCTAssertTrue(element("activity-a-review").exists)
+    }
+
+    // MARK: Settings
+
     func testSettingsAndUnpair() {
-        launch(paired: true)
-        waitFor(element("open-settings"), timeout: 10)
+        openSessions()
         element("open-settings").tap()
         waitFor(element("pair-another"))
-        shot("14-settings")
+        XCTAssertTrue(element("notifications-state").exists)
+        shot("26-settings")
         let row = element("computer-Studio Mac")
         waitFor(row)
         row.swipeLeft()
@@ -207,5 +462,47 @@ final class AtelierUITests: XCTestCase {
         waitFor(confirm)
         confirm.tap()
         waitFor(element("welcome-enter-code"), timeout: 8)
+    }
+
+    // MARK: Layout
+
+    /// On a folded iPhone Duo the sessions screen's actions sit in the rail under the clock, and the content fills
+    /// the rest; elsewhere they are in the navigation bar.
+    func testActionsFollowTheWindow() {
+        openSessions()
+        let window = app.windows.firstMatch.frame
+        let settings = element("open-settings").frame
+        let plus = element("new-session").frame
+        // The header's pill: its frame is its own (a row's spans the list's cell).
+        let row = element("usage-summary").frame
+        if hasActionRail {
+            XCTAssertGreaterThan(settings.minX, row.maxX, "settings isn't in the rail")
+            XCTAssertGreaterThan(plus.minY, settings.maxY, "the rail isn't vertical")
+            XCTAssertLessThan(row.maxX, window.maxX - 60, "the content runs under the rail")
+            // The terminal's back, keyboard and keys sit in the rail too.
+            element("session-s-polish").tap()
+            waitFor(element("rail-back"))
+            for id in ["toggle-keyboard", "rail-esc", "rail-tab", "rail-ctrl", "rail-newline", "rail-up", "rail-down",
+                       "rail-left", "rail-right"] {
+                XCTAssertGreaterThan(element(id).frame.minX, row.maxX, "\(id) isn't in the rail")
+            }
+            XCTAssertFalse(app.navigationBars.firstMatch.exists, "the terminal keeps a navigation bar")
+            shot("27-duo-terminal-rail")
+            element("rail-back").tap()
+            waitFor(element("session-s-polish"))
+        } else {
+            XCTAssertLessThan(abs(settings.midY - plus.midY), 4, "the bar's actions aren't on one line")
+            XCTAssertLessThan(row.maxX, window.maxX - 15)
+        }
+    }
+}
+
+extension XCUIElement {
+    /// Replaces a text field's content.
+    func clearAndType(_ text: String) {
+        if let current = value as? String, !current.isEmpty {
+            typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count))
+        }
+        typeText(text)
     }
 }

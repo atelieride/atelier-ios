@@ -42,6 +42,31 @@ enum Aurora {
         return workspace[index - 1]
     }
 
+    /// Account colors `--person-1…8`.
+    static let person: [Color] = [0xB794F6, 0x4FC3D9, 0xF28FAD, 0xA3D977, 0xF2A766, 0x7CC4FF, 0xE8A0E8, 0xE6D06E]
+        .map { Color(hex: $0) }
+
+    static func personColor(_ index: Int?) -> Color {
+        guard let index, (1...8).contains(index) else { return text3 }
+        return person[index - 1]
+    }
+
+    /// A session's own color (`#RRGGBB` from the host); violet when it has none.
+    static func sessionColor(_ hex: String?) -> Color {
+        guard let hex, let rgb = RGB(hex: hex) else { return violetSoft }
+        return Color(hex: rgb.value)
+    }
+
+    /// A usage window's tone: violet while there is headroom, then amber from 80%, rose from 95%.
+    static func usageTone(_ pct: Double) -> Color {
+        pct >= 95 ? error : pct >= 80 ? waiting : violetSoft
+    }
+
+    /// The context ring: violet, amber from 80%.
+    static func contextTone(_ pct: Double) -> Color {
+        pct >= 80 ? waiting : violetSoft
+    }
+
     /// The brand gradient, violet to pink at 135°.
     static let brand = LinearGradient(colors: [violet, pink], startPoint: .topLeading, endPoint: .bottomTrailing)
     static let brandHorizontal = LinearGradient(colors: [violet, pink], startPoint: .leading, endPoint: .trailing)

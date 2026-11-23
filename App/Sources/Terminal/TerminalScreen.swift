@@ -1,41 +1,51 @@
 import AtelierCore
 import SwiftUI
 
-/// A session's terminal, full screen: SwiftTerm, the accessory keys, the session's state in the title, and "Fit to
-/// iPhone" while an Atelier window owns the size.
+/// A session's terminal: SwiftTerm, the session's state and what it's doing above it, the keys an iPhone lacks, and
+/// "Fit to iPhone" while an Atelier window owns the size. The keys sit above the keyboard, or in the action rail
+/// where the window has one (a folded iPhone Duo).
 struct TerminalScreen: View {
     let connection: ComputerConnection
     let sessionID: String
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.actionRail) private var actionRail
+    @Environment(\.isSplit) private var isSplit
+    @Environment(Router.self) private var router
     @State private var stream: TerminalStream?
     @State private var controller = TerminalController()
+    @State private var answer: AnswerFeedback?
 
     private var session: Session? { connection.sessions.first { $0.id == sessionID } }
     private var project: Project? { session.flatMap { s in connection.projects.first { $0.id == s.project } } }
 
     var body: some View {
-        ZStack {
-            Aurora.bg0.ignoresSafeArea()
-            if let stream {
-                TerminalHost(stream: stream, controller: controller)
-                    .ignoresSafeArea(.container, edges: .bottom)
-                overlays(stream)
+        VStack(spacing: 0) {
+            if let session {
+                SessionBar(session: session, project: project, account: chipAccount(session.account),
+                           showsTitle: actionRail || isSplit, feedback: answer) { choice in
+                    respond(session, choice)
+                }
+                .transition(.opacity)
+            }
+            ZStack {
+                Aurora.bg0
+                if let stream {
+                    TerminalHost(stream: stream, controller: controller, keysInRail: actionRail)
+                    overlays(stream)
+                }
+            }
+            .ignoresSafeArea(.container, edges: .bottom)
+        }
+        .background(Aurora.bg0.ignoresSafeArea())
+        .overlay(alignment: .topTrailing) {
+            if actionRail {
+                TerminalRail(controller: controller, back: leave)
             }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .principal) { title }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    controller.toggleKeyboard()
-                } label: {
-                    Image(systemName: controller.keyboardShown ? "keyboard.chevron.compact.down" : "keyboard")
-                        .contentTransition(.symbolEffect(.replace))
-                }
-                .accessibilityLabel(controller.keyboardShown ? "Hide keyboard" : "Show keyboard")
-                .accessibilityIdentifier("toggle-keyboard")
-            }
-        }
+        .toolbar { if !actionRail { toolbar } }
+        // In the rail, the screen's own controls replace the bar: the content runs to the top.
+        .toolbar(actionRail ? .hidden : .automatic, for: .navigationBar)
         .toolbarBackground(Aurora.bg1, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .onAppear {
@@ -45,6 +55,22 @@ struct TerminalScreen: View {
             if let stream { connection.closeTerminal(stream) }
         }
         .sensoryFeedback(.impact(weight: .light), trigger: stream?.ownsSize)
+        .animation(Aurora.medium, value: session?.state)
+    }
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .principal) { title }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                controller.toggleKeyboard()
+            } label: {
+                Image(systemName: controller.keyboardShown ? "keyboard.chevron.compact.down" : "keyboard")
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .accessibilityLabel(controller.keyboardShown ? "Hide keyboard" : "Show keyboard")
+            .accessibilityIdentifier("toggle-keyboard")
+        }
     }
 
     private var title: some View {
@@ -75,6 +101,29 @@ struct TerminalScreen: View {
         .accessibilityIdentifier("terminal-title")
     }
 
+    private func chipAccount(_ id: String?) -> Account? {
+        guard let id, let account = connection.accounts.first(where: { $0.id == id }), !account.isDefault else {
+            return nil
+        }
+        return account
+    }
+
+    private func respond(_ session: Session, _ choice: PermissionChoice) {
+        guard answer == nil else { return }
+        answer = .sending(choice)
+        Task {
+            do {
+                try await connection.answer(session, choice)
+                answer = .answered(choice)
+                try? await Task.sleep(for: .seconds(1.6))
+            } catch {
+                answer = .failed(SessionsView.answerError(error))
+                try? await Task.sleep(for: .seconds(4))
+            }
+            answer = nil
+        }
+    }
+
     @ViewBuilder
     private func overlays(_ stream: TerminalStream) -> some View {
         switch stream.phase {
@@ -83,7 +132,7 @@ struct TerminalScreen: View {
                 Aurora.bg0.ignoresSafeArea()
                 MessageView(symbol: "terminal", tint: Aurora.error, title: "This session isn't available",
                             message: message) {
-                    Button("Back to sessions") { dismiss() }.buttonStyle(SecondaryButtonStyle())
+                    Button("Back to sessions") { leave() }.buttonStyle(SecondaryButtonStyle())
                 }
             }
             .transition(.opacity)
@@ -113,7 +162,7 @@ struct TerminalScreen: View {
                         .font(AuroraFont.ui(15, .medium, relativeTo: .subheadline))
                         .foregroundStyle(Aurora.text2)
                     Spacer()
-                    Button("Back") { dismiss() }
+                    Button("Back") { leave() }
                         .font(AuroraFont.ui(15, .semibold, relativeTo: .subheadline))
                         .foregroundStyle(Aurora.violetLight)
                 }
@@ -134,6 +183,244 @@ struct TerminalScreen: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+    }
+
+    private func leave() {
+        if isSplit { router.openSessionID = nil } else { dismiss() }
+    }
+}
+
+/// The terminal's controls in the action rail of a folded iPhone Duo: under the system's clock and status, in the
+/// window's trailing safe area, back and the keyboard, then the keys an iPhone lacks in two columns. While the
+/// keyboard is up it covers the column's bottom: Paste, the last key, steps aside (the keyboard's own edit menu
+/// pastes too).
+private struct TerminalRail: View {
+    let controller: TerminalController
+    let back: () -> Void
+    /// The column's width: the window's trailing safe area.
+    @Environment(\.railWidth) private var width
+    /// The system's clock and status occupy the column's top; its own rail items start below them, as do ours.
+    static let top: CGFloat = 174
+    static let key: CGFloat = 36
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 4) {
+                RailKey(symbol: "chevron.left", label: "Back", id: "rail-back", action: back)
+                RailKey(symbol: controller.keyboardShown ? "keyboard.chevron.compact.down" : "keyboard",
+                        label: controller.keyboardShown ? "Hide keyboard" : "Show keyboard",
+                        id: "toggle-keyboard", tint: Aurora.violetLight) { controller.toggleKeyboard() }
+            }
+            .padding(5)
+            .railSurface(Capsule())
+            Grid(horizontalSpacing: 4, verticalSpacing: 4) {
+                GridRow {
+                    RailKey(text: "esc", label: "Escape", id: "rail-esc") { controller.press(.escape) }
+                    RailKey(text: "tab", label: "Tab", id: "rail-tab") { controller.press(.tab) }
+                }
+                GridRow {
+                    RailKey(text: "ctrl", label: "Control", id: "rail-ctrl", armed: controller.controlArmed) {
+                        controller.toggleControl()
+                    }
+                    RailKey(symbol: "return", label: "New line", id: "rail-newline") { controller.press(.newline) }
+                }
+                GridRow {
+                    RailKey(symbol: "arrow.up", label: "Up", id: "rail-up", repeats: true) { controller.press(.up) }
+                    RailKey(symbol: "arrow.down", label: "Down", id: "rail-down", repeats: true) {
+                        controller.press(.down)
+                    }
+                }
+                GridRow {
+                    RailKey(symbol: "arrow.left", label: "Left", id: "rail-left", repeats: true) {
+                        controller.press(.left)
+                    }
+                    RailKey(symbol: "arrow.right", label: "Right", id: "rail-right", repeats: true) {
+                        controller.press(.right)
+                    }
+                }
+                if !controller.keyboardShown {
+                    GridRow {
+                        PasteButton(payloadType: String.self) { strings in
+                            let text = strings.joined(separator: "\n")
+                            Task { @MainActor in controller.paste(text) }
+                        }
+                        .labelStyle(.iconOnly)
+                        .buttonBorderShape(.circle)
+                        .tint(Aurora.bg3)
+                        .gridCellColumns(2)
+                        .accessibilityIdentifier("rail-paste")
+                    }
+                    .transition(.opacity)
+                }
+            }
+            .padding(5)
+            .railSurface(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        }
+        .frame(width: width)
+        .padding(.top, Self.top)
+        // Laid over the screen's trailing edge: moved into the safe area beyond it.
+        .offset(x: width)
+        .animation(Aurora.medium, value: controller.keyboardShown)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Terminal keys")
+    }
+}
+
+/// One key of the rail: a glass circle, or the brand's gradient while it is armed (Ctrl).
+private struct RailKey: View {
+    var text: String?
+    var symbol: String?
+    let label: String
+    let id: String
+    var tint: Color = Aurora.text2
+    var armed = false
+    var repeats = false
+    let action: () -> Void
+
+    init(text: String? = nil, symbol: String? = nil, label: String, id: String, tint: Color = Aurora.text2,
+         armed: Bool = false, repeats: Bool = false, action: @escaping () -> Void) {
+        self.text = text
+        self.symbol = symbol
+        self.label = label
+        self.id = id
+        self.tint = tint
+        self.armed = armed
+        self.repeats = repeats
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Group {
+                if let text {
+                    Text(text).font(AuroraFont.mono(12.5, .bold, relativeTo: .footnote))
+                } else if let symbol {
+                    Image(systemName: symbol).font(.system(size: 15, weight: .semibold))
+                }
+            }
+            .foregroundStyle(armed ? .white : tint)
+            .frame(width: TerminalRail.key, height: TerminalRail.key)
+            .background { if armed { Circle().fill(Aurora.brand) } }
+            .contentShape(Circle())
+        }
+        .buttonStyle(RailKeyStyle())
+        .buttonRepeatBehavior(repeats ? .enabled : .disabled)
+        .accessibilityLabel(label)
+        .accessibilityValue(text == "ctrl" ? (armed ? "on" : "off") : "")
+        .accessibilityIdentifier(id)
+    }
+}
+
+/// Pressed, a key lights up a step; nothing shrinks or shifts.
+private struct RailKeyStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(Circle().fill(Aurora.violet.opacity(configuration.isPressed ? 0.3 : 0)))
+            .animation(Aurora.fast, value: configuration.isPressed)
+    }
+}
+
+extension View {
+    /// The system's Liquid Glass where there is one, an indigo float otherwise.
+    @ViewBuilder
+    func railSurface(_ shape: some Shape) -> some View {
+        if #available(iOS 26.0, *) {
+            glassEffect(.regular, in: shape)
+        } else {
+            background(shape.fill(Aurora.bgFloat))
+                .background(.ultraThinMaterial, in: shape)
+                .overlay(shape.stroke(Aurora.lineStrong, lineWidth: 1))
+        }
+    }
+}
+
+/// Above the terminal: what the session is doing and its context, as Atelier's session bar shows them; Deny and
+/// Allow while it waits for a permission. With the title too where the navigation bar has none (the action rail, the
+/// split view).
+private struct SessionBar: View {
+    let session: Session
+    let project: Project?
+    let account: Account?
+    let showsTitle: Bool
+    let feedback: AnswerFeedback?
+    let answer: (PermissionChoice) -> Void
+
+    private var detail: String? {
+        if let detail = session.detail { return detail }
+        if session.starting { return "Starting…" }
+        return switch session.state {
+        case .running: "Working"
+        case .waiting: session.waitingFor == .question ? "Has a question" : "Waiting for you"
+        case .done: "Done"
+        case .error: "Stopped"
+        case .idle, .unknown: session.claude ? "Ready" : session.command.map { "Running \($0)" }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 10) {
+                if showsTitle {
+                    SessionAvatar(title: session.title, color: Aurora.sessionColor(session.color), state: session.state,
+                                  ring: session.state == .waiting ? Aurora.waiting : nil, size: 28)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    if showsTitle {
+                        Text(session.title)
+                            .font(AuroraFont.ui(16, .semibold, relativeTo: .headline))
+                            .foregroundStyle(Aurora.text)
+                            .lineLimit(1)
+                            .accessibilityIdentifier("terminal-title")
+                    }
+                    if let detail {
+                        HStack(spacing: 6) {
+                            if !showsTitle { StateDot(state: session.state, size: 7) }
+                            Text(detail)
+                                .font(AuroraFont.ui(13.5, session.state == .waiting ? .medium : .regular,
+                                                    relativeTo: .footnote))
+                                .foregroundStyle(session.state == .waiting ? Aurora.waiting
+                                                 : session.state == .error ? Aurora.textError : Aurora.text3)
+                                .lineLimit(1)
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("terminal-detail")
+                    }
+                }
+                Spacer(minLength: 6)
+                if session.model != nil || session.contextPct != nil {
+                    ModelChip(model: session.model, contextPct: session.contextPct)
+                        .layoutPriority(1)
+                        .accessibilityIdentifier("terminal-context")
+                }
+            }
+            let extras = account != nil || session.mode != nil || session.agents != nil || session.pr != nil
+                || !session.ports.isEmpty
+            if extras {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 5) {
+                        if let account { AccountChip(account: account) }
+                        if let mode = session.mode { ModeBadge(mode: mode) }
+                        if let agents = session.agents { AgentsChip(count: agents) }
+                        ForEach(session.ports, id: \.port) { PortChip(port: $0) }
+                        if let pr = session.pr { PRChip(pr: pr) }
+                    }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+            }
+            if session.answerableWait != nil || feedback != nil {
+                PermissionBar(session: session, feedback: feedback, answer: answer)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Aurora.bg1)
+        .overlay(alignment: .bottom) { Rectangle().fill(Aurora.line).frame(height: 1) }
+        .animation(Aurora.medium, value: feedback)
+        .animation(Aurora.medium, value: session.answerableWait)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("session-bar")
     }
 }
 

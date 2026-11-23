@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct AtelierApp: App {
+    @UIApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var model: AppModel?
     @State private var lock: AppLock?
     @State private var router = Router()
@@ -20,6 +21,7 @@ struct AtelierApp: App {
                         .environment(model)
                         .environment(lock)
                         .environment(router)
+                        .environment(delegate.notifications)
                         .onOpenURL { router.open($0, model: model) }
                 } else {
                     Aurora.bg0.ignoresSafeArea()
@@ -35,6 +37,7 @@ struct AtelierApp: App {
             case .active:
                 lock.willEnterForeground()
                 model.setActive(true)
+                delegate.notifications.refresh()
             case .background:
                 lock.didEnterBackground()
                 model.setActive(false)
@@ -49,11 +52,12 @@ struct AtelierApp: App {
         lock = AppLock(suppressed: options.disableAppLock)
         router.showsOnboarding = model.computers.isEmpty
         self.model = model
+        delegate.notifications.attach(model: model, router: router, enabled: !options.disableNotifications)
         model.startSelected()
     }
 }
 
-/// Where the app is: onboarding or sessions, the stacks' paths, sheets and alerts.
+/// Where the app is: onboarding or sessions, the open terminal, sheets and alerts, and which groups are folded.
 @MainActor
 @Observable
 final class Router {
@@ -67,21 +71,44 @@ final class Router {
         case terminal(String)
     }
 
-    enum Sheet: String, Identifiable {
-        case newSession, settings
-        var id: String { rawValue }
+    enum Sheet: Identifiable {
+        case newSession(NewSessionTarget)
+        case settings
+        /// Every account's limits; the account the screen shows is marked.
+        case usage(String?)
+
+        var id: String {
+            switch self {
+            case .newSession: "new-session"
+            case .settings: "settings"
+            case .usage: "usage"
+            }
+        }
     }
 
     /// No computer yet (or the last one was unpaired): the onboarding stack is the root.
     var showsOnboarding = true
     var onboardingPath: [PairingRoute] = []
-    var sessionsPath: [SessionsRoute] = []
+    /// The terminal on screen: pushed on a phone, beside the list on a wide screen.
+    var openSessionID: String?
     var sheet: Sheet?
-    var newSessionProject: String?
     /// Pairing another computer, over the sessions.
     var pairingAnother = false
     var pairingAnotherPath: [PairingRoute] = []
     var alert: String?
+    /// The explanation before asking for notification permission, after the first pairing.
+    var notificationIntro = false
+    /// Groups the person folded or opened on this device, by computer, project and place; the others start as the
+    /// layout says.
+    var folds: [String: Bool] = [:]
+
+    /// The phone's stack: the list, then the open terminal.
+    var sessionsPath: [SessionsRoute] {
+        get { openSessionID.map { [.terminal($0)] } ?? [] }
+        set {
+            if case .terminal(let id)? = newValue.last { openSessionID = id } else { openSessionID = nil }
+        }
+    }
 
     /// An `atelier://pair` link opened from outside (the camera app, `simctl openurl`).
     func open(_ url: URL, model: AppModel) {
@@ -101,10 +128,10 @@ final class Router {
     }
 
     func openTerminal(_ id: String) {
-        sessionsPath = [.terminal(id)]
+        openSessionID = id
     }
 
-    func pairingFinished(model: AppModel) {
+    func pairingFinished(model: AppModel, firstComputer: Bool, askNotifications: Bool) {
         model.endPairing()
         withAnimation(Aurora.slow) {
             showsOnboarding = false
@@ -112,7 +139,14 @@ final class Router {
         }
         onboardingPath = []
         pairingAnotherPath = []
-        sessionsPath = []
+        openSessionID = nil
+        if firstComputer, askNotifications {
+            Task {
+                // After the pairing screen has gone.
+                try? await Task.sleep(for: .milliseconds(700))
+                notificationIntro = true
+            }
+        }
     }
 }
 
