@@ -10,6 +10,10 @@ struct SessionsStack: View {
     @Environment(Router.self) private var router
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.forceSplit) private var forceSplit
+    @Environment(\.motionReduced) private var reduced
+    @State private var spark = SparkCoordinator()
+    /// The list and the terminal side by side, as last laid out: a new session's arrival asks.
+    @State private var sideBySide = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -26,19 +30,23 @@ struct SessionsStack: View {
             .environment(\.actionRail, insets.trailing - insets.leading >= 40)
             .environment(\.railWidth, insets.trailing - insets.leading >= 40 ? insets.trailing : 0)
             .environment(\.isSplit, split)
+            .onChange(of: split, initial: true) { _, split in sideBySide = split }
         }
         .recedesBehindSheets()
+        // A new session's dot, over the list and the toolbar alike.
+        .overlay { SparkLayer(spark: spark) }
+        .environment(spark)
+        // Another session opened while a new one arrives (a tap, a notification): the arrival gives way at once.
+        .onChange(of: router.openSessionID) { _, id in
+            if let arriving = spark.awaited, id != arriving { spark.cancel() }
+        }
         .sheet(item: Binding(get: { router.sheet }, set: { router.sheet = $0 })) { sheet in
             switch sheet {
             case .newSession(let target):
                 if let connection = model.selectedConnection {
                     NewSessionSheet(connection: connection, target: target) { id in
                         router.sheet = nil
-                        Task {
-                            // Let the sheet go before showing the terminal.
-                            try? await Task.sleep(for: .milliseconds(350))
-                            router.openTerminal(id)
-                        }
+                        arrive(id, from: target.origin)
                     }
                 }
             case .settings:
@@ -80,6 +88,18 @@ struct SessionsStack: View {
         .animation(Aurora.slow, value: router.toast)
         .sensoryFeedback(.success, trigger: router.toast) { _, new in new != nil }
     }
+
+    /// A session just created from the sheet: its spark from `origin`, then its terminal. On a phone a row the spark
+    /// landed on is entered as a tap enters it: lit through the push, letting go on the way back.
+    private func arrive(_ id: String, from origin: CGRect?) {
+        spark.arrive(id, from: origin, reduced: reduced) {
+            // The list in sight: always beside the terminal; on a phone, with no terminal over it.
+            sideBySide || router.listIsBack
+        } open: { sparked in
+            if sparked, !sideBySide { router.lingering = id }
+            router.openTerminal(id)
+        }
+    }
 }
 
 private struct StackedSessions: View {
@@ -112,6 +132,7 @@ private struct StackedSessions: View {
 private struct SplitSessions: View {
     @Environment(AppModel.self) private var model
     @Environment(Router.self) private var router
+    @Environment(SparkCoordinator.self) private var spark
     /// Whether the column holds a terminal, as of the last change. Unknown (nil) until the column has appeared, so a
     /// split that appears with a session already open (a rotation, an unfold) shows it without a spring: only a
     /// terminal replacing the placeholder springs in.
@@ -122,6 +143,10 @@ private struct SplitSessions: View {
     @State private var springing = false
     @State private var dissolveSignpost: OSSignpostIntervalState?
     @State private var dissolveTask: Task<Void, Never>?
+    /// Where the placeholder's message sits in the window: a new session's circle opens over a copy of it.
+    @State private var placeholderFrame: CGRect?
+    /// The new session whose column has opened in a circle.
+    @State private var opened: String?
 
     var body: some View {
         HStack(spacing: 0) {
@@ -145,24 +170,42 @@ private struct SplitSessions: View {
                         if id == nil { dissolve() }
                     }
             }
+            // Over the column's navigation bar too, which lies above anything inside the stack.
+            .overlay { circle.ignoresSafeArea() }
         }
         .background(Aurora.bg0.ignoresSafeArea())
     }
 
+    /// A new session's terminal opening in a circle after its spark: what the column showed before covers it, the
+    /// bar included, but for the circle.
+    @ViewBuilder private var circle: some View {
+        if let opening = spark.opening, opening.session == router.openSessionID, opened != opening.session {
+            ColumnOpening(y: opening.y, overPlaceholder: holdsTerminal == false, placeholder: placeholderFrame) {
+                opened = opening.session
+            }
+            .id(opening.session)
+        }
+    }
+
     @ViewBuilder private var column: some View {
         if let connection = model.selectedConnection, let id = router.openSessionID {
-            // Replacing the placeholder, the terminal springs in beside the list. (A session opened over the
-            // placeholder by creating a new one is a different moment: it would pass `springs: false` here.)
-            // Between sessions each terminal rises into the column as one block, at once (nothing is pushed).
-            SplitTerminal(connection: connection, sessionID: id, springs: holdsTerminal == false,
-                          springing: $springing)
+            SplitTerminal(connection: connection, sessionID: id, entry: entry(for: id), springing: $springing)
                 .background(Aurora.bg0.ignoresSafeArea())
                 .id(id)
                 .transition(.asymmetric(insertion: .identity, removal: .opacity))
         } else {
             SplitPlaceholder()
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { placeholderFrame = $0 }
                 .transition(.opacity)
         }
+    }
+
+    /// A new session's terminal opens in a circle after its spark (over the placeholder too); replacing the
+    /// placeholder otherwise, a terminal springs in beside the list; between sessions each terminal rises into the
+    /// column as one block, at once (nothing is pushed).
+    private func entry(for id: String) -> SplitTerminal.Entry {
+        if let opening = spark.opening, opening.session == id { return .circle }
+        return holdsTerminal == false ? .spring : .rise
     }
 
     private func dissolve() {
@@ -190,14 +233,24 @@ private enum SplitTiming {
     static let distance: CGFloat = 48
 }
 
-/// The terminal in the split's column. Leaving the placeholder (`springs`), it enters from 48 pt to the right on the
-/// elastic curve while it fades in (opacity alone under Reduce Motion); otherwise it rises as one block, as always.
-/// Offset and opacity only: the terminal is never resized.
+/// The terminal in the split's column, entering as `entry` says. Leaving the placeholder it enters from 48 pt to the
+/// right on the elastic curve while it fades in (opacity alone under Reduce Motion); a new session's is still while
+/// the column opens in a circle over it; otherwise it rises as one block, as always. Offset and opacity only: the
+/// terminal is never resized.
 private struct SplitTerminal: View {
+    enum Entry: Equatable {
+        /// Between sessions: it rises as one block, at once.
+        case rise
+        /// Replacing the placeholder: the spring from the right.
+        case spring
+        /// A new session's, after its spark: the column opens in a circle over it (`ColumnOpening`).
+        case circle
+    }
+
     let connection: ComputerConnection
     let sessionID: String
     /// Fixed when the terminal appears: the column's own bookkeeping moves on once it has.
-    @State private var springs: Bool
+    @State private var entry: Entry
     @Binding var springing: Bool
     @Environment(\.motionReduced) private var reduced
     @State private var arrived: Bool
@@ -205,25 +258,25 @@ private struct SplitTerminal: View {
     @State private var signpost: OSSignpostIntervalState?
     @State private var settle: Task<Void, Never>?
 
-    init(connection: ComputerConnection, sessionID: String, springs: Bool, springing: Binding<Bool>) {
+    init(connection: ComputerConnection, sessionID: String, entry: Entry, springing: Binding<Bool>) {
         self.connection = connection
         self.sessionID = sessionID
-        _springs = State(initialValue: springs)
-        _arrived = State(initialValue: !springs)
-        _visible = State(initialValue: !springs)
+        _entry = State(initialValue: entry)
+        _arrived = State(initialValue: entry != .spring)
+        _visible = State(initialValue: entry != .spring)
         _springing = springing
     }
 
     var body: some View {
         TerminalScreen(connection: connection, sessionID: sessionID)
-            .enterRise(step: 0, lead: EnterTiming.columnLead, if: !springs)
+            .enterRise(step: 0, lead: EnterTiming.columnLead, if: entry == .rise)
             .opacity(visible ? 1 : 0)
             .offset(x: arrived || reduced ? 0 : SplitTiming.distance)
             .onAppear(perform: spring)
     }
 
     private func spring() {
-        guard springs, !arrived else { return }
+        guard entry == .spring, !arrived else { return }
         // The fade is quicker than the spring and never overshoots.
         withAnimation(Motion.standard(SplitTiming.fade)) { visible = true }
         // Reduce Motion: the fade alone, with no spring to probe or sign.
@@ -250,10 +303,48 @@ private struct SplitPlaceholder: View {
     var body: some View {
         ZStack {
             Aurora.bg0.ignoresSafeArea()
-            MessageView(symbol: "rectangle.split.2x1", title: "Pick a session",
-                        message: "Its terminal opens here, beside the list.")
+            Self.message
         }
         .accessibilityIdentifier("split-placeholder")
+    }
+
+    static var message: some View {
+        MessageView(symbol: "rectangle.split.2x1", title: "Pick a session",
+                    message: "Its terminal opens here, beside the list.")
+    }
+}
+
+/// The whole terminal column, its bar included, opening in a circle onto a new session's terminal: covered by what
+/// it showed before (the placeholder, its message where it was; or nothing) but for the circle.
+private struct ColumnOpening: View {
+    let y: CGFloat
+    /// The placeholder's frame in the window, as last laid out.
+    let placeholder: CGRect?
+    let opened: () -> Void
+    /// Fixed when the circle starts: the column's own bookkeeping moves on at once.
+    @State private var overPlaceholder: Bool
+
+    init(y: CGFloat, overPlaceholder: Bool, placeholder: CGRect?, opened: @escaping () -> Void) {
+        self.y = y
+        self.placeholder = placeholder
+        self.opened = opened
+        _overPlaceholder = State(initialValue: overPlaceholder)
+    }
+
+    var body: some View {
+        SparkCircle(y: y, opened: opened) {
+            ZStack {
+                Aurora.bg0
+                if overPlaceholder, let placeholder {
+                    GeometryReader { proxy in
+                        let origin = proxy.frame(in: .global).origin
+                        SplitPlaceholder.message
+                            .frame(width: placeholder.width, height: placeholder.height)
+                            .position(x: placeholder.midX - origin.x, y: placeholder.midY - origin.y)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -265,6 +356,7 @@ struct SessionsView: View {
     @Environment(Router.self) private var router
     @Environment(\.isSplit) private var isSplit
     @Environment(\.motionReduced) private var reduced
+    @Environment(SparkCoordinator.self) private var spark: SparkCoordinator?
     /// Beside the terminal: the row that wears the selection, and the selection on its way to it from a tap.
     @State private var selectionOwner: String?
     @State private var glide = SelectionGlide()
@@ -375,6 +467,8 @@ struct SessionsView: View {
                 .disabled(!online || connection.projects.isEmpty)
                 .accessibilityLabel("New")
                 .accessibilityIdentifier("new-session")
+                // A new session's dot sets off here when the "+" that opened the sheet is unknown or gone.
+                .sparkOrigin(SparkCoordinator.toolbarPlus)
                 .launchRise(step: 0)
             }
         }
@@ -641,9 +735,9 @@ struct SessionsView: View {
                            canNewWorkspace: connection.offersWorkspace(in: project)) {
                 toggle(item.foldKey, folded: folded)
             } newSession: {
-                router.sheet = .newSession(NewSessionTarget(project: project.id))
+                newSession(NewSessionTarget(project: project.id), from: "plus-\(project.id)")
             } newTerminal: {
-                router.sheet = .newSession(NewSessionTarget(project: project.id, kind: .terminal))
+                newSession(NewSessionTarget(project: project.id, kind: .terminal), from: "plus-\(project.id)")
             } newWorkspace: {
                 newWorkspace(in: project)
             } closeWindow: {
@@ -663,9 +757,10 @@ struct SessionsView: View {
                              canNewActivity: connection.offersActivity(in: project)) {
                 toggle(item.foldKey, folded: folded)
             } newSession: {
-                router.sheet = .newSession(NewSessionTarget(project: project.id, place: place.id))
+                newSession(NewSessionTarget(project: project.id, place: place.id), from: "plus-\(place.id)")
             } newTerminal: {
-                router.sheet = .newSession(NewSessionTarget(project: project.id, place: place.id, kind: .terminal))
+                newSession(NewSessionTarget(project: project.id, place: place.id, kind: .terminal),
+                           from: "plus-\(place.id)")
             } newActivity: {
                 naming = PlaceNaming(project: project, purpose: .newActivity(workspace: place))
             } rename: {
@@ -680,9 +775,10 @@ struct SessionsView: View {
             ActivityHeadRow(group: group, place: place, folded: folded, canCreate: online) {
                 toggle(item.foldKey, folded: folded)
             } newSession: {
-                router.sheet = .newSession(NewSessionTarget(project: project.id, place: place.id))
+                newSession(NewSessionTarget(project: project.id, place: place.id), from: "plus-\(place.id)")
             } newTerminal: {
-                router.sheet = .newSession(NewSessionTarget(project: project.id, place: place.id, kind: .terminal))
+                newSession(NewSessionTarget(project: project.id, place: place.id, kind: .terminal),
+                           from: "plus-\(place.id)")
             } rename: {
                 naming = PlaceNaming(project: project, purpose: .rename(place))
             } close: {
@@ -752,6 +848,7 @@ struct SessionsView: View {
                 }
             }
         }
+        .sparkArrival(session.id)
         // Where the selection's pill leaves from and lands: the row's frame, read only while it may take part.
         .background {
             if tracked {
@@ -830,6 +927,13 @@ struct SessionsView: View {
         }
         glide.fly(from: from, to: id)
         selectionOwner = id
+    }
+
+    /// New session for `target`, from the head's "+" `plus`: where its dot sets off once the session is created.
+    private func newSession(_ target: NewSessionTarget, from plus: String) {
+        var target = target
+        target.origin = spark?.origin(of: plus)
+        router.sheet = .newSession(target)
     }
 
     // MARK: Workspaces and activities

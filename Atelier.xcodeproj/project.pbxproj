@@ -137,6 +137,7 @@
 		B234401A0EA04DD77636EBCD /* FakeWorld.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AD0DB737D57C551E746A414 /* FakeWorld.swift */; };
 		B2FE4F55CA72AA5D922EA7DF /* TransportFraming.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70D55E287763C1C36F079C47 /* TransportFraming.swift */; };
 		B7BD62B48AA4F9CEE8453312 /* LaunchCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B146D4F867CDEEB2DA274289 /* LaunchCoordinator.swift */; };
+		B8C511F6A177C2863D640862 /* SparkLayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78FC8AFC517B500C92083652 /* SparkLayer.swift */; };
 		BAC1DBBB3536F2CEE612C525 /* JetBrainsMonoNL-Italic.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 5EFFB814EEC2B08683269CAC /* JetBrainsMonoNL-Italic.ttf */; };
 		BC6832B51425569BEA5F95ED /* PairingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD76BBB51D22180804A24A80 /* PairingView.swift */; };
 		BD8D2524E22E0512FDE937A3 /* Backoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20AC61306946EEEF69698D69 /* Backoff.swift */; };
@@ -353,6 +354,7 @@
 		77934D6514FF2A5D77B8F8D4 /* AtelierLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AtelierLink.swift; sourceTree = "<group>"; };
 		78184452D92DA1A06CB668D1 /* MotionMath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionMath.swift; sourceTree = "<group>"; };
 		78A5ED7005906EF96E4CE2FE /* AnswerFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnswerFlowTests.swift; sourceTree = "<group>"; };
+		78FC8AFC517B500C92083652 /* SparkLayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SparkLayer.swift; sourceTree = "<group>"; };
 		7B98115D12F87A44FB645152 /* RowLookTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RowLookTests.swift; sourceTree = "<group>"; };
 		7F0B78EDF7D0D907069DB77C /* MotionUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionUITests.swift; sourceTree = "<group>"; };
 		82B1F96FA91E4E2C4355A291 /* LinkActionsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkActionsTests.swift; sourceTree = "<group>"; };
@@ -776,6 +778,7 @@
 				245FB4D6E64F3165E48EFA00 /* MotionSignposts.swift */,
 				B0FE17E63505FC6272071F73 /* SelectionGlide.swift */,
 				6B1A6CAA030C304A2A7153A9 /* SheetDepth.swift */,
+				78FC8AFC517B500C92083652 /* SparkLayer.swift */,
 			);
 			path = Motion;
 			sourceTree = "<group>";
@@ -1241,6 +1244,7 @@
 				01B002BBDC3E02945F40DBA0 /* SettingsView.swift in Sources */,
 				C13E0E40E616221DA019F34F /* SheetDepth.swift in Sources */,
 				7AEFA2813DC55AB79C6976C2 /* SidebarRows.swift in Sources */,
+				B8C511F6A177C2863D640862 /* SparkLayer.swift in Sources */,
 				CB96D0385278E4FD59A8F38A /* TerminalAccessoryBar.swift in Sources */,
 				531D562C3493D1E332E5F36C /* TerminalHost.swift in Sources */,
 				2D54C9B3B4C3AB90297385A1 /* TerminalScreen.swift in Sources */,

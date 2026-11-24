@@ -352,6 +352,7 @@ struct SessionRowView: View {
                     SessionAvatar(title: session.title, color: Aurora.sessionColor(session.color), state: session.state,
                                   ring: ring, pinned: pinned, dim: session.starting, size: RowMetrics.avatar,
                                   quiet: true)
+                        .sparkTarget(session.id)
                         .padding(.top, 1)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(session.title)
@@ -766,6 +767,7 @@ struct TerminalRowView: View {
                                 .offset(x: 5, y: -5)
                         }
                     }
+                    .sparkTarget(session.id)
                     .padding(.top, 1)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(session.title)

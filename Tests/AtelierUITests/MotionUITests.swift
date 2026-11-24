@@ -832,4 +832,181 @@ final class MotionUITests: AtelierUITestCase {
         XCTAssertTrue(element("kind-claude").isSelected)
         XCTAssertEqual(element("new-session-start").label, "Start Claude session")
     }
+
+    // MARK: A new session's spark
+
+    /// New Session from `plus` (the bar's "+" by default, else a head's), started in the Main workspace: its row lands
+    /// on screen under "Polish empty states" (the default place, Sidebar v2, is below the fold). The sheet's rows are
+    /// left to settle first, so the place can be tapped; Main's own "+" has chosen it already. Returns when Start was
+    /// tapped: the dot sets off about a second later, once the tap has landed and the sheet has gone (XCTest sees its
+    /// probe only well after that).
+    @discardableResult
+    private func startNewSessionInMain(from plus: String = "new-session", settle: TimeInterval = 15) -> Date {
+        let button = element(plus)
+        waitFor(button)
+        waitUntil({ button.isEnabled }, "\(plus) stayed disabled")
+        button.tap()
+        waitFor(app.buttons["New Session"])
+        app.buttons["New Session"].tap()
+        waitFor(element("new-session-start"))
+        waitUntil(timeout: settle, { !self.element("motion-cascade").exists }, "the sheet's rows never settled")
+        if plus != "plus-w-main" { scrollTo("place-w-main", in: app.scrollViews.firstMatch).tap() }
+        waitUntil({ self.element("place-w-main").isSelected }, "Main wasn't chosen")
+        let start = element("new-session-start")
+        let tapped = Date()
+        start.tap()
+        return tapped
+    }
+
+    /// The split screen with Main's head just under the toolbar: its "+", "Polish empty states" and the row a new
+    /// session in Main gets are all on screen (the landscape sheet is too short to pick Main in it).
+    private func launchSplitAtMain(scale: Int, extra: [String] = []) {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        launchList(scale: scale, extra: ["-ForceSplit", "YES"] + extra)
+        waitFor(element("split-placeholder"))
+        let head = element("plus-w-main")
+        waitFor(head)
+        let list = app.collectionViews.firstMatch
+        // From near the list's bottom, so the drag ends inside it; held at the end, so the list stops there.
+        let grip = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.92))
+        let lift = element("open-settings").frame.maxY + 8 - head.frame.minY
+        grip.press(forDuration: 0.05, thenDragTo: grip.withOffset(CGVector(dx: 0, dy: lift)), withVelocity: .slow,
+                   thenHoldForDuration: 0.4)
+        waitUntil({ head.isHittable && self.element("session-s-polish").isHittable },
+                  "Main's head and its first row aren't both on screen")
+    }
+
+    /// The sheet goes, a dot flies to the new row, and only then the terminal opens; nothing of the moment stays.
+    func testNewSessionSparksThenOpens() {
+        launch(paired: true, extra: ["-ExposeMotion", "YES", "-MotionScale", "4"])
+        waitFor(element("session-s-polish"), timeout: 10)
+        startNewSessionInMain()
+        waitFor(element("motion-spark"), timeout: 4)
+        // Four times slower the terminal opens 2 s into the flight: it isn't there while the dot flies.
+        XCTAssertFalse(element("terminal-title").exists, "the terminal opened before the spark")
+        waitFor(element("terminal-title"), timeout: 8)
+        waitUntil(timeout: 4, { !self.element("motion-ring").exists }, "the ring stayed")
+        waitUntil(timeout: 8, { self.movingProbes.count == 0 }, "the moment never ended")
+    }
+
+    /// Reduce Motion: no dot and no ring; the terminal opens all the same. The row lands on screen (checked on the
+    /// way back), so only Reduce Motion kept the spark away.
+    func testNewSessionWithoutSparkWhenReduced() {
+        launch(paired: true, extra: ["-ExposeMotion", "YES", "-MotionScale", "4", "-ReduceMotion", "YES"])
+        waitFor(element("session-s-polish"), timeout: 10)
+        startNewSessionInMain()
+        let deadline = Date().addingTimeInterval(8)
+        while !element("terminal-title").exists, Date() < deadline {
+            XCTAssertFalse(element("motion-spark").exists, "Reduce Motion showed the spark")
+            XCTAssertFalse(element("motion-ring").exists, "Reduce Motion showed the ring")
+        }
+        waitFor(element("terminal-title"), timeout: 1)
+        back()
+        waitFor(element("session-s-new-101"))
+        XCTAssertTrue(element("session-s-new-101").isHittable, "the new row was off screen: no spark to keep away")
+    }
+
+    /// The dot leaves from the "+" that opened the sheet (here a project's), not from the bar's.
+    func testNewSessionSparkLeavesFromThePlusThatOpenedIt() {
+        // Twenty times slower: the dot flies 11.2 s, slow at first, so a read just after it shows finds it by its +.
+        launch(paired: true, extra: ["-ExposeMotion", "YES", "-MotionScale", "20"])
+        waitFor(element("session-s-polish"), timeout: 10)
+        let plus = element("plus-p-aurora")
+        waitFor(plus)
+        let head = plus.frame
+        let bar = element("new-session").frame
+        startNewSessionInMain(from: "plus-p-aurora", settle: 20)
+        let spark = element("motion-spark")
+        waitFor(spark, timeout: 6)
+        let dot = spark.frame
+        let fromHead = hypot(dot.midX - head.midX, dot.midY - head.midY)
+        let fromBar = hypot(dot.midX - bar.midX, dot.midY - bar.midY)
+        XCTAssertLessThan(fromHead, 14, "the dot set off at \(dot), not from the project's + at \(head)")
+        XCTAssertGreaterThan(fromBar, 60, "the dot set off from the bar's + at \(bar)")
+        waitFor(element("terminal-title"), timeout: 20)
+    }
+
+    /// Split screen: over the placeholder the new session's terminal opens in a circle from the column's leading edge
+    /// at the new row's height, never with the spring; the ring spreads on the new row meanwhile.
+    func testNewSessionOverThePlaceholderOpensInACircle() {
+        // Eight times slower: the dot flies 4.5 s; the ring and the circle start 4.2 s in, the circle opening for 5 s
+        // after the dot is down.
+        launchSplitAtMain(scale: 8)
+        let tapped = startNewSessionInMain(from: "plus-w-main")
+        waitFor(element("motion-spark"), timeout: 6)
+        // Counted from the tap: the dot halfway, then the ring spreading as the circle is about to open.
+        RunLoop.current.run(until: tapped.addingTimeInterval(3.2))
+        shot("motion-31-split-spark")
+        RunLoop.current.run(until: tapped.addingTimeInterval(5.6))
+        shot("motion-32-split-ring")
+        let circle = element("motion-circle")
+        let deadline = Date().addingTimeInterval(12)
+        while !circle.exists, Date() < deadline {
+            XCTAssertFalse(element("motion-elastic").exists, "the terminal sprang in")
+        }
+        XCTAssertTrue(circle.exists, "the column never opened in a circle")
+        // The probe marks the circle's center.
+        let center = circle.frame
+        let row = element("session-s-new-101").frame
+        let ring = element("motion-ring")
+        XCTAssertTrue(ring.exists, "no ring on the new row as the column opens")
+        if ring.exists {
+            XCTAssertTrue(row.contains(CGPoint(x: ring.frame.midX, y: ring.frame.midY)),
+                          "the ring spread on \(ring.frame), not on the new row at \(row)")
+        }
+        XCTAssertGreaterThan(center.midY, row.minY, "the circle opened above the new row: \(center), row \(row)")
+        XCTAssertLessThan(center.midY, row.maxY, "the circle opened below the new row: \(center), row \(row)")
+        RunLoop.current.run(until: tapped.addingTimeInterval(8.2))
+        shot("motion-33-split-circle")
+        XCTAssertFalse(element("motion-elastic").exists, "the terminal sprang in")
+        waitUntil(timeout: 12, { !circle.exists }, "the circle never finished opening")
+        let bar = element("session-bar")
+        waitFor(bar)
+        XCTAssertEqual(center.midX, bar.frame.minX, accuracy: 6,
+                       "the circle didn't open from the column's leading edge: \(center), column at \(bar.frame.minX)")
+        XCTAssertFalse(element("split-placeholder").exists, "the placeholder stayed")
+        waitUntil(timeout: 10, { self.movingProbes.count == 0 }, "the moment never ended")
+        shot("motion-34-split-opened")
+    }
+
+    /// Reduce Motion beside the list: no dot; the new row fades into its place once the sheet has gone, as the
+    /// terminal fades into the column.
+    func testNewSessionRowFadesInWhenReduced() {
+        // Eight times slower: the fade lasts 1.9 s after the sheet's 0.35 s.
+        launchSplitAtMain(scale: 8, extra: ["-ReduceMotion", "YES"])
+        startNewSessionInMain(from: "plus-w-main")
+        let arrive = element("motion-arrive")
+        waitFor(arrive, timeout: 4)
+        XCTAssertFalse(element("motion-spark").exists, "Reduce Motion showed the spark")
+        waitUntil(timeout: 8, { !arrive.exists }, "the row never finished fading in")
+        // On screen (not "hittable": lit beside its terminal, the row lies under its own `motion-lit` probe).
+        let row = element("session-s-new-101")
+        let window = app.windows.firstMatch.frame
+        waitUntil(timeout: 4, { row.exists && window.contains(CGPoint(x: row.frame.midX, y: row.frame.midY)) },
+                  "the new row isn't there after its fade")
+        waitFor(element("session-bar"))
+        waitUntil(timeout: 8, { self.movingProbes.count == 0 }, "the moment never ended")
+    }
+
+    /// Slow motion, eight times, on a phone: the dot mid-arc, the ring spreading on the new row as the push (not
+    /// slowed) slides the terminal in, the terminal rising, then entered.
+    func testNewSessionSlowMotionShots() {
+        launch(paired: true, extra: ["-ExposeMotion", "YES", "-MotionScale", "8"])
+        waitFor(element("session-s-polish"), timeout: 10)
+        // Counted from the tap, the dot setting off about a second later: it flies 4.5 s, slow at both ends. Nothing
+        // is queried meanwhile (a query waits for the animation), so the shots come on time.
+        let tapped = startNewSessionInMain()
+        RunLoop.current.run(until: tapped.addingTimeInterval(3.2))
+        shot("motion-27-spark-mid-arc")
+        // The ring spreads and the push starts 4.2 s into the flight; the push (not slowed) lasts half a second, so a
+        // few shots in a row catch it.
+        RunLoop.current.run(until: tapped.addingTimeInterval(5.0))
+        for take in 1...4 { shot("motion-28-spark-ring-push-\(take)") }
+        waitFor(element("terminal-title"), timeout: 8)
+        // The terminal rises 1.6 s into the push, for 2.2 s.
+        RunLoop.current.run(until: tapped.addingTimeInterval(7.6))
+        shot("motion-29-spark-terminal-rising")
+        waitUntil(timeout: 12, { self.movingProbes.count == 0 }, "the moment never ended")
+        shot("motion-30-spark-entered")
+    }
 }

@@ -8,6 +8,9 @@ struct NewSessionTarget: Hashable {
     var place: String?
     /// What the menu item chose: a Claude session or a terminal.
     var kind: SessionKind = .claude
+    /// The window frame of the "+" that opened the sheet, where the new session's dot sets off; none for the
+    /// toolbar's (or a link's), which the dot falls back on.
+    var origin: CGRect?
 }
 
 /// "+": project, then workspace or activity, then Claude session or Terminal, then account; started exactly as

@@ -432,6 +432,8 @@ struct PlusMenu<Items: View>: View {
         .buttonStyle(HeadButtonStyle())
         .accessibilityLabel(label)
         .accessibilityIdentifier(id)
+        // Where a new session started from it sends its dot from.
+        .sparkOrigin(id)
     }
 }
 
