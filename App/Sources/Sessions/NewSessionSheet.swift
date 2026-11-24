@@ -133,6 +133,7 @@ struct NewSessionSheet: View {
                     }
                 }
                 .padding(16)
+                .arrivesFromChosenSide(selection: kind, order: [.claude, .terminal])
                 .animation(Aurora.medium, value: kind)
                 .animation(Aurora.medium, value: project)
             }
@@ -227,44 +228,12 @@ struct NewSessionSheet: View {
 /// Claude session or Terminal, as a two-segment control.
 private struct KindPicker: View {
     @Binding var kind: SessionKind
-    @Namespace private var namespace
 
     var body: some View {
-        HStack(spacing: 4) {
-            segment(.claude, title: "Claude session", symbol: "sparkle")
-            segment(.terminal, title: "Terminal", symbol: "terminal")
-        }
-        .padding(4)
-        .background(RoundedRectangle(cornerRadius: Aurora.radius + 2, style: .continuous).fill(Aurora.bg2))
-        .overlay(RoundedRectangle(cornerRadius: Aurora.radius + 2, style: .continuous).strokeBorder(Aurora.line, lineWidth: 1))
-        .accessibilityElement(children: .contain)
-    }
-
-    private func segment(_ value: SessionKind, title: String, symbol: String) -> some View {
-        let selected = kind == value
-        return Button {
-            withAnimation(Aurora.medium) { kind = value }
-        } label: {
-            Label(title, systemImage: symbol)
-                .font(AuroraFont.ui(15, .semibold, relativeTo: .subheadline))
-                .foregroundStyle(selected ? .white : Aurora.text3)
-                .frame(maxWidth: .infinity, minHeight: 40)
-                .background {
-                    if selected {
-                        RoundedRectangle(cornerRadius: Aurora.radius, style: .continuous)
-                            .fill(LinearGradient(colors: [Aurora.violet.opacity(0.55), Aurora.pink.opacity(0.38)],
-                                                 startPoint: .topLeading, endPoint: .bottomTrailing))
-                            .overlay(RoundedRectangle(cornerRadius: Aurora.radius, style: .continuous)
-                                .strokeBorder(Aurora.violetSoft.opacity(0.45), lineWidth: 1))
-                            .shadow(color: Aurora.pink.opacity(0.35), radius: 8, y: 3)
-                            .matchedGeometryEffect(id: "segment", in: namespace)
-                    }
-                }
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier("kind-\(value.rawValue)")
+        LiquidSegmented(selection: $kind, segments: [
+            (SessionKind.claude, "Claude session", "sparkle", "kind-claude"),
+            (SessionKind.terminal, "Terminal", "terminal", "kind-terminal"),
+        ])
     }
 }
 

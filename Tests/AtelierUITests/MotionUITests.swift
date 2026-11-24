@@ -657,4 +657,46 @@ final class MotionUITests: AtelierUITestCase {
         app.buttons["Cancel"].tap()
         shot("motion-23-sheet-closing")
     }
+
+    // MARK: The liquid selector
+
+    /// Terminal chosen: the highlight stretches (its probe shows, then goes) and the start button follows.
+    func testSelectorStretches() {
+        launch(paired: true, extra: ["-ExposeMotion", "YES", "-MotionScale", "4"])
+        waitFor(element("session-s-polish"), timeout: 10)
+        openNewSession()
+        element("kind-terminal").tap()
+        waitFor(element("motion-stretch"), timeout: 3)
+        waitUntil(timeout: 10, { !self.element("motion-stretch").exists }, "the stretch never ended")
+        XCTAssertEqual(element("new-session-start").label, "Open terminal")
+        XCTAssertTrue(element("kind-terminal").isSelected)
+    }
+
+    /// Reduce Motion: no stretch, the kind still switches.
+    func testSelectorDissolvesWhenReduced() {
+        launch(paired: true, extra: ["-ExposeMotion", "YES", "-MotionScale", "4", "-ReduceMotion", "YES"])
+        waitFor(element("session-s-polish"), timeout: 10)
+        openNewSession()
+        element("kind-terminal").tap()
+        expectAbsent("motion-stretch", for: 1.2)
+        XCTAssertEqual(element("new-session-start").label, "Open terminal")
+        XCTAssertTrue(element("kind-terminal").isSelected)
+    }
+
+    /// Slow motion, eight times: the highlight over both halves, a second tap taking it back from there, then landed.
+    func testSelectorSlowMotionShots() {
+        launch(paired: true, extra: ["-ExposeMotion", "YES", "-MotionScale", "8"])
+        waitFor(element("session-s-polish"), timeout: 10)
+        openNewSession()
+        waitUntil(timeout: 12, { !self.element("motion-cascade").exists }, "the rows never settled")
+        let tapped = Date()
+        element("kind-terminal").tap()
+        // 420 ms at x8 is 3.4 s; the highlight covers both halves from 45% of the way.
+        RunLoop.current.run(until: tapped.addingTimeInterval(1.1))
+        shot("motion-24-selector-stretched")
+        RunLoop.current.run(until: tapped.addingTimeInterval(2.2))
+        shot("motion-25-selector-catching-up")
+        waitUntil(timeout: 10, { !self.element("motion-stretch").exists }, "the stretch never ended")
+        shot("motion-26-selector-landed")
+    }
 }
