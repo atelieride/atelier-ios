@@ -1,10 +1,10 @@
 # Shared by scripts/live-e2e.sh and scripts/try-local.sh (sourced, not run): where the relay and Atelier checkouts
-# are, the "Atelier Test" or "Atelier Test Duo" simulator, the local relay, and stopping what the scripts started.
+# are, the test simulator (claimed from scripts/simulators.sh), the local relay, and stopping what the scripts started.
 # shellcheck shell=bash
 
 IOS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SIMULATOR="Atelier Test"
-SIMULATOR_TYPE="com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro"
+# shellcheck source=scripts/simulators.sh
+source "$IOS_DIR/scripts/simulators.sh"
 BUNDLE_ID="dev.useatelier.ios"
 RELAY_PORT=8787
 
@@ -34,28 +34,6 @@ find_atelier() {
     || fail "No Atelier checkout with iPhone access found (looked at $candidate; set ATELIER_DIR)."
   ATELIER_DIR="$(cd "$candidate" && pwd)"
   [[ -d "$ATELIER_DIR/node_modules" ]] || fail "Atelier's dependencies are missing: run npm install in $ATELIER_DIR."
-}
-
-# --duo: "Atelier Test Duo", a folded iPhone Duo, instead of "Atelier Test". It must exist already: the scripts never
-# create it.
-use_duo() {
-  SIMULATOR="Atelier Test Duo"
-}
-
-# The simulator's UDID; "Atelier Test" is created on first use. No other simulator is ever touched.
-simulator_udid() {
-  local udid
-  # By the whole name and the parenthesis after it: "Atelier Test" is also a prefix of "Atelier Test Duo".
-  udid=$(xcrun simctl list devices | awk -v name="    $SIMULATOR (" 'index($0, name) == 1 {
-    if (match($0, /[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}/)) print substr($0, RSTART, RLENGTH); exit }')
-  if [[ -z "$udid" ]]; then
-    [[ "$SIMULATOR" == "Atelier Test" ]] \
-      || fail "No \"$SIMULATOR\" simulator: create it with the iPhone Duo device type first."
-    local runtime
-    runtime=$(xcrun simctl list runtimes | awk '/^iOS / && /com.apple.CoreSimulator.SimRuntime.iOS-[0-9-]*$/ {id=$NF} END {print id}')
-    udid=$(xcrun simctl create "$SIMULATOR" "$SIMULATOR_TYPE" "$runtime")
-  fi
-  printf '%s\n' "$udid"
 }
 
 simulator_boot() {

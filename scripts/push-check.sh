@@ -3,7 +3,7 @@
 # notifications on and goes to the background; then this script sends a silent `simctl push`, sealed for it, about
 # "Refactor the sidebar". The notification service extension must open it (the banner shows the notice, not the
 # relay's generic text) and a tap must open that session (PushCheckTests).
-#   scripts/push-check.sh [--duo]
+#   scripts/push-check.sh
 # Quiet: the payload has no sound (a simulator plays it through the Mac's speakers), and a push goes only once the
 # test is waiting for it: at most three, 20 s apart, none after the banner shows. The test and this script meet
 # through marker files (`ready`, `done`) in a temporary folder. The simulator remembers the notification permission
@@ -12,14 +12,12 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-SIMULATOR="Atelier Test"
-args=()
-if [[ "${1:-}" == "--duo" ]]; then
-  SIMULATOR="Atelier Test Duo"
-  args=(--duo)
-fi
-udid=$(xcrun simctl list devices | grep "    $SIMULATOR (" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
-[[ -n "$udid" ]] || { echo "error: no \"$SIMULATOR\" simulator" >&2; exit 1; }
+# shellcheck source=scripts/simulators.sh
+source scripts/simulators.sh
+# The push goes to the simulator the test runs on: this script claims it, and test.sh is handed it.
+claim_simulator
+trap release_simulator EXIT
+udid="$SIMULATOR_UDID"
 
 key="AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
 notice='{"v":1,"kind":"waiting","title":"Refactor the sidebar","subtitle":"aurora-web","body":"Needs permission · Bash npm test","project":"p-aurora","id":"s-refactor","at":1795400000000}'
@@ -31,12 +29,13 @@ if grep -q '"sound"' "$payload"; then
   exit 1
 fi
 
-TEST_RUNNER_PUSH_CHECK="$markers" scripts/test.sh ${args[@]+"${args[@]}"} ui \
+TEST_RUNNER_PUSH_CHECK="$markers" scripts/test.sh ui \
   -only-testing:AtelierUITests/PushCheckTests/testAPushArrivesAndATapOpensTheSession &
 test_pid=$!
 cleanup() {
   kill "$test_pid" 2>/dev/null || true
   rm -rf "$markers"
+  release_simulator
 }
 trap cleanup EXIT INT TERM
 

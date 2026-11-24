@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The live end-to-end check: the real relay (wrangler dev on 127.0.0.1, without APNs credentials), a real Atelier
-# (hidden, with a temporary home and atelierd of its own) and this app on the "Atelier Test" simulator.
+# (hidden, with a temporary home and atelierd of its own) and this app on a free test simulator (scripts/simulators.sh).
 #   1. Atelier's side (its tests/e2e/iphone-live.manual.ts) opens a fresh project with workspaces and activities on: in
 #      Workspace 1 a plain terminal and a session of the stand-in for Claude Code waiting for a permission, and an
 #      activity, Release. It turns iPhone access on and shows a pairing code, which it hands over in handoff.json.
@@ -12,11 +12,10 @@
 #   3. With the app closed and "away from this Mac" forced, Atelier sees a session that starts waiting send a push,
 #      the relay answer 503 NotConfigured, and the phone's registration kept: a second session's push goes out too.
 # Silent: keyboard clicks off on the simulator, and no push reaches it (the relay has no APNs credentials, whatever
-# its .dev.vars holds). Screenshots of both sides land in .scratch/live/iphone/ (or duo/, git-ignored). Everything
+# its .dev.vars holds). Screenshots of both sides land in .scratch/live/iphone/ (git-ignored). Everything
 # started here is stopped at the end, on failure and on Ctrl+C too; the app is removed and the simulator shut down.
 #   scripts/live-e2e.sh              pair by typing the code
 #   scripts/live-e2e.sh --link       pair by the QR code's link instead
-#   scripts/live-e2e.sh --duo        on the "Atelier Test Duo" simulator (a folded iPhone Duo; it must exist)
 #   scripts/live-e2e.sh --no-build   reuse the last builds (Atelier's out/, the app's build/DerivedData)
 # The other checkouts: RELAY_DIR (default ../atelier-relay) and ATELIER_DIR (see scripts/live-common.sh).
 set -euo pipefail
@@ -26,22 +25,22 @@ cd "$IOS_DIR"
 
 pair="code"
 build=1
-device=iphone
 for arg in "$@"; do
   case "$arg" in
     --link) pair="link" ;;
-    --duo) use_duo; device=duo ;;
     --no-build) build=0 ;;
-    *) fail "Unknown option $arg (--link, --duo, --no-build)." ;;
+    *) fail "Unknown option $arg (--link, --no-build)." ;;
   esac
 done
 
 find_relay
 find_atelier
-LIVE="$IOS_DIR/.scratch/live/$device"
+LIVE="$IOS_DIR/.scratch/live/iphone"
 rm -rf "$LIVE"
 mkdir -p "$LIVE"
-UDID=$(simulator_udid)
+# Not in a subshell: the claim is this script's, freed by its cleanup.
+claim_simulator
+UDID="$SIMULATOR_UDID"
 RELAY_URL="http://127.0.0.1:$RELAY_PORT"
 ATELIER_PID=""
 IOS_BUILD_PID=""
@@ -68,6 +67,7 @@ cleanup() {
   # The simulator remembers the app's notification permission: removed, the next run asks again.
   xcrun simctl uninstall "$UDID" "$BUNDLE_ID" 2>/dev/null
   simulator_shutdown "$UDID"
+  release_simulator
   say "Stopped the relay, Atelier and the simulator."
   exit "$status"
 }

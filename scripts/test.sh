@@ -1,37 +1,22 @@
 #!/usr/bin/env bash
-# Runs the tests on one of the two dedicated simulators (no other simulator is touched):
-#   "Atelier Test"      an iPhone 17 Pro, the default; created on first use
-#   "Atelier Test Duo"  an iPhone Duo (--duo); it must exist already
+# Runs the tests on a free one of the two shared test simulators, "Atelier Test" or "Atelier Test 2" (iPhone 17 Pros,
+# created on first use; scripts/simulators.sh): two runs, from two worktrees, can go at once; a third waits. No other
+# simulator is touched.
 # Usage:
-#   scripts/test.sh [--duo] [unit | ui] [xcodebuild arguments…]
-#   scripts/test.sh          unit and UI tests on "Atelier Test"
-#   scripts/test.sh --duo ui UI tests on "Atelier Test Duo"
+#   scripts/test.sh [unit | ui] [xcodebuild arguments…]
+#   scripts/test.sh          unit and UI tests
+#   scripts/test.sh ui       UI tests
 #   scripts/test.sh unit -only-testing:AtelierCoreTests/NoiseVectorTests
-# The result bundle is build/Results-<iphone|duo>-<time>.xcresult; scripts/screenshots.sh exports its screenshots.
+# The result bundle is build/Results-iphone-<time>.xcresult; scripts/screenshots.sh exports its screenshots.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+# shellcheck source=scripts/simulators.sh
+source scripts/simulators.sh
 
-SIMULATOR="Atelier Test"
-DEVICE_TYPE="com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro"
-tag=iphone
-if [[ "${1:-}" == "--duo" ]]; then
-  SIMULATOR="Atelier Test Duo"
-  tag=duo
-  shift
-fi
-
-if ! xcrun simctl list devices | grep -q "    $SIMULATOR ("; then
-  if [[ $tag == duo ]]; then
-    echo "error: the \"$SIMULATOR\" simulator doesn't exist; create it with the iPhone Duo device type first." >&2
-    exit 1
-  fi
-  runtime=$(xcrun simctl list runtimes | awk '/^iOS / && /com.apple.CoreSimulator.SimRuntime.iOS-[0-9-]*$/ {id=$NF} END {print id}')
-  echo "Creating the \"$SIMULATOR\" simulator on $runtime…"
-  xcrun simctl create "$SIMULATOR" "$DEVICE_TYPE" "$runtime" >/dev/null
-fi
-# By UDID: "Atelier Test" is also a prefix of "Atelier Test Duo".
-udid=$(xcrun simctl list devices | grep "    $SIMULATOR (" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+claim_simulator
+trap release_simulator EXIT
+udid="$SIMULATOR_UDID"
 
 # A test run is never heard: a simulator plays its sounds through the Mac's speakers. Keyboard clicks go off before
 # any test types (the notification payloads the tests send carry no sound either).
@@ -49,11 +34,12 @@ case "${1:-all}" in
   *) ;;
 esac
 
-exec xcodebuild test \
+# Not exec: the simulator is freed once xcodebuild ends.
+xcodebuild test \
   -project Atelier.xcodeproj -scheme Atelier \
   -destination "platform=iOS Simulator,id=$udid" \
   -derivedDataPath build/DerivedData \
-  -resultBundlePath "build/Results-$tag-$(date +%Y%m%d-%H%M%S).xcresult" \
+  -resultBundlePath "build/Results-iphone-$(date +%Y%m%d-%H%M%S).xcresult" \
   -skipPackagePluginValidation -skipMacroValidation \
   -parallel-testing-enabled NO \
   ${scope[@]+"${scope[@]}"} "$@"

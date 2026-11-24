@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Try iPhone access by hand, all on this Mac: the relay, a fresh Atelier on a fresh project, and this app on the
-# "Atelier Test" simulator. Atelier runs from source with a temporary home of its own (settings, atelierd, sessions),
+# Try iPhone access by hand, all on this Mac: the relay, a fresh Atelier on a fresh project, and this app on a free
+# test simulator (scripts/simulators.sh), held until the script stops. Atelier runs from source with a temporary home of its own (settings, atelierd, sessions),
 # iPhone access already on and pointed at the local relay, and workspaces and activities on (so the phone shows the
 # sidebar's grouping). Claude sessions run your real Claude Code (the one on PATH or in ~/.local/bin) on your default
 # account, in the throwaway project: one starts only when you start it, so nothing runs on your account until then.
@@ -9,7 +9,6 @@
 # .dev.vars gives some, and even then it can't reach APNs locally: no notification reaches the phone. Ctrl+C (or
 # quitting that Atelier) stops everything this started and removes its temporary folders.
 #   scripts/try-local.sh             the relay on 127.0.0.1: this Mac and the Simulator
-#   scripts/try-local.sh --duo       the "Atelier Test Duo" simulator (a folded iPhone Duo; it must exist) instead
 #   scripts/try-local.sh --lan       the relay on every interface, for an iPhone on the same Wi-Fi running a Debug
 #                                    build (macOS may ask whether to accept incoming connections); Atelier's QR code
 #                                    then names the Mac's address on the local network
@@ -37,7 +36,6 @@ cd "$IOS_DIR"
 lan=0
 build=1
 hidden=0
-duo=0
 fake_claude=0
 device=""
 remote_relay=""
@@ -50,7 +48,6 @@ while (( $# )); do
       shift
       ;;
     --lan) lan=1 ;;
-    --duo) use_duo; duo=1 ;;
     --hidden) hidden=1 ;;
     --no-build) build=0 ;;
     --device)
@@ -62,7 +59,7 @@ while (( $# )); do
     --fake-claude) fake_claude=1 ;;
     # The default now: kept so older notes and habits still work.
     --real-claude) ;;
-    *) fail "Unknown option $1 (--lan, --duo, --device <UDID or name>, --relay <https URL>, --no-build, --fake-claude, --hidden)." ;;
+    *) fail "Unknown option $1 (--lan, --device <UDID or name>, --relay <https URL>, --no-build, --fake-claude, --hidden)." ;;
   esac
   shift
 done
@@ -76,7 +73,6 @@ if (( ! fake_claude )); then
   claude_bin=$(PATH="$PATH:$HOME/.local/bin" command -v claude || true)
   [[ -n "$claude_bin" ]] || say "No claude on PATH or in ~/.local/bin: Claude sessions run the test stand-in."
 fi
-if [[ -n "$device" && $duo == 1 ]]; then fail "--duo picks a simulator: leave it out with --device."; fi
 
 if [[ -n "$device" ]]; then
   # The signing team: Config/Local.xcconfig (git-ignored), never the example's placeholder.
@@ -98,7 +94,11 @@ fi
 find_atelier
 # No simulator at all for a device.
 UDID=""
-[[ -n "$device" ]] || UDID=$(simulator_udid)
+if [[ -z "$device" ]]; then
+  # Not in a subshell: the claim is this script's, freed by its cleanup.
+  claim_simulator
+  UDID="$SIMULATOR_UDID"
+fi
 
 if [[ -n "$remote_relay" ]]; then
   RELAY_URL="$remote_relay"
@@ -142,6 +142,7 @@ cleanup() {
   if [[ -n "$UDID" ]]; then
     xcrun simctl terminate "$UDID" "$BUNDLE_ID" 2>/dev/null
     simulator_shutdown "$UDID"
+    release_simulator
     say "Stopped ${remote_relay:+Atelier and the simulator (the online relay stays)}${remote_relay:-the relay, Atelier and the simulator}; removed $TRY."
   else
     say "Stopped ${remote_relay:+Atelier (the online relay stays)}${remote_relay:-the relay and Atelier}; removed $TRY."

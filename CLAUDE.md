@@ -11,11 +11,12 @@ copy of the relay's: change it there first, then here and in Atelier. Why things
 - **English everywhere:** code, identifiers, comments, test names, commit messages, UI strings.
 - **A failing test first**, for every change. Screens are proven with a UI test against the fake host and a screenshot
   you actually look at (`scripts/screenshots.sh`).
-- **Two simulators only:** "Atelier Test" (an iPhone 17 Pro; the scripts create it on first use) and "Atelier Test
-  Duo" (a folded iPhone Duo, `--duo`, e.g. `scripts/test.sh --duo`; the scripts never create it). Never boot, erase or
-  install on any other simulator, nor on a connected device outside `try-local.sh --device`: they belong to other work.
-  Other worktrees of this repo (another session's feature branch) use the same two simulators: before a run, check
-  that no `xcodebuild` or live script of theirs is using it.
+- **Two shared test simulators:** "Atelier Test" and "Atelier Test 2" (iPhone 17 Pros; the scripts create them on
+  first use). Every script claims a free one (`scripts/simulators.sh`: a lock in the git common dir, shared by every
+  worktree) and frees it when it ends; with both busy it waits by itself. So two runs, from two worktrees, go at once;
+  never two from one worktree (they share its `build/`). Run tests only through the scripts, never a bare
+  `xcodebuild test` (it takes no lock). Never boot, erase or install on any other simulator, nor on a connected device
+  outside `try-local.sh --device`: they belong to other work.
 - **Silent tests** (a simulator plays its sounds through the Mac's speakers): test pushes carry no `sound`, keyboard
   clicks go off before anything types, the live relay runs with blank APNs credentials (`wrangler dev --var` beats
   `.dev.vars`), and since the notification permission survives until the app is removed, `push-check.sh` removes it.
@@ -52,12 +53,12 @@ copy of the relay's: change it there first, then here and in Atelier. Why things
 ```sh
 scripts/bootstrap.sh          # pinned XcodeGen into .tools/ (checksum-verified), then the project
 scripts/generate.sh           # the project again after a project.yml change
-scripts/test.sh               # unit + UI tests on "Atelier Test" (--duo; unit | ui, extra args go to xcodebuild)
+scripts/test.sh               # unit + UI tests on a free test simulator (unit | ui, extra args go to xcodebuild)
 scripts/screenshots.sh        # the UI tests' screenshots into .scratch/screens/
-scripts/push-check.sh         # a sealed push on a simulator, then a tap opens its session (--duo)
-scripts/live-e2e.sh           # real relay + real hidden Atelier + this app, end to end (--link, --duo, --no-build)
+scripts/push-check.sh         # a sealed push on a simulator, then a tap opens its session
+scripts/live-e2e.sh           # real relay + real hidden Atelier + this app, end to end (--link, --no-build)
 scripts/try-local.sh          # the same pieces to try by hand, Atelier visible, Claude sessions on your real
-                              # Claude Code (--lan, --duo, --hidden, --fake-claude, --device <UDID or name>,
+                              # Claude Code (--lan, --hidden, --fake-claude, --device <UDID or name>,
                               # --relay https://relay.useatelier.dev: the live relay, phone on any network)
 scripts/testflight.sh         # Release "Atelier Dev": archive, check, upload to TestFlight (README "TestFlight";
                               # --archive-only: nothing leaves this Mac; --check <archive>)
@@ -108,7 +109,6 @@ registered the App IDs, the App Group and the iPhone on that team's account, the
 - Async notification-center delegate callbacks crash on a tap: use the completion-handler forms, answered on the main
   thread.
 - `simctl push` skips the notification service extension: its banner keeps the relay's generic text.
-- Xcode 27.2 can't fold or unfold the Duo.
 - `XCUIApplication.open(_:)` relaunches the app, which drops an unlock: a link into the running app goes through
   `XCUIDevice.shared.system.open(_:)`.
 - Debug-only switches for the link and widget tests (`LaunchOptions`, `App/Sources/App/AppServices.swift`):

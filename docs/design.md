@@ -166,7 +166,7 @@ about sessions, arranged as the desktop arranges it, plus push notifications, be
   opens the session.
 - **iPhone Duo from the start**: folded, the content fills the left and the actions sit in a vertical rail on the
   right, under the clock, where the system puts its own status column and Dock; unfolded, the list and the terminal
-  side by side. Touch ID unlocks it. Every screen is checked on an iPhone 17 Pro simulator and on an iPhone Duo one.
+  side by side. Touch ID unlocks it. The tests run on two iPhone 17 Pro simulators; the Duo layout is checked by hand.
 
 ### Non-goals (still)
 
@@ -199,7 +199,7 @@ Editor, files, diffs, git, Settings from the phone; Ask; answering a question (A
   notification permission after the first pairing, with a short explanation, and registers with the host on every
   connection (tokens change).
 - Adaptive layout by size class and by the window's safe area: the Duo's folded screen has its status column on the
-  right, which becomes the action rail. A dedicated "Atelier Test Duo" simulator (never the user's own Duo).
+  right, which becomes the action rail.
 
 **Relay.**
 - `push` on the host connection; APNs over HTTPS with an ES256 provider token signed by WebCrypto from secrets

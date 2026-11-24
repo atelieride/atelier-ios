@@ -1,16 +1,12 @@
 #!/usr/bin/env bash
-# Exports the screenshots the UI tests attach (one per main screen) into .scratch/screens/<iphone|duo>/
-# (git-ignored), from the latest result bundle of each simulator. Run scripts/test.sh [--duo] ui first.
-#   scripts/screenshots.sh           both simulators' latest results
-#   scripts/screenshots.sh duo       only the Duo's
-# Each run of a simulator replaces that simulator's folder; a screenshot a later bundle of the same simulator also
-# has (a test run again alone) replaces the older one.
+# Exports the screenshots the UI tests attach (one per main screen) into .scratch/screens/iphone/ (git-ignored), from
+# the latest result bundles. Run scripts/test.sh ui first.
+# Each export replaces the folder; a screenshot a later bundle also has (a test run again alone) replaces the older one.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-tags=(iphone duo)
-[[ $# -gt 0 ]] && tags=("$1")
+tags=(iphone)
 
 found=0
 for tag in "${tags[@]}"; do
