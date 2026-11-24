@@ -227,8 +227,9 @@ final class Router {
     /// On a phone, the row a tap entered: its card keeps the selection fill through the push and a moment after
     /// the return. The row clears it once the fill has faded; opening any other session clears it at once.
     var lingering: String?
-    /// Terminal screens on screen. None, with no session open, is the list back in full: a phone's pop has ended.
-    private(set) var terminalsOnScreen = 0
+    /// The terminal screens on screen, each by its own token. None, with no session open, is the list back in full:
+    /// a phone's pop has ended. A set, so a screen told twice that it appeared still counts once.
+    private(set) var terminalsOnScreen: Set<UUID> = []
     var sheet: Sheet?
     /// Pairing another computer, over the sessions.
     var pairingAnother = false
@@ -308,11 +309,11 @@ final class Router {
     }
 
     /// The list is on screen again after a terminal, nothing in front of it.
-    var listIsBack: Bool { openSessionID == nil && terminalsOnScreen == 0 }
+    var listIsBack: Bool { openSessionID == nil && terminalsOnScreen.isEmpty }
 
-    func terminalAppeared() { terminalsOnScreen += 1 }
+    func terminalAppeared(_ screen: UUID) { terminalsOnScreen.insert(screen) }
 
-    func terminalDisappeared() { terminalsOnScreen = max(terminalsOnScreen - 1, 0) }
+    func terminalDisappeared(_ screen: UUID) { terminalsOnScreen.remove(screen) }
 
     func pairingFinished(model: AppModel, firstComputer: Bool, askNotifications: Bool) {
         model.endPairing()

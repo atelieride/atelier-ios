@@ -799,14 +799,14 @@ struct TerminalRowView: View {
 /// How a row shows the selection.
 struct RowSelection: Equatable {
     enum Fill: Equatable {
-        case none
+        case unlit
         /// The row wears the selection's box.
         case lit
         /// Letting it go: the box fades out.
         case fading
     }
 
-    var fill = Fill.none
+    var fill = Fill.unlit
     /// The session open beside the list: what accessibility reports as selected.
     var current = false
 }
@@ -814,12 +814,12 @@ struct RowSelection: Equatable {
 /// Behind a row: nothing, as on the desktop, but for the selection: the one box in the list, while the row is lit
 /// (beside the terminal, or a moment around entering it on a phone).
 struct RowBackground: View {
-    var fill = RowSelection.Fill.none
+    var fill = RowSelection.Fill.unlit
 
     var body: some View {
-        if fill != .none {
-            // Lit it is exactly the selected row; fading, the box goes out. Gone (`none`), it goes at once, even
-            // halfway through a fade.
+        if fill != .unlit {
+            // Lit it is exactly the selected row; fading, the box goes out. Unlit, it goes at once, even halfway
+            // through a fade.
             SelectionBox()
                 .opacity(fill == .lit ? 1 : 0)
         }

@@ -18,6 +18,8 @@ struct TerminalScreen: View {
     /// risen into place.
     @State private var enteredAt = ContinuousClock.now
     @State private var entering = true
+    /// This screen, among the terminal screens on screen.
+    @State private var screen = UUID()
 
     private var session: Session? { connection.sessions.first { $0.id == sessionID } }
     private var project: Project? { session.flatMap { s in connection.projects.first { $0.id == s.project } } }
@@ -68,11 +70,11 @@ struct TerminalScreen: View {
         .toolbarBackground(Aurora.bg1, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .onAppear {
-            router.terminalAppeared()
+            router.terminalAppeared(screen)
             if stream == nil { stream = connection.openTerminal(sessionID) }
         }
         .onDisappear {
-            router.terminalDisappeared()
+            router.terminalDisappeared(screen)
             if let stream { connection.closeTerminal(stream) }
         }
         .task { await enter() }
@@ -218,7 +220,7 @@ struct TerminalScreen: View {
     private func enter() async {
         guard entering else { return }
         let interval = MotionSignposts.interval(.enter)
-        let end = EnterTiming.end(partsRise ? terminalStep : 0)
+        let end = partsRise ? EnterTiming.end(terminalStep) : EnterTiming.end(0, lead: EnterTiming.columnLead)
         try? await Task.sleep(for: .seconds(Motion.seconds(end)))
         MotionSignposts.end(interval, .enter)
         entering = false

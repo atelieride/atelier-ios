@@ -14,8 +14,12 @@ enum Motion {
 
     /// A small overshoot that settles back.
     static func soft(_ ms: Double) -> Animation {
-        .timingCurve(0.3, 1.3, 0.5, 1, duration: seconds(ms))
+        .timingCurve(softCurve, duration: seconds(ms))
     }
+
+    /// The soft spring's curve, also to read where a soft animation is part way.
+    static let softCurve = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.3, y: 1.3),
+                                            endControlPoint: UnitPoint(x: 0.5, y: 1))
 
     /// A larger overshoot, for the one moment that earns it.
     static func elastic(_ ms: Double) -> Animation {

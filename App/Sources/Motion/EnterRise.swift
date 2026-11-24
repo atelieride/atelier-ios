@@ -9,8 +9,10 @@ enum EnterTiming {
     static let rise: Double = 280
     /// Between one part's start and the next's.
     static let stagger: Double = 18
-    /// From the entry (the push's start) to the first part's rise.
-    static let start: Double = 200
+    /// From the entry to the first part's rise: on a phone the push's first 200 ms; beside the list, where nothing
+    /// is pushed, none.
+    static let pushLead: Double = 200
+    static let columnLead: Double = 0
     /// The selection's glide from one card to the next, beside the terminal; the pill's hand-over to the card's own
     /// fill as it lands; the crossfade that replaces the glide under Reduce Motion.
     static let glide: Double = 380
@@ -21,10 +23,10 @@ enum EnterTiming {
     static let lingerFade: Double = 320
 
     /// When the part at `step` starts rising, counted from the entry.
-    static func delay(_ step: Int) -> Double { start + Double(step) * stagger }
+    static func delay(_ step: Int, lead: Double = pushLead) -> Double { lead + Double(step) * stagger }
 
     /// When the part at `step` is in place, counted from the entry.
-    static func end(_ step: Int) -> Double { delay(step) + rise }
+    static func end(_ step: Int, lead: Double = pushLead) -> Double { delay(step, lead: lead) + rise }
 }
 
 extension EnvironmentValues {
@@ -38,6 +40,7 @@ extension EnvironmentValues {
 /// Offset and opacity only: its layout, and the size of anything inside it, never change.
 private struct EnterRise: ViewModifier {
     let step: Int
+    var lead = EnterTiming.pushLead
     /// Off, the view stays as it is (the same view either way, so switching never rebuilds it).
     var active = true
     @Environment(\.enterStart) private var start
@@ -55,7 +58,7 @@ private struct EnterRise: ViewModifier {
     private func rise() {
         guard active, !risen else { return }
         let elapsed = start.map { Self.seconds(ContinuousClock.now - $0) } ?? 0
-        let wait = Motion.seconds(EnterTiming.delay(step)) - elapsed
+        let wait = Motion.seconds(EnterTiming.delay(step, lead: lead)) - elapsed
         guard wait + Motion.seconds(EnterTiming.rise) > 0 else {
             risen = true
             return
@@ -69,10 +72,10 @@ private struct EnterRise: ViewModifier {
 }
 
 extension View {
-    /// Rises 6 pt into place as its screen enters: 280 ms, `step` 18 ms after the one before, the first 200 ms
-    /// after the entry (`enterStart`, else this view's appearance).
-    func enterRise(step: Int) -> some View {
-        modifier(EnterRise(step: step))
+    /// Rises 6 pt into place as its screen enters: 280 ms, `step` 18 ms after the one before, the first `lead` ms
+    /// after the entry (`enterStart`, else this view's appearance): 200 by default, the push's first moments.
+    func enterRise(step: Int, lead: Double = EnterTiming.pushLead) -> some View {
+        modifier(EnterRise(step: step, lead: lead))
     }
 
     /// `enterRise(step:)` where `rises`; the view as it is otherwise.

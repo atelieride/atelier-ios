@@ -122,9 +122,10 @@ private struct SplitSessions: View {
             Rectangle().fill(Aurora.line).frame(width: 1).ignoresSafeArea()
             NavigationStack {
                 if let connection = model.selectedConnection, let id = router.openSessionID {
-                    // Each session's terminal rises into the column as one block, over the column's own colour.
+                    // Each session's terminal rises into the column as one block, at once (nothing is pushed),
+                    // over the column's own colour.
                     TerminalScreen(connection: connection, sessionID: id)
-                        .enterRise(step: 0)
+                        .enterRise(step: 0, lead: EnterTiming.columnLead)
                         .background(Aurora.bg0.ignoresSafeArea())
                         .id(id)
                 } else {
@@ -206,6 +207,11 @@ struct SessionsView: View {
             guard id != selectionOwner else { return }
             glide.cancel()
             selectionOwner = id
+        }
+        // Back on the list, a lit card whose session closed meanwhile has nothing left to let go.
+        .onChange(of: router.listIsBack) { _, back in
+            guard back, let id = router.lingering, !connection.sessions.contains(where: { $0.id == id }) else { return }
+            router.lingering = nil
         }
         .scrollContentBackground(.hidden)
         .environment(\.defaultMinListRowHeight, 1)
@@ -614,7 +620,7 @@ struct SessionsView: View {
         let current = isSplit && router.openSessionID == session.id
         // While the selection flies to it, the card waits for the pill to land.
         let lit = selectionOwner == session.id && glide.flight == nil
-        let split: RowSelection.Fill? = isSplit ? (lit ? .lit : .none) : nil
+        let split: RowSelection.Fill? = isSplit ? (lit ? .lit : .unlit) : nil
         let tracked = isSplit && !reduced && glide.tracks(session.id, owner: selectionOwner)
         LingeringSelection(id: session.id, split: split) { fill in
             let selection = RowSelection(fill: fill, current: current)
@@ -631,9 +637,15 @@ struct SessionsView: View {
                 }
             }
         }
-        // Where the selection's pill leaves from and lands: the card's frame, only while it may take part.
-        .onGeometryChange(for: CGRect.self) { tracked ? $0.frame(in: .global) : .null } action: { frame in
-            glide.report(session.id, frame: frame)
+        // Where the selection's pill leaves from and lands: the card's frame, read only while it may take part.
+        .background {
+            if tracked {
+                Color.clear
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                        glide.report(session.id, frame: frame)
+                    }
+                    .onDisappear { glide.report(session.id, frame: .null) }
+            }
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button { closing = session } label: { Label("Close", systemImage: "xmark") }
@@ -1446,25 +1458,26 @@ private struct LingeringSelection<Row: View>: View {
 
     var body: some View {
         let phase = phase
-        let fill = split ?? (phase == .none ? .none : lettingGo ? .fading : .lit)
+        let fill = split ?? (phase == .none ? .unlit : lettingGo ? .fading : .lit)
         row(fill)
             .motionProbe("linger", active: phase == .back)
-            .task(id: phase) { await linger(phase) }
+            // Each lit card, so tests can count them.
+            .motionProbe("lit", active: fill == .lit)
+            // Only the card letting go keeps a timer.
+            .background { if phase == .back { Color.clear.task { await letGo() } } }
+            // Entered again, it is lit again at once; another session opened, it is unlit at once.
+            .onChange(of: phase) { _, phase in if phase != .back { lettingGo = false } }
+            // Scrolled away or closed while letting go, it has let go: it doesn't light up when it comes back.
+            .onDisappear { if self.phase == .back { router.lingering = nil } }
     }
 
-    /// Back on the list: held, then faded; then the router lets the row go. Entered again, or another session
-    /// opened, the wait ends (and the row is lit again, or at once not at all).
-    private func linger(_ phase: Phase) async {
-        guard phase == .back else {
-            lettingGo = false
-            return
-        }
+    /// Back on the list: held, then faded; then the router lets the row go.
+    private func letGo() async {
         try? await Task.sleep(for: .seconds(Motion.seconds(EnterTiming.lingerHold)))
         guard !Task.isCancelled else { return }
         withAnimation(Motion.standard(EnterTiming.lingerFade)) { lettingGo = true }
         try? await Task.sleep(for: .seconds(Motion.seconds(EnterTiming.lingerFade)))
-        guard !Task.isCancelled else { return }
-        if router.lingering == id { router.lingering = nil }
-        lettingGo = false
+        guard !Task.isCancelled, router.lingering == id else { return }
+        router.lingering = nil
     }
 }

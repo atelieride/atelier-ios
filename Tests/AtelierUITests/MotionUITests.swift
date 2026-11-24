@@ -208,15 +208,30 @@ final class MotionUITests: AtelierUITestCase {
 
     /// The brightest pixel (red + green + blue) of a screenshot inside a rect of the screen, every few pixels.
     private func brightest(_ shot: XCUIScreenshot, in rect: CGRect) -> Int {
-        let image = shot.image
-        let cg = image.cgImage!
+        brightest(shot.image.cgImage!, scale: shot.image.scale, in: rect)
+    }
+
+    /// A screenshot's pixels as the screen shows them: in landscape the capture keeps the display's upright raster,
+    /// the screen's top along its right side.
+    private func upright(_ shot: XCUIScreenshot) -> CGImage {
+        var image = shot.image
+        let window = app.windows.firstMatch.frame
+        if window.width > window.height, image.size.width < image.size.height, let raw = image.cgImage {
+            image = UIImage(cgImage: raw, scale: image.scale, orientation: .right)
+        }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = image.scale
+        return UIGraphicsImageRenderer(size: image.size, format: format).image { _ in image.draw(at: .zero) }.cgImage!
+    }
+
+    /// The brightest pixel (red + green + blue) of an image of the screen inside a rect of it, every few pixels.
+    private func brightest(_ cg: CGImage, scale: CGFloat, in rect: CGRect) -> Int {
         let (width, height) = (cg.width, cg.height)
         var rgba = [UInt8](repeating: 0, count: width * height * 4)
         let context = CGContext(data: &rgba, width: width, height: height, bitsPerComponent: 8,
                                 bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         context.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
-        let scale = image.scale
         let xs = max(Int(rect.minX * scale), 0)..<min(Int(rect.maxX * scale), width)
         let ys = max(Int(rect.minY * scale), 0)..<min(Int(rect.maxY * scale), height)
         var best = 0
@@ -347,6 +362,35 @@ final class MotionUITests: AtelierUITestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'motion-'"))
     }
 
+    /// The probes of moments under way: all but `motion-lit`, which marks a lit card at rest too.
+    private var movingProbes: XCUIElementQuery {
+        app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'motion-' AND identifier != 'motion-lit'"))
+    }
+
+    /// The frames of the lit cards, each read from the card's own fill.
+    private var litCards: [CGRect] {
+        app.descendants(matching: .any).matching(identifier: "motion-lit").allElementsBoundByIndex.map(\.frame)
+    }
+
+    /// At most one card is lit, and if one is, it is `row`'s.
+    private func expectAtMostOneLit(on row: String, file: StaticString = #filePath, line: UInt = #line) {
+        let lit = litCards
+        XCTAssertLessThanOrEqual(lit.count, 1, "\(lit.count) cards lit at once: \(lit)", file: file, line: line)
+        if let card = lit.first {
+            let frame = element(row).frame
+            XCTAssertTrue(frame.contains(CGPoint(x: card.midX, y: card.midY)), "lit: \(card), not \(row) at \(frame)",
+                          file: file, line: line)
+        }
+    }
+
+    /// Exactly one card is lit, `row`'s.
+    private func isTheOnlyLit(_ row: String) -> Bool {
+        let lit = litCards
+        let frame = element(row).frame
+        return lit.count == 1 && frame.contains(CGPoint(x: lit[0].midX, y: lit[0].midY))
+    }
+
     func testTheRowYouCameFromLetsGo() {
         launchList(scale: 4)
         scrollTo("session-s-polish").tap()
@@ -369,15 +413,34 @@ final class MotionUITests: AtelierUITestCase {
         back()
         waitFor(element("motion-linger"), timeout: 2)
         element("session-s-dev").tap()
+        // The first card let go at once: as the push takes the list away, only the card just tapped is lit.
+        expectAtMostOneLit(on: "session-s-dev")
         back()
         waitFor(element("motion-linger"), timeout: 2)
-        let lit = app.descendants(matching: .any).matching(identifier: "motion-linger")
-        XCTAssertEqual(lit.count, 1, "two rows lit at once")
+        expectAtMostOneLit(on: "session-s-dev")
         let row = element("session-s-dev").frame
-        let linger = lit.firstMatch.frame
+        let linger = element("motion-linger").frame
         XCTAssertTrue(row.contains(CGPoint(x: linger.midX, y: linger.midY)), "lingering on \(linger), not on \(row)")
         RunLoop.current.run(until: Date().addingTimeInterval(3))
         XCTAssertEqual(probes.count, 0, "left behind: \(probes.allElementsBoundByIndex.map(\.identifier))")
+    }
+
+    /// A card scrolled away while it lets go has let go: it doesn't light up again when it comes back.
+    func testARowScrolledAwayWhileLettingGoDoesNotLightAgain() {
+        // Sixteen times slower: the card holds its fill 4.8 s after the return, time to scroll it away.
+        launchList(scale: 16)
+        scrollTo("session-s-polish").tap()
+        back()
+        waitFor(element("motion-linger"), timeout: 3)
+        let list = app.collectionViews.firstMatch
+        for _ in 0..<3 { list.swipeUp(velocity: .fast) }
+        waitUntil({ !self.element("session-s-polish").exists }, "the card never left the screen")
+        // Past the end the linger would have had (4.8 s held, 5.1 s fading).
+        RunLoop.current.run(until: Date().addingTimeInterval(11))
+        scrollToTop()
+        waitFor(element("session-s-polish"))
+        expectAbsent("motion-linger", for: 2)
+        XCTAssertTrue(litCards.isEmpty, "a card came back lit: \(litCards)")
     }
 
     /// The list beside the terminal on "Atelier Test": landscape, with the split forced. The list then shows only a
@@ -403,13 +466,58 @@ final class MotionUITests: AtelierUITestCase {
         let (polish, dev) = launchSplit(scale: 4)
         polish.tap()
         waitUntil({ polish.isSelected }, "the first row wasn't selected")
+        waitUntil({ self.isTheOnlyLit("session-s-polish") }, "the first card isn't the lit one")
         waitUntil(timeout: 6, { !self.element("motion-enter").exists }, "the terminal column never settled")
         dev.tap()
         waitFor(element("motion-glide"), timeout: 2)
-        waitUntil(timeout: 6, { !self.element("motion-glide").exists }, "the selection never landed")
+        // On its way, the selection is the pill: never two cards lit.
+        while element("motion-glide").exists { expectAtMostOneLit(on: "session-s-dev") }
+        // Landed: the new card wears the fill itself.
+        waitUntil({ self.isTheOnlyLit("session-s-dev") }, "the fill didn't land on the new card: \(litCards)")
         XCTAssertTrue(dev.isSelected, "the second row isn't selected")
         XCTAssertFalse(polish.isSelected, "the first row is still selected")
-        waitUntil(timeout: 6, { self.probes.count == 0 }, "the moment never ended")
+        waitUntil(timeout: 6, { self.movingProbes.count == 0 }, "the moment never ended")
+    }
+
+    /// Tapped again while the selection is on its way, the pill sets off from where it is: nothing jumps.
+    func testARetapMidGlideLeavesFromWhereThePillIs() {
+        // Twenty times slower: the glide lasts 7.6 s, and the second tap comes well inside it.
+        let (polish, dev) = launchSplit(scale: 20)
+        polish.tap()
+        waitUntil(timeout: 15, { !self.element("motion-enter").exists }, "the terminal column never settled")
+        let first = polish.frame
+        let second = dev.frame
+        dev.tap()
+        waitFor(element("motion-glide"), timeout: 2)
+        // By coordinate: the flight's probe may lie over the card.
+        polish.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        // The probe stands where the new flight left from: part way between the cards, not on either.
+        let start = element("motion-glide").frame
+        XCTAssertGreaterThan(start.minY, first.minY + 8, "the new flight left from the first card: \(start)")
+        XCTAssertLessThan(start.minY, second.minY - 4, "the pill jumped to the second card first: \(start)")
+        waitUntil(timeout: 20, { self.isTheOnlyLit("session-s-polish") }, "the fill didn't land back on the first card")
+    }
+
+    /// Beside the list there is no push to wait for: the terminal starts rising into its column at once.
+    func testTheSplitTerminalRisesAtOnce() {
+        // Ten times slower: had it waited as a phone waits for its push (200 ms), the column would stay empty 2 s.
+        let (polish, dev) = launchSplit(scale: 10)
+        polish.tap()
+        waitUntil(timeout: 10, { !self.element("motion-enter").exists }, "the terminal column never settled")
+        let plus = element("new-session").frame
+        let before = Date()
+        dev.tap()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+        let shot = XCUIScreen.main.screenshot()
+        XCTAssertLessThan(Date().timeIntervalSince(before), 1.8, "the shot came too late to tell")
+        let image = upright(shot)
+        XCTAssertGreaterThan(brightest(image, scale: shot.image.scale, in: plus), 300, "the shot isn't upright")
+        // The session bar's first line, under the column's own navigation bar: the title once it shows.
+        let list = app.collectionViews.firstMatch.frame
+        let window = app.windows.firstMatch.frame
+        let keys = element("toggle-keyboard").frame
+        let bar = CGRect(x: list.maxX + 8, y: keys.maxY + 6, width: window.maxX - list.maxX - 16, height: 56)
+        XCTAssertGreaterThan(brightest(image, scale: shot.image.scale, in: bar), 300, "the terminal column was empty")
     }
 
     /// Reduce Motion: the selection crossfades from one card to the other; nothing glides.
@@ -421,6 +529,7 @@ final class MotionUITests: AtelierUITestCase {
         expectAbsent("motion-glide", for: 2)
         XCTAssertTrue(dev.isSelected, "the second row isn't selected")
         XCTAssertFalse(polish.isSelected, "the first row is still selected")
+        XCTAssertTrue(isTheOnlyLit("session-s-dev"), "the fill didn't move to the new card: \(litCards)")
     }
 
     /// Slow motion, eight times: the push with the card lit, the terminal's parts rising, then back on the list the
@@ -458,12 +567,12 @@ final class MotionUITests: AtelierUITestCase {
         dev.tap()
         let tapped = Date()
         waitFor(element("motion-glide"), timeout: 2)
-        // The glide lasts 3.8 s; the column's rise runs from 2 s to 4.8 s.
-        RunLoop.current.run(until: tapped.addingTimeInterval(1.4))
+        // The glide lasts 3.8 s, most of its way early on the soft spring; the column rises from the tap for 2.8 s.
+        RunLoop.current.run(until: tapped.addingTimeInterval(0.5))
         shot("motion-17-split-glide")
-        RunLoop.current.run(until: tapped.addingTimeInterval(3))
+        RunLoop.current.run(until: tapped.addingTimeInterval(1.2))
         shot("motion-18-split-rise")
-        waitUntil(timeout: 10, { self.probes.count == 0 }, "the moment never ended")
+        waitUntil(timeout: 10, { self.movingProbes.count == 0 }, "the moment never ended")
         shot("motion-19-split-landed")
     }
 }
