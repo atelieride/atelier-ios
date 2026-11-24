@@ -46,6 +46,7 @@ struct AtelierApp: App {
                         .environment(lock)
                         .environment(router)
                         .environment(delegate.notifications)
+                        .environment(\.forceSplit, options.forceSplit)
                 } else {
                     Aurora.bg0.ignoresSafeArea()
                         .onAppear {
@@ -223,6 +224,11 @@ final class Router {
     var onboardingPath: [PairingRoute] = []
     /// The terminal on screen: pushed on a phone, beside the list on a wide screen.
     var openSessionID: String?
+    /// On a phone, the row a tap entered: its card keeps the selection fill through the push and a moment after
+    /// the return. The row clears it once the fill has faded; opening any other session clears it at once.
+    var lingering: String?
+    /// Terminal screens on screen. None, with no session open, is the list back in full: a phone's pop has ended.
+    private(set) var terminalsOnScreen = 0
     var sheet: Sheet?
     /// Pairing another computer, over the sessions.
     var pairingAnother = false
@@ -287,6 +293,8 @@ final class Router {
     }
 
     func openTerminal(_ id: String) {
+        // Another session opens (a row, a notification, a new session): no card keeps an old session's fill.
+        if lingering != id { lingering = nil }
         openSessionID = id
     }
 
@@ -298,6 +306,13 @@ final class Router {
             if self.toast?.id == toast.id { self.toast = nil }
         }
     }
+
+    /// The list is on screen again after a terminal, nothing in front of it.
+    var listIsBack: Bool { openSessionID == nil && terminalsOnScreen == 0 }
+
+    func terminalAppeared() { terminalsOnScreen += 1 }
+
+    func terminalDisappeared() { terminalsOnScreen = max(terminalsOnScreen - 1, 0) }
 
     func pairingFinished(model: AppModel, firstComputer: Bool, askNotifications: Bool) {
         model.endPairing()

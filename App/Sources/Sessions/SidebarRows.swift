@@ -300,7 +300,7 @@ struct SessionRowView: View {
     let session: Session
     let account: Account?
     let pinned: Bool
-    let selected: Bool
+    let selection: RowSelection
     let feedback: AnswerFeedback?
     let open: () -> Void
     let answer: (PermissionChoice) -> Void
@@ -315,7 +315,7 @@ struct SessionRowView: View {
         }
     }
 
-    private var strong: Bool { session.unread || session.state == .waiting || selected }
+    private var strong: Bool { session.unread || session.state == .waiting || selection.fill == .lit }
 
     private var detail: String? {
         if let detail = session.detail { return detail }
@@ -358,6 +358,9 @@ struct SessionRowView: View {
                             .font(AuroraFont.ui(16, strong ? .semibold : .medium, relativeTo: .body))
                             .foregroundStyle(strong ? Aurora.text : Aurora.text2)
                             .lineLimit(1)
+                            // Two weights crossfading show a doubled title: it changes at once while the row's
+                            // selection fades.
+                            .animation(nil, value: strong)
                         LiveLine(session: session, detail: detail, detailColor: detailColor, now: now)
                         WhoLine(session: session, account: account)
                     }
@@ -371,6 +374,7 @@ struct SessionRowView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibilityLabel(now: now))
             .accessibilityHint("Opens its terminal")
+            .accessibilityAddTraits(selection.current ? .isSelected : [])
             .accessibilityIdentifier("session-\(session.id)")
 
             if session.answerableWait != nil || feedback != nil {
@@ -381,7 +385,7 @@ struct SessionRowView: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .background { RowBackground(selected: selected) }
+        .background { RowBackground(fill: selection.fill) }
         .animation(Aurora.medium, value: feedback)
         .animation(Aurora.medium, value: session.answerableWait)
     }
@@ -715,10 +719,11 @@ struct ResumeRowView: View {
 struct TerminalRowView: View {
     let session: Session
     let pinned: Bool
-    let selected: Bool
+    let selection: RowSelection
     let open: () -> Void
 
     var body: some View {
+        let lit = selection.fill == .lit
         Button(action: open) {
             HStack(alignment: .top, spacing: 12) {
                 TerminalTile(running: session.command != nil, size: RowMetrics.avatar)
@@ -737,9 +742,11 @@ struct TerminalRowView: View {
                     .padding(.top, 1)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(session.title)
-                        .font(AuroraFont.ui(16, selected ? .semibold : .medium, relativeTo: .body))
-                        .foregroundStyle(selected ? Aurora.text : Aurora.text2)
+                        .font(AuroraFont.ui(16, lit ? .semibold : .medium, relativeTo: .body))
+                        .foregroundStyle(lit ? Aurora.text : Aurora.text2)
                         .lineLimit(1)
+                        // As a session's title: its weight changes at once while the selection fades.
+                        .animation(nil, value: lit)
                     HStack(spacing: 6) {
                         if let command = session.command {
                             Text(command)
@@ -768,10 +775,11 @@ struct TerminalRowView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(SidebarRowButtonStyle())
-        .background { RowBackground(selected: selected) }
+        .background { RowBackground(fill: selection.fill) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityHint("Opens the terminal")
+        .accessibilityAddTraits(selection.current ? .isSelected : [])
         .accessibilityIdentifier("session-\(session.id)")
     }
 
@@ -788,18 +796,43 @@ struct TerminalRowView: View {
 
 // MARK: Shared styling
 
-/// Behind a row: nothing, as on the desktop, but for the selection in a split view: the violet-to-pink wash and its
-/// hairline, the one box in the list.
+/// How a row shows the selection.
+struct RowSelection: Equatable {
+    enum Fill: Equatable {
+        case none
+        /// The row wears the selection's box.
+        case lit
+        /// Letting it go: the box fades out.
+        case fading
+    }
+
+    var fill = Fill.none
+    /// The session open beside the list: what accessibility reports as selected.
+    var current = false
+}
+
+/// Behind a row: nothing, as on the desktop, but for the selection: the one box in the list, while the row is lit
+/// (beside the terminal, or a moment around entering it on a phone).
 struct RowBackground: View {
-    let selected: Bool
+    var fill = RowSelection.Fill.none
 
     var body: some View {
-        if selected {
-            let shape = RoundedRectangle(cornerRadius: Aurora.radius, style: .continuous)
-            shape
-                .fill(Aurora.selection)
-                .overlay(shape.strokeBorder(Aurora.violetSoft.opacity(0.28), lineWidth: 1))
+        if fill != .none {
+            // Lit it is exactly the selected row; fading, the box goes out. Gone (`none`), it goes at once, even
+            // halfway through a fade.
+            SelectionBox()
+                .opacity(fill == .lit ? 1 : 0)
         }
+    }
+}
+
+/// The selection's box: the violet-to-pink wash and its hairline.
+struct SelectionBox: View {
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Aurora.radius, style: .continuous)
+        shape
+            .fill(Aurora.selection)
+            .overlay(shape.strokeBorder(Aurora.violetSoft.opacity(0.28), lineWidth: 1))
     }
 }
 

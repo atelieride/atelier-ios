@@ -1,8 +1,14 @@
 import XCTest
 
-/// The motion layer: its switches and the setting, and the launch.
+/// The motion layer: its switches and the setting, the launch, and entering a session.
 @MainActor
 final class MotionUITests: AtelierUITestCase {
+    /// The split screen's tests turn the simulator to landscape: the tests after them expect it upright.
+    override func tearDown() async throws {
+        if XCUIDevice.shared.orientation != .portrait { XCUIDevice.shared.orientation = .portrait }
+        try await super.tearDown()
+    }
+
     func testLaunchAnimationSettingIsOnByDefault() {
         launch(paired: true)
         waitFor(element("open-settings")); element("open-settings").tap()
@@ -326,5 +332,138 @@ final class MotionUITests: AtelierUITestCase {
             shot(name)
         }
         waitUntil(timeout: 12, { !self.element("motion-launch").exists }, "the launch never left")
+    }
+
+    // MARK: Entering a session
+
+    /// The list with the moments' probes in sight, `scale` times slower.
+    private func launchList(scale: Int, extra: [String] = []) {
+        launch(paired: true, extra: ["-ExposeMotion", "YES", "-MotionScale", "\(scale)"] + extra)
+        waitFor(element("session-s-polish"), timeout: 10)
+    }
+
+    /// Every motion probe on screen.
+    private var probes: XCUIElementQuery {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'motion-'"))
+    }
+
+    func testTheRowYouCameFromLetsGo() {
+        launchList(scale: 4)
+        scrollTo("session-s-polish").tap()
+        waitFor(element("motion-enter"), timeout: 2)
+        back()
+        waitFor(element("motion-linger"), timeout: 3)
+        // The fill stays on the card the person came from.
+        let row = element("session-s-polish").frame
+        let linger = element("motion-linger").frame
+        XCTAssertTrue(row.contains(CGPoint(x: linger.midX, y: linger.midY)), "lingering on \(linger), not on \(row)")
+        waitUntil(timeout: 6, { !self.element("motion-linger").exists }, "the selection never let go")
+    }
+
+    /// Fast taps across the moment: the row left first lets go at once when the next opens, only one row is ever
+    /// lit, and nothing of either stays once they have ended.
+    func testQuickBackAndForthLeavesNothingBehind() {
+        // Four times slower: a row lets go over 2.5 s, longer than XCTest takes to look at it.
+        launchList(scale: 4)
+        scrollTo("session-s-polish").tap()
+        back()
+        waitFor(element("motion-linger"), timeout: 2)
+        element("session-s-dev").tap()
+        back()
+        waitFor(element("motion-linger"), timeout: 2)
+        let lit = app.descendants(matching: .any).matching(identifier: "motion-linger")
+        XCTAssertEqual(lit.count, 1, "two rows lit at once")
+        let row = element("session-s-dev").frame
+        let linger = lit.firstMatch.frame
+        XCTAssertTrue(row.contains(CGPoint(x: linger.midX, y: linger.midY)), "lingering on \(linger), not on \(row)")
+        RunLoop.current.run(until: Date().addingTimeInterval(3))
+        XCTAssertEqual(probes.count, 0, "left behind: \(probes.allElementsBoundByIndex.map(\.identifier))")
+    }
+
+    /// The list beside the terminal on "Atelier Test": landscape, with the split forced. The list then shows only a
+    /// few rows: it is scrolled to show the two the tests move between, "Polish empty states" and "dev server" below
+    /// it.
+    private func launchSplit(scale: Int, extra: [String] = []) -> (XCUIElement, XCUIElement) {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        launchList(scale: scale, extra: ["-ForceSplit", "YES"] + extra)
+        waitFor(element("split-placeholder"))
+        let polish = element("session-s-polish")
+        let list = app.collectionViews.firstMatch
+        // From near the list's bottom, so the drag ends inside it; held at the end, so the list stops there.
+        let grip = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.92))
+        let lift = element("open-settings").frame.maxY + 16 - polish.frame.minY
+        grip.press(forDuration: 0.05, thenDragTo: grip.withOffset(CGVector(dx: 0, dy: lift)), withVelocity: .slow,
+                   thenHoldForDuration: 0.4)
+        let dev = element("session-s-dev")
+        waitUntil({ polish.isHittable && dev.isHittable }, "the two rows aren't both on screen")
+        return (polish, dev)
+    }
+
+    func testSplitSelectionGlides() {
+        let (polish, dev) = launchSplit(scale: 4)
+        polish.tap()
+        waitUntil({ polish.isSelected }, "the first row wasn't selected")
+        waitUntil(timeout: 6, { !self.element("motion-enter").exists }, "the terminal column never settled")
+        dev.tap()
+        waitFor(element("motion-glide"), timeout: 2)
+        waitUntil(timeout: 6, { !self.element("motion-glide").exists }, "the selection never landed")
+        XCTAssertTrue(dev.isSelected, "the second row isn't selected")
+        XCTAssertFalse(polish.isSelected, "the first row is still selected")
+        waitUntil(timeout: 6, { self.probes.count == 0 }, "the moment never ended")
+    }
+
+    /// Reduce Motion: the selection crossfades from one card to the other; nothing glides.
+    func testSplitSelectionCrossfadesWhenReduced() {
+        let (polish, dev) = launchSplit(scale: 4, extra: ["-ReduceMotion", "YES"])
+        polish.tap()
+        waitUntil({ polish.isSelected }, "the first row wasn't selected")
+        dev.tap()
+        expectAbsent("motion-glide", for: 2)
+        XCTAssertTrue(dev.isSelected, "the second row isn't selected")
+        XCTAssertFalse(polish.isSelected, "the first row is still selected")
+    }
+
+    /// Slow motion, eight times: the push with the card lit, the terminal's parts rising, then back on the list the
+    /// card lingering and letting go.
+    func testEnteringSlowMotionShots() {
+        launchList(scale: 8)
+        scrollTo("session-s-polish").tap()
+        shot("motion-10-enter-push")
+        let entered = Date()
+        waitFor(element("motion-enter"), timeout: 2)
+        // The push started just before the first shot; the rise starts 1.6 s into it and, on the standard curve, has
+        // done most of its way half a second later.
+        RunLoop.current.run(until: entered.addingTimeInterval(1.5))
+        shot("motion-11-enter-rise")
+        waitUntil(timeout: 8, { !self.element("motion-enter").exists }, "the terminal never settled")
+        shot("motion-12-entered")
+        back()
+        waitFor(element("motion-linger"), timeout: 3)
+        let back = Date()
+        // Held 2.4 s from the list's return (a little before `back`), then 2.56 s of fading, most of it early.
+        shot("motion-13-linger")
+        RunLoop.current.run(until: back.addingTimeInterval(2.6))
+        shot("motion-14-letting-go")
+        waitUntil(timeout: 8, { !self.element("motion-linger").exists }, "the selection never let go")
+        shot("motion-15-let-go")
+    }
+
+    /// Slow motion, ten times, on the split screen: the selection on its way from one card to the next and the
+    /// terminal column rising, then landed.
+    func testSplitGlideSlowMotionShots() {
+        let (polish, dev) = launchSplit(scale: 10)
+        polish.tap()
+        waitUntil(timeout: 10, { !self.element("motion-enter").exists }, "the terminal column never settled")
+        shot("motion-16-split-selected")
+        dev.tap()
+        let tapped = Date()
+        waitFor(element("motion-glide"), timeout: 2)
+        // The glide lasts 3.8 s; the column's rise runs from 2 s to 4.8 s.
+        RunLoop.current.run(until: tapped.addingTimeInterval(1.4))
+        shot("motion-17-split-glide")
+        RunLoop.current.run(until: tapped.addingTimeInterval(3))
+        shot("motion-18-split-rise")
+        waitUntil(timeout: 10, { self.probes.count == 0 }, "the moment never ended")
+        shot("motion-19-split-landed")
     }
 }

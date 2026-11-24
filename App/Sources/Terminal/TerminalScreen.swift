@@ -14,15 +14,28 @@ struct TerminalScreen: View {
     @State private var stream: TerminalStream?
     @State private var controller = TerminalController()
     @State private var answer: AnswerFeedback?
+    /// The entry: from the push's start (a phone) or the column's switch (beside the list) until every part has
+    /// risen into place.
+    @State private var enteredAt = ContinuousClock.now
+    @State private var entering = true
 
     private var session: Session? { connection.sessions.first { $0.id == sessionID } }
     private var project: Project? { session.flatMap { s in connection.projects.first { $0.id == s.project } } }
+
+    /// On a phone the bar's parts rise one after another, then the terminal; beside the list the column rises as
+    /// one block instead (its parent's).
+    private var partsRise: Bool { !isSplit }
+
+    /// The terminal's turn: after the bar's parts.
+    private var terminalStep: Int {
+        session.map { SessionBar.parts(session: $0, account: chipAccount($0.account), feedback: answer) } ?? 0
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             if let session {
                 SessionBar(session: session, project: project, account: chipAccount(session.account),
-                           showsTitle: actionRail || isSplit, feedback: answer) { choice in
+                           showsTitle: actionRail || isSplit, feedback: answer, rises: partsRise) { choice in
                     respond(session, choice)
                 }
                 .transition(.opacity)
@@ -30,12 +43,18 @@ struct TerminalScreen: View {
             ZStack {
                 Aurora.bg0
                 if let stream {
-                    TerminalHost(stream: stream, controller: controller, keysInRail: actionRail)
-                    overlays(stream)
+                    // One block, moved and faded, never resized: SwiftTerm keeps its size throughout.
+                    ZStack {
+                        TerminalHost(stream: stream, controller: controller, keysInRail: actionRail)
+                        overlays(stream)
+                    }
+                    .enterRise(step: terminalStep, if: partsRise)
                 }
             }
+            .motionProbe("enter", active: entering)
             .ignoresSafeArea(.container, edges: .bottom)
         }
+        .environment(\.enterStart, enteredAt)
         .background(Aurora.bg0.ignoresSafeArea())
         .overlay(alignment: .topTrailing) {
             if actionRail {
@@ -49,11 +68,14 @@ struct TerminalScreen: View {
         .toolbarBackground(Aurora.bg1, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .onAppear {
+            router.terminalAppeared()
             if stream == nil { stream = connection.openTerminal(sessionID) }
         }
         .onDisappear {
+            router.terminalDisappeared()
             if let stream { connection.closeTerminal(stream) }
         }
+        .task { await enter() }
         .sensoryFeedback(.impact(weight: .light), trigger: stream?.ownsSize)
         .animation(Aurora.medium, value: session?.state)
     }
@@ -190,6 +212,16 @@ struct TerminalScreen: View {
 
     private func leave() {
         if isSplit { router.openSessionID = nil } else { dismiss() }
+    }
+
+    /// The entry's interval, from the first frame until the last part is in place.
+    private func enter() async {
+        guard entering else { return }
+        let interval = MotionSignposts.interval(.enter)
+        let end = EnterTiming.end(partsRise ? terminalStep : 0)
+        try? await Task.sleep(for: .seconds(Motion.seconds(end)))
+        MotionSignposts.end(interval, .enter)
+        entering = false
     }
 }
 
@@ -354,7 +386,23 @@ private struct SessionBar: View {
     let account: Account?
     let showsTitle: Bool
     let feedback: AnswerFeedback?
+    /// Its parts rise one after another as the screen enters.
+    let rises: Bool
     let answer: (PermissionChoice) -> Void
+
+    /// The chips past the first line: the account, mode, subagents, ports, pull request.
+    private static func hasExtras(_ session: Session, account: Account?) -> Bool {
+        account != nil || session.mode != nil || session.agents != nil || session.pr != nil || !session.ports.isEmpty
+    }
+
+    private static func asks(_ session: Session, feedback: AnswerFeedback?) -> Bool {
+        session.answerableWait != nil || feedback != nil
+    }
+
+    /// How many parts the bar shows, one above the other: what it says, its extra chips, Deny and Allow.
+    static func parts(session: Session, account: Account?, feedback: AnswerFeedback?) -> Int {
+        1 + (hasExtras(session, account: account) ? 1 : 0) + (asks(session, feedback: feedback) ? 1 : 0)
+    }
 
     private var detail: String? {
         if let detail = session.detail { return detail }
@@ -404,8 +452,8 @@ private struct SessionBar: View {
                         .accessibilityIdentifier("terminal-context")
                 }
             }
-            let extras = account != nil || session.mode != nil || session.agents != nil || session.pr != nil
-                || !session.ports.isEmpty
+            .enterRise(step: 0, if: rises)
+            let extras = Self.hasExtras(session, account: account)
             if extras {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 5) {
@@ -417,9 +465,11 @@ private struct SessionBar: View {
                     }
                 }
                 .scrollBounceBehavior(.basedOnSize)
+                .enterRise(step: 1, if: rises)
             }
-            if session.answerableWait != nil || feedback != nil {
+            if Self.asks(session, feedback: feedback) {
                 PermissionBar(session: session, feedback: feedback, answer: answer)
+                    .enterRise(step: extras ? 2 : 1, if: rises)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }

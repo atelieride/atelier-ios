@@ -8,12 +8,13 @@ struct SessionsStack: View {
     @Environment(AppModel.self) private var model
     @Environment(Router.self) private var router
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.forceSplit) private var forceSplit
 
     var body: some View {
         GeometryReader { proxy in
             let insets = proxy.safeAreaInsets
             let width = proxy.size.width + insets.leading + insets.trailing
-            let split = sizeClass == .regular && width >= 700
+            let split = width >= 700 && (sizeClass == .regular || forceSplit)
             Group {
                 if split {
                     SplitSessions()
@@ -121,7 +122,10 @@ private struct SplitSessions: View {
             Rectangle().fill(Aurora.line).frame(width: 1).ignoresSafeArea()
             NavigationStack {
                 if let connection = model.selectedConnection, let id = router.openSessionID {
+                    // Each session's terminal rises into the column as one block, over the column's own colour.
                     TerminalScreen(connection: connection, sessionID: id)
+                        .enterRise(step: 0)
+                        .background(Aurora.bg0.ignoresSafeArea())
                         .id(id)
                 } else {
                     SplitPlaceholder()
@@ -150,6 +154,10 @@ struct SessionsView: View {
     @Environment(AppModel.self) private var model
     @Environment(Router.self) private var router
     @Environment(\.isSplit) private var isSplit
+    @Environment(\.motionReduced) private var reduced
+    /// Beside the terminal: the card that wears the selection, and the selection on its way to it from a tap.
+    @State private var selectionOwner: String?
+    @State private var glide = SelectionGlide()
     @State private var answers: [String: AnswerFeedback] = [:]
     @State private var resuming: Set<String> = []
     @State private var renaming: Session?
@@ -191,6 +199,14 @@ struct SessionsView: View {
             .listRowBackground(Color.clear)
         }
         .listStyle(.plain)
+        .overlay { if isSplit { SelectionGlideOverlay(glide: glide) } }
+        .onAppear { selectionOwner = router.openSessionID }
+        // Opened or closed other than by a tap here (a notification, a close): the selection follows at once.
+        .onChange(of: router.openSessionID) { _, id in
+            guard id != selectionOwner else { return }
+            glide.cancel()
+            selectionOwner = id
+        }
         .scrollContentBackground(.hidden)
         .environment(\.defaultMinListRowHeight, 1)
         .contentMargins(.bottom, 32, for: .scrollContent)
@@ -595,20 +611,29 @@ struct SessionsView: View {
 
     @ViewBuilder
     private func sessionRow(_ session: Session, pinned: Bool) -> some View {
-        let selected = isSplit && router.openSessionID == session.id
-        Group {
+        let current = isSplit && router.openSessionID == session.id
+        // While the selection flies to it, the card waits for the pill to land.
+        let lit = selectionOwner == session.id && glide.flight == nil
+        let split: RowSelection.Fill? = isSplit ? (lit ? .lit : .none) : nil
+        let tracked = isSplit && !reduced && glide.tracks(session.id, owner: selectionOwner)
+        LingeringSelection(id: session.id, split: split) { fill in
+            let selection = RowSelection(fill: fill, current: current)
             if session.claude {
                 SessionRowView(session: session, account: chipAccount(session.account), pinned: pinned,
-                               selected: selected, feedback: answers[session.id]) {
-                    router.openTerminal(session.id)
+                               selection: selection, feedback: answers[session.id]) {
+                    enter(session.id)
                 } answer: { choice in
                     answer(session, choice)
                 }
             } else {
-                TerminalRowView(session: session, pinned: pinned, selected: selected) {
-                    router.openTerminal(session.id)
+                TerminalRowView(session: session, pinned: pinned, selection: selection) {
+                    enter(session.id)
                 }
             }
+        }
+        // Where the selection's pill leaves from and lands: the card's frame, only while it may take part.
+        .onGeometryChange(for: CGRect.self) { tracked ? $0.frame(in: .global) : .null } action: { frame in
+            glide.report(session.id, frame: frame)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button { closing = session } label: { Label("Close", systemImage: "xmark") }
@@ -627,7 +652,7 @@ struct SessionsView: View {
             }
         }
         .contextMenu {
-            Button("Open", systemImage: "terminal") { router.openTerminal(session.id) }
+            Button("Open", systemImage: "terminal") { enter(session.id) }
             if session.answerableWait != nil {
                 Button("Allow", systemImage: "checkmark") { answer(session, .allow) }
                 Button("Deny", systemImage: "hand.raised") { answer(session, .deny) }
@@ -656,6 +681,28 @@ struct SessionsView: View {
             if let request = moveRequest(session) { Button("Move") { moving = request } }
             Button("Close") { closing = session }
         }
+    }
+
+    /// A row opens its session. On a phone its card lights at once and stays lit through the push; beside the
+    /// terminal the selection glides there from the card that had it (crossfades under Reduce Motion).
+    private func enter(_ id: String) {
+        guard isSplit else {
+            router.lingering = id
+            router.openTerminal(id)
+            return
+        }
+        let from = router.openSessionID
+        router.openTerminal(id)
+        guard let from, from != id else {
+            selectionOwner = id
+            return
+        }
+        guard !reduced else {
+            withAnimation(Motion.standard(EnterTiming.crossfade)) { selectionOwner = id }
+            return
+        }
+        glide.fly(from: from, to: id)
+        selectionOwner = id
     }
 
     // MARK: Workspaces and activities
@@ -1375,4 +1422,49 @@ extension EnvironmentValues {
     @Entry var railWidth: CGFloat = 0
     /// The list and the terminal side by side.
     @Entry var isSplit = false
+    /// Debug's `-ForceSplit`: side by side on any window 700 pt wide, whatever its size class (a phone in
+    /// landscape, for the split screen's tests and screenshots).
+    @Entry var forceSplit = false
+}
+
+/// A session row's selection fill. On a phone the card lights at the tap (`Router.lingering`), stays lit through the
+/// push, and back on the list keeps it a moment, then lets it go. Beside the terminal the fill is the split
+/// view's selection, given as `split`.
+private struct LingeringSelection<Row: View>: View {
+    let id: String
+    let split: RowSelection.Fill?
+    @ViewBuilder let row: (RowSelection.Fill) -> Row
+    @Environment(Router.self) private var router
+    @State private var lettingGo = false
+
+    private enum Phase { case none, held, back }
+
+    private var phase: Phase {
+        guard split == nil, router.lingering == id else { return .none }
+        return router.listIsBack ? .back : .held
+    }
+
+    var body: some View {
+        let phase = phase
+        let fill = split ?? (phase == .none ? .none : lettingGo ? .fading : .lit)
+        row(fill)
+            .motionProbe("linger", active: phase == .back)
+            .task(id: phase) { await linger(phase) }
+    }
+
+    /// Back on the list: held, then faded; then the router lets the row go. Entered again, or another session
+    /// opened, the wait ends (and the row is lit again, or at once not at all).
+    private func linger(_ phase: Phase) async {
+        guard phase == .back else {
+            lettingGo = false
+            return
+        }
+        try? await Task.sleep(for: .seconds(Motion.seconds(EnterTiming.lingerHold)))
+        guard !Task.isCancelled else { return }
+        withAnimation(Motion.standard(EnterTiming.lingerFade)) { lettingGo = true }
+        try? await Task.sleep(for: .seconds(Motion.seconds(EnterTiming.lingerFade)))
+        guard !Task.isCancelled else { return }
+        if router.lingering == id { router.lingering = nil }
+        lettingGo = false
+    }
 }
