@@ -16,7 +16,7 @@ copy of the relay's: change it there first, then here and in Atelier. Why things
   worktree) and frees it when it ends; with both busy it waits by itself. So two runs, from two worktrees, go at once;
   never two from one worktree (they share its `build/`). Run tests only through the scripts, never a bare
   `xcodebuild test` (it takes no lock). Never boot, erase or install on any other simulator, nor on a connected device
-  outside `try-local.sh --device`: they belong to other work.
+  outside `try-local.sh --device` and `motion-perf.sh --device`: they belong to other work.
 - **Silent tests** (a simulator plays its sounds through the Mac's speakers): test pushes carry no `sound`, keyboard
   clicks go off before anything types, the live relay runs with blank APNs credentials (`wrangler dev --var` beats
   `.dev.vars`), and since the notification permission survives until the app is removed, `push-check.sh` removes it.
@@ -63,14 +63,21 @@ scripts/try-local.sh          # the same pieces to try by hand, Atelier visible,
                               # --relay https://relay.useatelier.dev: the live relay, phone on any network)
 scripts/testflight.sh         # Release "Atelier Dev": archive, check, upload to TestFlight (README "TestFlight";
                               # --archive-only: nothing leaves this Mac; --check <archive>)
+scripts/motion-perf.sh        # the motion's hitches per moment on your iPhone, a table against the bar (< 5 ms/s):
+                              # --device <UDID or name> [--baseline main]; --simulator checks the script and tests,
+                              # --results <xcresult> prints the table again, --dry-run says what it would do
 ```
 
 The live scripts find `../atelier-relay` and Atelier's iPhone worktree by themselves (`RELAY_DIR`, `ATELIER_DIR`
 override them), stop everything they started on exit or Ctrl+C, and leave screenshots in `.scratch/live/`.
 `try-local.sh --device` (implies `--lan`) builds for a real iPhone signed for the team in `Config/Local.xcconfig`
-(copy the example, set `DEVELOPMENT_TEAM`), installs and opens it with `devicectl`, and leaves it there on Ctrl+C. It
-and `testflight.sh`'s full run are the only places that pass `-allowProvisioningUpdates`: the first device build
-registered the App IDs, the App Group and the iPhone on that team's account, the first upload the App Store profiles.
+(copy the example, set `DEVELOPMENT_TEAM`), installs and opens it with `devicectl`, and leaves it there on Ctrl+C.
+`motion-perf.sh --device` is the second way onto a device: the Debug app compiled with `-O` (the fake host stays, the
+numbers are realistic) and its UI test runner, through `xcodebuild test-without-building` on that device alone; with
+`--baseline <ref>` it measures that ref first in a temporary worktree (`.scratch/motion-perf-baseline`, removed at
+the end). These two and `testflight.sh`'s full run are the only places that pass `-allowProvisioningUpdates`: the
+first device build registered the App IDs, the App Group and the iPhone on that team's account, the first upload the
+App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App ID and profile.
 
 ## Pitfalls we already hit
 

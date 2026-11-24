@@ -19,6 +19,7 @@
 		109F2F3CFCD899C64610251D /* AtelierTerminalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5882DF9BC224D4BB8E9191D7 /* AtelierTerminalView.swift */; };
 		112144E88D09CAA5839C7DD7 /* WidgetGalleryUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9998B40AED6C5863961C27A /* WidgetGalleryUITests.swift */; };
 		115E9C970ED53CD30FE6913C /* LauncherViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2A7EC47C651EAFDFBF1DD79 /* LauncherViews.swift */; };
+		16784C58FD995EAC484074C9 /* MotionPerformanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67E537377493BF3506A0B8E9 /* MotionPerformanceTests.swift */; };
 		186F50B1EBD7C2C1DD3D358D /* PairingCodeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6DD4006E316DE4E616F536D /* PairingCodeTests.swift */; };
 		18D0795910137005C02E0A9B /* AtelierNotifications.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 9A451B4DD8630534E825FEEA /* AtelierNotifications.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		1932A8ACEB78CCAB8BF9AD04 /* EnterRise.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FF892ACA446CD0007F7131F /* EnterRise.swift */; };
@@ -345,6 +346,7 @@
 		6536D787F518B336515A286A /* InstrumentSans-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "InstrumentSans-Medium.ttf"; sourceTree = "<group>"; };
 		6792F047CCF9F652510C5EE8 /* AtelierWidgetsBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AtelierWidgetsBundle.swift; sourceTree = "<group>"; };
 		67E2D15683309C1A00EAE023 /* WidgetFeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetFeed.swift; sourceTree = "<group>"; };
+		67E537377493BF3506A0B8E9 /* MotionPerformanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionPerformanceTests.swift; sourceTree = "<group>"; };
 		68CC8B7B4FE5B7C5847110F9 /* AtelierShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AtelierShortcuts.swift; sourceTree = "<group>"; };
 		6B1A6CAA030C304A2A7153A9 /* SheetDepth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SheetDepth.swift; sourceTree = "<group>"; };
 		6E9DC882503D865804D3311E /* WebSocket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebSocket.swift; sourceTree = "<group>"; };
@@ -673,6 +675,7 @@
 			children = (
 				3A15E04C978961622E40D51A /* AtelierLiveTests.swift */,
 				9E94F2647E72AB52B0D95C90 /* AtelierUITests.swift */,
+				67E537377493BF3506A0B8E9 /* MotionPerformanceTests.swift */,
 				7F0B78EDF7D0D907069DB77C /* MotionUITests.swift */,
 				DA91CEF8C32E317578BD6B00 /* PushCheckTests.swift */,
 				51A761C9949541D28A2EA768 /* UITestSupport.swift */,
@@ -1386,6 +1389,7 @@
 			files = (
 				84510745AF465E7AC64B55F5 /* AtelierLiveTests.swift in Sources */,
 				752BBD5CA6EA097D92EC44F9 /* AtelierUITests.swift in Sources */,
+				16784C58FD995EAC484074C9 /* MotionPerformanceTests.swift in Sources */,
 				29B2698DEFB45D0E50C3AD68 /* MotionUITests.swift in Sources */,
 				66870CDDAFA4FAE56CB15086 /* PushCheckTests.swift in Sources */,
 				6C6723A3C43560673E852A50 /* UITestSupport.swift in Sources */,

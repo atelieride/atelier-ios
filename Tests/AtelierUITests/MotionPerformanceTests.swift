@@ -1,0 +1,313 @@
+import XCTest
+
+/// The motion's hitches, moment by moment: each test plays one moment five times against the fake host and records its
+/// animation signpost (`dev.useatelier.ios`, category `motion`): hitch time ratio, frame rate, hitches. Only a phone's
+/// numbers count (scripts/motion-perf.sh `--device`); a simulator's show that the tests run.
+///
+/// Skipped unless `ATELIER_PERF` is 1 (the script passes `TEST_RUNNER_ATELIER_PERF`), so the usual runs stay fast. The
+/// file stands alone, with no shared helpers: the script drops it into an older checkout to measure the same flows
+/// there. `ATELIER_PERF_SIGNPOSTS` names the moments that build signs, comma-separated, or `none` (all of them when
+/// unset); a moment it doesn't sign is skipped, except entering a session, which every build also measures through the
+/// system's navigation transition (the push), so the two compare.
+@MainActor
+final class MotionPerformanceTests: XCTestCase {
+    private var app: XCUIApplication!
+
+    /// With the fake host's state script, the first change comes this long after the computer's first state: time
+    /// for the launch to hand the app over and the measure to start before it.
+    private static let scriptDelay = 4.0
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+        guard ProcessInfo.processInfo.environment["ATELIER_PERF"] == "1" else {
+            throw XCTSkip("Measured only by scripts/motion-perf.sh (ATELIER_PERF=1).")
+        }
+    }
+
+    /// The split screen's test turns the device to landscape: the tests after it expect it upright.
+    override func tearDown() async throws {
+        if XCUIDevice.shared.orientation != .portrait { XCUIDevice.shared.orientation = .portrait }
+        try await super.tearDown()
+    }
+
+    // MARK: The moments
+
+    func testLaunchHitches() throws {
+        try requireSignpost("launch")
+        measure(metrics: [signpost("launch")], options: fiveRuns) {
+            app?.terminate()
+            startMeasuring()
+            // The overlay plays from the first frame; XCTest hands the app over once it idles, about when it is over.
+            launch(animation: true)
+            play(1)
+            stopMeasuring()
+        }
+    }
+
+    func testEnterHitches() {
+        let metrics: [any XCTMetric] = (signs("enter") ? [signpost("enter")] : [])
+            + [XCTOSSignpostMetric.navigationTransitionMetric]
+        launch()
+        waitFor(element("session-s-polish"))
+        measure(metrics: metrics, options: fiveRuns) {
+            let row = scrollTo("session-s-polish")
+            startMeasuring()
+            row.tap()
+            play(1.5)
+            stopMeasuring()
+            back()
+            // The row lets go of its box on the list: over before the next run.
+            play(1.5)
+        }
+    }
+
+    func testNewSessionHitches() throws {
+        try requireSignpost("newSession")
+        measure(metrics: [signpost("newSession")], options: fiveRuns) {
+            // A fresh fake host each run: every new session is the first, its row in the same place.
+            app?.terminate()
+            launch()
+            waitFor(element("session-s-polish"))
+            openNewSession()
+            // In Main, the new row lands on screen under "Polish empty states": the dot has somewhere to fly.
+            let main = scrollTo("place-w-main", in: app.scrollViews.firstMatch)
+            main.tap()
+            waitUntil({ main.isSelected }, "Main wasn't chosen")
+            let start = element("new-session-start")
+            startMeasuring()
+            start.tap()
+            // The sheet goes, the dot flies, the ring spreads and the terminal opens.
+            play(2.5)
+            stopMeasuring()
+        }
+    }
+
+    func testStateHitches() throws {
+        try requireSignpost("state")
+        // A first run, unmeasured: the cues play only with the fake host's state script, which a build may lack.
+        launchStates()
+        guard moving.firstMatch.waitForExistence(timeout: Self.scriptDelay + 6) else {
+            throw XCTSkip("No state cue played: this build's fake host has no `-FakeHostScript states` to drive them.")
+        }
+        measure(metrics: [signpost("state")], options: fiveRuns) {
+            app.terminate()
+            launchStates()
+            let launched = Date()
+            startMeasuring()
+            // A working session finishes, then 2 s later another starts waiting, whose cue breathes for 4.4 s.
+            RunLoop.current.run(until: launched.addingTimeInterval(Self.scriptDelay + 2 + 4.4 + 0.6))
+            play(0)
+            stopMeasuring()
+        }
+    }
+
+    func testSheetHitches() throws {
+        try requireSignpost("sheet")
+        launch()
+        waitFor(element("session-s-polish"))
+        measure(metrics: [signpost("sheet")], options: fiveRuns) {
+            let item = openPlusMenu()
+            startMeasuring()
+            // The interval spans the sheet's whole stay (the app receding, the rows rising, then the way back): it is
+            // closed as soon as its rows have risen, so idle time dilutes the ratio as little as it can.
+            item.tap()
+            play(0, until: "motion-cascade")
+            app.buttons["Cancel"].tap()
+            play(0.5)
+            waitUntil({ !self.element("new-session-start").exists }, "the sheet never went")
+            stopMeasuring()
+        }
+    }
+
+    func testSplitHitches() throws {
+        try requireSignpost("split")
+        measure(metrics: [signpost("split")], options: fiveRuns) {
+            // A fresh fake host each run: the session closed last time is back.
+            app?.terminate()
+            let polish = launchSplit()
+            startMeasuring()
+            // From the placeholder the terminal springs in beside the list.
+            polish.tap()
+            play(1.2)
+            // Closed, it dissolves back to the placeholder.
+            polish.swipeLeft()
+            let close = element("swipe-close-s-polish")
+            waitFor(close)
+            close.tap()
+            let confirm = element("close-confirm")
+            waitFor(confirm)
+            confirm.tap()
+            play(0.8)
+            waitFor(element("split-placeholder"))
+            stopMeasuring()
+        }
+    }
+
+    func testSelectorHitches() throws {
+        try requireSignpost("selector")
+        launch()
+        waitFor(element("session-s-polish"))
+        openNewSession()
+        // Every run moves the highlight to the other half: Terminal, then Claude, and so on.
+        var toTerminal = true
+        measure(metrics: [signpost("selector")], options: fiveRuns) {
+            let kind = element(toTerminal ? "kind-terminal" : "kind-claude")
+            toTerminal.toggle()
+            startMeasuring()
+            kind.tap()
+            play(0.8, until: "motion-stretch")
+            stopMeasuring()
+            XCTAssertTrue(kind.isSelected, "\(kind.identifier) wasn't chosen")
+        }
+    }
+
+    // MARK: Measuring
+
+    /// Whether the build under test signs `moment` (`ATELIER_PERF_SIGNPOSTS`; every moment when unset).
+    private func signs(_ moment: String) -> Bool {
+        guard let list = ProcessInfo.processInfo.environment["ATELIER_PERF_SIGNPOSTS"] else { return true }
+        return list.split(separator: ",").contains { $0 == moment }
+    }
+
+    private func requireSignpost(_ moment: String) throws {
+        guard signs(moment) else { throw XCTSkip("\(moment): no signpost in this build, nothing to measure it by.") }
+    }
+
+    /// The moment's animation interval: XCTest reads its hitches and frame rate.
+    private func signpost(_ moment: String) -> XCTOSSignpostMetric {
+        XCTOSSignpostMetric(subsystem: "dev.useatelier.ios", category: "motion", name: moment)
+    }
+
+    /// Five measured runs (XCTest discards a first one), each measured from `startMeasuring` to `stopMeasuring`:
+    /// launching, setting up and going back stay out.
+    private var fiveRuns: XCTMeasureOptions {
+        let options = XCTMeasureOptions()
+        options.iterationCount = 5
+        options.invocationOptions = [.manuallyStart, .manuallyStop]
+        return options
+    }
+
+    /// The probes of moments under way (`-ExposeMotion`): all but `motion-lit`, which marks a lit row at rest too.
+    private var moving: XCUIElementQuery {
+        app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'motion-' AND identifier != 'motion-lit'"))
+    }
+
+    /// Lets the moment play `seconds` untouched (answering a query mid-animation costs the app frames), then waits
+    /// for its probe `id` to go, or every moving probe. A build without probes goes on at once.
+    private func play(_ seconds: TimeInterval, until id: String? = nil, file: StaticString = #filePath,
+                      line: UInt = #line) {
+        RunLoop.current.run(until: Date().addingTimeInterval(seconds))
+        let over = { id.map { !self.element($0).exists } ?? (self.moving.count == 0) }
+        waitUntil(timeout: 10, over, "the moment never ended", file: file, line: line)
+    }
+
+    // MARK: Driving the app
+
+    /// The fake host, paired, silent; the launch animation only when asked; the moments' probes in sight.
+    private func launch(animation: Bool = false, extra: [String] = []) {
+        app = XCUIApplication()
+        app.launchArguments = ["-UseFakeHost", "YES", "-FakeHostFast", "YES", "-FakeHostPaired", "YES",
+                               "-DisableNotifications", "YES", "-LaunchAnimation", animation ? "YES" : "NO",
+                               "-ExposeMotion", "YES"] + extra
+        app.launch()
+    }
+
+    /// The list, with the fake host's state script on.
+    private func launchStates() {
+        launch(extra: ["-FakeHostScript", "states", "-FakeHostScriptDelay", "\(Int(Self.scriptDelay * 1000))"])
+        waitFor(element("session-s-polish"))
+    }
+
+    /// The bar's "+" menu, open: returns its New Session item.
+    private func openPlusMenu() -> XCUIElement {
+        let plus = element("new-session")
+        waitFor(plus)
+        waitUntil({ plus.isEnabled }, "+ stayed disabled")
+        plus.tap()
+        let item = app.buttons["New Session"]
+        waitFor(item)
+        return item
+    }
+
+    /// New Session from the bar's "+", a half-height sheet, its rows settled.
+    private func openNewSession() {
+        openPlusMenu().tap()
+        // The rows rise from about 0.3 s to 0.6 s after the sheet appears; the app behind stays receded meanwhile.
+        play(1, until: "motion-cascade")
+        waitFor(element("new-session-start"))
+    }
+
+    /// The list beside the placeholder (landscape, the split forced), scrolled so "Polish empty states" is just under
+    /// the toolbar: the list shows only a few rows there.
+    private func launchSplit() -> XCUIElement {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        launch(extra: ["-ForceSplit", "YES"])
+        waitFor(element("split-placeholder"))
+        let polish = element("session-s-polish")
+        waitFor(polish)
+        let list = app.collectionViews.firstMatch
+        // From near the list's bottom, so the drag ends inside it; held at the end, so the list stops there.
+        let grip = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.92))
+        let lift = element("open-settings").frame.maxY + 16 - polish.frame.minY
+        grip.press(forDuration: 0.05, thenDragTo: grip.withOffset(CGVector(dx: 0, dy: lift)), withVelocity: .slow,
+                   thenHoldForDuration: 0.4)
+        waitUntil({ polish.isHittable }, "Polish empty states isn't on screen")
+        return polish
+    }
+
+    /// Back to the list: the navigation bar's button, or the rail's on a folded Duo.
+    private func back() {
+        let rail = element("rail-back")
+        let bar = app.navigationBars.buttons.element(boundBy: 0)
+        waitUntil({ rail.exists || bar.exists }, "no way back to the list")
+        if rail.exists { rail.tap() } else { bar.tap() }
+    }
+
+    private func element(_ id: String) -> XCUIElement {
+        app.descendants(matching: .any)[id].firstMatch
+    }
+
+    private func waitFor(_ element: XCUIElement, timeout: TimeInterval = 10, file: StaticString = #filePath,
+                         line: UInt = #line) {
+        XCTAssertTrue(element.waitForExistence(timeout: timeout), "\(element) didn't appear", file: file, line: line)
+    }
+
+    private func waitUntil(timeout: TimeInterval = 8, _ condition: () -> Bool, _ message: String,
+                           file: StaticString = #filePath, line: UInt = #line) {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() { return }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+        XCTAssertTrue(condition(), message, file: file, line: line)
+    }
+
+    /// Lists are lazy: swipes until the element is on screen and can be tapped, then waits for the list to stop.
+    @discardableResult
+    private func scrollTo(_ id: String, in container: XCUIElement? = nil, file: StaticString = #filePath,
+                          line: UInt = #line) -> XCUIElement {
+        let target = element(id)
+        let list = container ?? app.collectionViews.firstMatch
+        let window = app.windows.firstMatch.frame
+        let inView = {
+            guard target.exists else { return false }
+            let frame = target.frame
+            return !frame.isEmpty && window.contains(CGPoint(x: frame.midX, y: frame.midY)) && target.isHittable
+        }
+        var swipes = 0
+        while !inView(), swipes < 14 {
+            list.swipeUp(velocity: .slow)
+            swipes += 1
+        }
+        XCTAssertTrue(inView(), "\(id) never came into view", file: file, line: line)
+        var frame = target.frame
+        for _ in 0..<20 {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+            let now = target.frame
+            if now == frame { break }
+            frame = now
+        }
+        return target
+    }
+}
