@@ -112,11 +112,16 @@ private struct StackedSessions: View {
 private struct SplitSessions: View {
     @Environment(AppModel.self) private var model
     @Environment(Router.self) private var router
+    /// Whether the column holds a terminal, as of the last change. Unknown (nil) until the column has appeared, so a
+    /// split that appears with a session already open (a rotation, an unfold) shows it without a spring: only a
+    /// terminal replacing the placeholder springs in.
+    @State private var holdsTerminal: Bool?
     /// The terminal has just gone back to the placeholder, which dissolves in.
     @State private var dissolving = false
     /// The terminal is springing in: the probe sits on the column, which holds still while the terminal moves.
     @State private var springing = false
     @State private var dissolveSignpost: OSSignpostIntervalState?
+    @State private var dissolveTask: Task<Void, Never>?
 
     var body: some View {
         HStack(spacing: 0) {
@@ -134,10 +139,11 @@ private struct SplitSessions: View {
                     .animation(Motion.standard(SplitTiming.dissolve), value: router.openSessionID == nil)
                     .motionProbe("dissolve", active: dissolving)
                     .motionProbe("elastic", active: springing)
-                    .onChange(of: router.openSessionID == nil) { _, closed in
-                        if closed { dissolve() }
+                    .onAppear { holdsTerminal = router.openSessionID != nil }
+                    .onChange(of: router.openSessionID) { _, id in
+                        holdsTerminal = id != nil
+                        if id == nil { dissolve() }
                     }
-                    .onChange(of: router.openSessionID) { _, id in holdsTerminal = id != nil }
             }
         }
         .background(Aurora.bg0.ignoresSafeArea())
@@ -145,10 +151,11 @@ private struct SplitSessions: View {
 
     @ViewBuilder private var column: some View {
         if let connection = model.selectedConnection, let id = router.openSessionID {
-            // From the placeholder the terminal springs in beside the list. A session opened over the placeholder
-            // by a new session is its own moment: pass `springs: false` there once it has one.
+            // Replacing the placeholder, the terminal springs in beside the list. (A session opened over the
+            // placeholder by creating a new one is a different moment: it would pass `springs: false` here.)
             // Between sessions each terminal rises into the column as one block, at once (nothing is pushed).
-            SplitTerminal(connection: connection, sessionID: id, springs: !holdsTerminal, springing: $springing)
+            SplitTerminal(connection: connection, sessionID: id, springs: holdsTerminal == false,
+                          springing: $springing)
                 .background(Aurora.bg0.ignoresSafeArea())
                 .id(id)
                 .transition(.asymmetric(insertion: .identity, removal: .opacity))
@@ -158,15 +165,15 @@ private struct SplitSessions: View {
         }
     }
 
-    /// Whether the column holds a terminal. Updated after the view that reads it is made, so a terminal sees the
-    /// value from before it opened: false when it replaces the placeholder.
-    @State private var holdsTerminal = false
-
     private func dissolve() {
+        // A dissolve under way ends here, so its probe and signpost don't end early under the new one.
+        dissolveTask?.cancel()
+        if let state = dissolveSignpost { MotionSignposts.end(state, .split) }
         dissolving = true
         dissolveSignpost = MotionSignposts.interval(.split)
-        Task {
+        dissolveTask = Task {
             try? await Task.sleep(for: .seconds(Motion.seconds(SplitTiming.dissolve)))
+            guard !Task.isCancelled else { return }
             dissolving = false
             if let state = dissolveSignpost { MotionSignposts.end(state, .split) }
             dissolveSignpost = nil
@@ -196,6 +203,7 @@ private struct SplitTerminal: View {
     @State private var arrived: Bool
     @State private var visible: Bool
     @State private var signpost: OSSignpostIntervalState?
+    @State private var settle: Task<Void, Never>?
 
     init(connection: ComputerConnection, sessionID: String, springs: Bool, springing: Binding<Bool>) {
         self.connection = connection
@@ -216,13 +224,21 @@ private struct SplitTerminal: View {
 
     private func spring() {
         guard springs, !arrived else { return }
+        // The fade is quicker than the spring and never overshoots.
+        withAnimation(Motion.standard(SplitTiming.fade)) { visible = true }
+        // Reduce Motion: the fade alone, with no spring to probe or sign.
+        guard !reduced else {
+            arrived = true
+            return
+        }
+        settle?.cancel()
+        if let signpost { MotionSignposts.end(signpost, .split) }
         springing = true
         signpost = MotionSignposts.interval(.split)
         withAnimation(Motion.elastic(SplitTiming.spring)) { arrived = true }
-        // The fade is quicker than the spring and never overshoots.
-        withAnimation(Motion.standard(SplitTiming.fade)) { visible = true }
-        Task {
+        settle = Task {
             try? await Task.sleep(for: .seconds(Motion.seconds(SplitTiming.spring)))
+            guard !Task.isCancelled else { return }
             springing = false
             if let signpost { MotionSignposts.end(signpost, .split) }
             signpost = nil

@@ -498,26 +498,53 @@ final class MotionUITests: AtelierUITestCase {
         waitUntil(timeout: 20, { self.isTheOnlyLit("session-s-polish") }, "the fill didn't land back on the first card")
     }
 
-    /// From the placeholder, the terminal springs in beside the list: the moment's probe shows while it does.
+    /// From the placeholder, the terminal comes in from 48 pt to the right and lands: its frame is read early and late.
     func testSplitTerminalSpringsIn() {
-        let (polish, _) = launchSplit(scale: 8)
+        // Forty times slower: the spring lasts 21 s, so a read right after the tap is well inside it.
+        let (polish, _) = launchSplit(scale: 40)
         polish.tap()
-        waitFor(element("motion-elastic"), timeout: 4)
+        let terminal = element("session-bar")
+        waitFor(terminal, timeout: 10)
+        let early = terminal.frame.minX
         shot("split-spring-mid")
+        XCTAssertTrue(element("motion-elastic").exists, "the spring's probe isn't up")
+        waitUntil(timeout: 40, { !self.element("motion-elastic").exists }, "the spring never ended")
         waitUntil(timeout: 8, { !self.element("split-placeholder").exists }, "the placeholder stayed")
-        waitUntil(timeout: 8, { !self.element("motion-elastic").exists }, "the spring never ended")
-        waitUntil(timeout: 8, { self.movingProbes.count == 0 }, "the moment never ended")
+        let landed = terminal.frame.minX
         shot("split-spring-landed")
+        XCTAssertGreaterThan(early - landed, 4, "the terminal didn't come in from the right: \(early) then \(landed)")
+        XCTAssertLessThan(early - landed, 60, "the terminal started too far right: \(early) then \(landed)")
+        waitUntil(timeout: 30, { self.movingProbes.count == 0 }, "the moment never ended")
+        XCTAssertEqual(terminal.frame.minX, landed, accuracy: 1, "the terminal kept moving")
     }
 
-    /// Switching from one session to another is the rise, not the spring.
+    /// Switching from one session to another is the rise, not the spring: the terminal never leaves its x.
     func testSwitchingSessionsDoesNotSpring() {
         let (polish, dev) = launchSplit(scale: 10)
         polish.tap()
         waitUntil(timeout: 15, { self.movingProbes.count == 0 }, "the first entry never ended")
+        let landed = element("session-bar").frame.minX
         dev.tap()
         waitFor(element("motion-glide"), timeout: 2)
         XCTAssertFalse(element("motion-elastic").exists, "switching sessions sprang")
+        let terminal = element("session-bar")
+        if terminal.exists { XCTAssertEqual(terminal.frame.minX, landed, accuracy: 1, "the terminal slid sideways") }
+    }
+
+    /// A split that appears with a session already open (a rotation, an unfold) shows it where it belongs.
+    func testSplitAppearingWithASessionOpenDoesNotSpring() {
+        launchList(scale: 20, extra: ["-ForceSplit", "YES"])
+        element("session-s-polish").tap()
+        waitFor(element("session-bar"), timeout: 10)
+        waitUntil(timeout: 30, { self.movingProbes.count == 0 }, "the entry never ended")
+        XCTAssertFalse(element("split-placeholder").exists)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        waitFor(element("session-bar"), timeout: 10)
+        // Polled for a while: a spring would show its probe at once and last ten seconds.
+        let until = Date().addingTimeInterval(3)
+        while Date() < until {
+            XCTAssertFalse(element("motion-elastic").exists, "the terminal sprang on rotating")
+        }
     }
 
     /// Closing the open session dissolves back to the placeholder.
