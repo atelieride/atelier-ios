@@ -332,6 +332,16 @@ struct SessionRowView: View {
     }
 
     var body: some View {
+        // Drawn again when the next wake-up falls due: a time that has passed leaves even if nothing else changes (the
+        // computer asleep sends no new one).
+        let wake = session.wakeAt.map { Date(timeIntervalSince1970: $0 / 1000) }
+        TimelineView(MomentsSchedule(moments: wake.map { [$0] } ?? [], every: 60)) { context in
+            // The time now: the schedule's date is when it last ticked, and a redraw for another reason keeps it.
+            row(now: max(context.date, Date()))
+        }
+    }
+
+    private func row(now: Date) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Button(action: open) {
                 HStack(alignment: .top, spacing: 12) {
@@ -344,7 +354,7 @@ struct SessionRowView: View {
                             .font(AuroraFont.ui(16, strong ? .semibold : .medium, relativeTo: .body))
                             .foregroundStyle(strong ? Aurora.text : Aurora.text2)
                             .lineLimit(1)
-                        LiveLine(session: session, detail: detail, detailColor: detailColor)
+                        LiveLine(session: session, detail: detail, detailColor: detailColor, now: now)
                         WhoLine(session: session, account: account)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -355,7 +365,7 @@ struct SessionRowView: View {
             }
             .buttonStyle(SidebarRowButtonStyle())
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(accessibilityLabel)
+            .accessibilityLabel(accessibilityLabel(now: now))
             .accessibilityHint("Opens its terminal")
             .accessibilityIdentifier("session-\(session.id)")
 
@@ -372,7 +382,7 @@ struct SessionRowView: View {
         .animation(Aurora.medium, value: session.answerableWait)
     }
 
-    private var accessibilityLabel: String {
+    private func accessibilityLabel(now: Date) -> String {
         var parts = [session.title]
         if pinned { parts.append("pinned") }
         parts.append(Aurora.label(session.state))
@@ -380,7 +390,7 @@ struct SessionRowView: View {
         if let mode = session.mode { parts.append(mode == .plan ? "plan mode" : "bypassing permissions") }
         if let work = RowLook.work(session) { parts.append(RowLook.workFull(work)) }
         if let scheduled = session.scheduled {
-            if let time = RowLook.wakeTime(session, now: Date()) {
+            if let time = RowLook.wakeTime(session, now: now) {
                 parts.append("wakes at \(time)")
             } else {
                 parts.append(scheduled == 1 ? "a wake-up set" : "\(scheduled) wake-ups set")
@@ -390,7 +400,7 @@ struct SessionRowView: View {
         if let account { parts.append("account \(account.name)") }
         if let folder = session.folder { parts.append(session.worktree ? "worktree \(folder)" : "in \(folder)") }
         if let profile = session.profile { parts.append("profile \(profile)") }
-        if let last = session.lastMessageAt, detail == nil { parts.append(AgoText.text(last, now: Date())) }
+        if let last = session.lastMessageAt, detail == nil { parts.append(AgoText.text(last, now: now)) }
         return parts.joined(separator: ", ")
     }
 }
@@ -410,6 +420,7 @@ struct LiveLine: View {
     let session: Session
     let detail: String?
     let detailColor: Color
+    let now: Date
 
     var body: some View {
         let work = RowLook.work(session)
@@ -420,9 +431,9 @@ struct LiveLine: View {
                 .frame(minWidth: session.state == .waiting || session.state == .error ? 84 : 40, alignment: .leading)
             if chips {
                 ViewThatFits(in: .horizontal) {
-                    LiveChips(session: session, work: work, form: .full)
-                    LiveChips(session: session, work: work, form: .compact)
-                    LiveChips(session: session, work: work, form: .total)
+                    LiveChips(session: session, work: work, form: .full, now: now)
+                    LiveChips(session: session, work: work, form: .compact, now: now)
+                    LiveChips(session: session, work: work, form: .total, now: now)
                 }
                 .layoutPriority(1)
             }
@@ -456,13 +467,14 @@ private struct LiveChips: View {
     let session: Session
     let work: WorkCounts?
     let form: WorkChip.Form
+    let now: Date
 
     var body: some View {
         HStack(spacing: 5) {
             if let mode = session.mode { RowModeBadge(mode: mode, short: form == .total) }
             if let work { WorkChip(work: work, form: form) }
             if session.scheduled != nil {
-                WakeChip(time: form == .full ? RowLook.wakeTime(session, now: Date()) : nil)
+                WakeChip(time: form == .full ? RowLook.wakeTime(session, now: now) : nil)
             }
         }
         .fixedSize()
@@ -694,7 +706,8 @@ struct ResumeRowView: View {
     }
 }
 
-/// A plain terminal, as Atelier's row: its tile, its name, then the program in front and the ports it listens on.
+/// A plain terminal, as Atelier's row: its tile, its name, then the program in front and the ports it listens on; under
+/// them, as a session's third line, its folder and its profile when they aren't the default.
 struct TerminalRowView: View {
     let session: Session
     let pinned: Bool
@@ -742,6 +755,7 @@ struct TerminalRowView: View {
                         }
                     }
                     .frame(minHeight: 20)
+                    WhoLine(session: session, account: nil)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -762,6 +776,8 @@ struct TerminalRowView: View {
         if pinned { parts.append("pinned") }
         if let command = session.command { parts.append("running \(command)") }
         for port in session.ports { parts.append("port \(port.port)") }
+        if let folder = session.folder { parts.append(session.worktree ? "worktree \(folder)" : "in \(folder)") }
+        if let profile = session.profile { parts.append("profile \(profile)") }
         return parts.joined(separator: ", ")
     }
 }

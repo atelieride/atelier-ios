@@ -234,9 +234,11 @@ final class AtelierUITests: XCTestCase {
     func testSessionsMirrorTheSidebar() {
         openSessions()
         XCTAssertTrue(element("waiting-banner").exists)
-        // The header: the state is the dot on the computer's icon, read with its name; its words show only when it
-        // isn't online; the usage bars sit under the name, the account named (two are configured).
-        XCTAssertEqual(element("connection-status").label, "Studio Mac, Online")
+        // The header: the state is the dot on the computer's icon, which VoiceOver reads after the name (the name
+        // once, the state once: the words under the name while it isn't online are the icon's, not read again); the
+        // usage bars sit under the name, the account named (two are configured).
+        XCTAssertEqual(element("computer-name").label, "Studio Mac")
+        XCTAssertEqual(element("connection-status").label, "Online")
         XCTAssertFalse(element("connection-words").exists)
         XCTAssertTrue(element("usage-summary").label.hasPrefix("Usage of Personal"))
         XCTAssertTrue(element("usage-summary").label.contains("5 hours: 34 percent"))
@@ -256,6 +258,7 @@ final class AtelierUITests: XCTestCase {
         XCTAssertFalse(polish.label.contains("context"))
         XCTAssertTrue(element("resume-r-auth").exists)
         XCTAssertTrue(element("session-s-dev").label.contains("port 5173"))
+        let terminalHeight = element("session-s-dev").frame.height
         shot("08-sessions")
 
         // Sidebar v2: a permission wait with its Deny and Allow, then its Review activity.
@@ -281,6 +284,10 @@ final class AtelierUITests: XCTestCase {
         // relay has no layout: one group, by state.
         scrollTo("session-s-question")
         XCTAssertTrue(element("session-s-limits").exists || scrollTo("session-s-limits").exists)
+        // A terminal shows its profile as a session does, when it isn't the default one: on a line of its own.
+        let logs = scrollTo("session-s-logs")
+        XCTAssertTrue(logs.label.contains("profile bash"))
+        XCTAssertGreaterThan(logs.frame.height, terminalHeight + 10, "no line for the profile")
         shot("10-sessions-relay")
         scrollTo("session-s-migrate")
         scrollTo("session-s-zsh")
@@ -565,25 +572,46 @@ final class AtelierUITests: XCTestCase {
         waitFor(element("session-s-polish"), timeout: 10)
         let tests = scrollTo("session-s-tests")
         XCTAssertTrue(tests.label.contains("2 agents · 1 shell"))
-        XCTAssertLessThan(tests.frame.height, 150, "the row grew past its three lines")
+        let height = tests.frame.height
         shot("13-rows-large-text")
+        // Its name and its second line, nothing else: as tall as a row with a short second line and no chips.
+        let question = scrollTo("session-s-question")
+        XCTAssertEqual(height, question.frame.height, accuracy: 6, "the second line wrapped")
     }
 
-    /// Not online yet: the dot says so, the state's words show under the computer's name, and the list waits as a
-    /// skeleton.
+    /// Not online yet: the dot says so, the state's words show under the computer's name (VoiceOver reads them once,
+    /// on the icon), and the list waits as a skeleton.
     func testNotOnlineSaysSoUnderTheName() {
         launch(paired: true, arguments: ["-FakeHostUnreachable", "YES"])
-        let words = element("connection-words")
-        waitFor(words, timeout: 10)
+        let status = element("connection-status")
+        waitFor(status, timeout: 10)
         // Connecting, waiting for the computer or counting down to the next attempt: words, never "Online".
         // (A countdown changes every second: each label is read once.)
-        let said = words.label
+        let said = status.label
         XCTAssertFalse(said.isEmpty)
         XCTAssertNotEqual(said, "Online")
-        let status = element("connection-status").label
-        XCTAssertTrue(status.hasPrefix("Studio Mac, ") && status != "Studio Mac, Online", status)
+        XCTAssertFalse(said.contains("Studio Mac"), "the name is read twice: \(said)")
+        // Past the moment an ordinary reconnect has, the words are on screen, read only through the icon.
+        RunLoop.current.run(until: Date().addingTimeInterval(2))
+        XCTAssertFalse(element("connection-words").exists)
         XCTAssertTrue(element("loading-sessions").exists)
         shot("08c-connecting")
+    }
+
+    /// A wake-up's time and an account's limits that fall due while nothing else changes (the computer asleep, say)
+    /// leave the screen on their own: the row stops showing a time that has passed, the usage card moves on to the
+    /// account that still has limits running.
+    func testWhatFallsDueLeavesTheScreen() {
+        openSessions(arguments: ["-FakeHostDueSoon", "YES"])
+        XCTAssertTrue(element("usage-summary").label.hasPrefix("Usage of Personal"))
+        let tests = scrollTo("session-s-tests")
+        XCTAssertTrue(tests.label.contains("wakes at "))
+        waitUntil(timeout: 25, { !tests.label.contains("wakes at ") }, "the passed wake-up time is still shown")
+        XCTAssertTrue(tests.label.contains("a wake-up set"))
+        scrollToTop()
+        waitUntil(timeout: 4, { self.element("usage-summary").label.hasPrefix("Usage of Work") },
+                  "the usage card kept the expired account: \(element("usage-summary").label)")
+        shot("08d-usage-moved-on")
     }
 
     func testUsageOfEveryAccount() {

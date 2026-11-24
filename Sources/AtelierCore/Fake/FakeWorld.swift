@@ -27,9 +27,12 @@ struct FakeWorld {
     /// Sessions whose permission prompt offers no plain "Yes": Allow has to happen in the session itself.
     let noPlainYes: Set<String>
 
-    init(now: Double) {
+    /// `dueSoon`: s-tests' wake-up and the Personal account's limits fall due 12 seconds from `now`, to see them leave
+    /// the screen while nothing else changes.
+    init(now: Double, dueSoon: Bool = false) {
         let minute = 60_000.0
         let hour = 60 * minute
+        let due = dueSoon ? now + 12_000 : nil
 
         projects = [
             Project(id: "p-aurora", name: "aurora-web", color: 1, open: true),
@@ -51,7 +54,7 @@ struct FakeWorld {
                     state: .running, createdAt: now - 40 * minute, section: .working, color: "#5EEAD4",
                     detail: "Edit SidebarRow.test.tsx", lastMessageAt: now - minute, model: "Sonnet 5",
                     contextPct: 38, mode: .plan, agents: 2, work: WorkCounts(agents: 2, shells: 1), scheduled: 1,
-                    wakeAt: now + 3 * hour),
+                    wakeAt: due ?? now + 3 * hour),
             Session(id: "s-docs", project: "p-aurora", title: "Docs pass", claude: true, state: .done,
                     createdAt: now - 90 * minute, section: .review, color: "#F472B6", unread: true,
                     lastMessageAt: now - 28 * minute, model: "Haiku 5", contextPct: 22,
@@ -76,7 +79,7 @@ struct FakeWorld {
                     lastMessageAt: now - 12 * minute, model: "Opus 5.5", contextPct: 58,
                     pr: PullRequest(number: 41, title: "Wait for the reconnect itself", state: .merged, checks: .pass)),
             Session(id: "s-logs", project: "p-relay", title: "tail logs", claude: false, state: .running,
-                    createdAt: now - 50 * minute, section: .idle, command: "wrangler",
+                    createdAt: now - 50 * minute, section: .idle, profile: "bash", command: "wrangler",
                     ports: [ListeningPort(port: 8787, name: "wrangler")]),
             // mobile
             Session(id: "s-pairing", project: "p-mobile", title: "Pairing screen polish", claude: true, state: .error,
@@ -121,8 +124,8 @@ struct FakeWorld {
 
         accounts = [
             Account(id: "a-me", name: "Personal", color: 2, isDefault: true,
-                    fiveHour: Account.Window(pct: 34, resetsAt: now + 2 * hour + 14 * minute),
-                    sevenDay: Account.Window(pct: 61, resetsAt: now + 76 * hour), updatedAt: now - minute),
+                    fiveHour: Account.Window(pct: 34, resetsAt: due ?? now + 2 * hour + 14 * minute),
+                    sevenDay: Account.Window(pct: 61, resetsAt: due ?? now + 76 * hour), updatedAt: now - minute),
             Account(id: "a-work", name: "Work", color: 5,
                     fiveHour: Account.Window(pct: 82, resetsAt: now + 47 * minute),
                     sevenDay: Account.Window(pct: 40, resetsAt: now + 120 * hour), updatedAt: now - 2 * minute),

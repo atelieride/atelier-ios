@@ -43,8 +43,9 @@ public struct ConnectionLook: Equatable, Sendable {
             return ConnectionLook(tone: .busy, words: "Computer offline · waiting", breathing: true)
         case .retrying(let at):
             let seconds = max(Int(at.timeIntervalSince(now).rounded(.up)), 0)
+            // The countdown waits for the next attempt: only the attempt itself is trying.
             return ConnectionLook(tone: .busy, words: seconds > 0 ? "Reconnecting in \(seconds) s" : "Reconnecting…",
-                                  breathing: true)
+                                  breathing: seconds == 0)
         case .paused:
             return ConnectionLook(tone: .paused, words: "Paused", breathing: false)
         case .stopped(.removed):

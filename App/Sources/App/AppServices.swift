@@ -20,6 +20,7 @@ import UIKit
 ///   -FakeHostUnreachable YES    the paired fake computer never comes online (asleep): links wait for it, then say so
 ///   -FakeHostFullScreenClaude YES   the fake Claude sessions draw as Claude Code's full-screen renderer, which tracks
 ///                               the mouse (scrolling it by the wheel)
+///   -FakeHostDueSoon YES        a session's wake-up and the Personal account's limits fall due 12 s after launch
 ///   -LinkWaitSeconds <s>        how long a link from outside waits for its computer, instead of 15 seconds
 ///   -OpenLinkAtLaunch <url>     a link handed over as the app starts, as when a widget's tap launches it
 ///   -RunStartSessionIntent <project>   runs Start a session (Claude) in that project id as the app starts, as when
@@ -41,6 +42,7 @@ struct LaunchOptions {
     var fakeComputerID: UUID?
     var fakeHostUnreachable = false
     var fakeHostFullScreenClaude = false
+    var fakeHostDueSoon = false
     var linkWait = Router.linkWait
     var openLinkAtLaunch: URL?
     var runStartSessionIntent: String?
@@ -68,6 +70,7 @@ struct LaunchOptions {
         options.fakeComputerID = defaults.string(forKey: "FakeHostComputerID").flatMap(UUID.init(uuidString:))
         options.fakeHostUnreachable = defaults.bool(forKey: "FakeHostUnreachable")
         options.fakeHostFullScreenClaude = defaults.bool(forKey: "FakeHostFullScreenClaude")
+        options.fakeHostDueSoon = defaults.bool(forKey: "FakeHostDueSoon")
         if let seconds = defaults.string(forKey: "LinkWaitSeconds").flatMap(Double.init) {
             options.linkWait = .seconds(seconds)
         }
@@ -144,6 +147,7 @@ enum AppServices {
         }
         hostOptions.unreachable = options.fakeHostUnreachable
         hostOptions.fullScreenClaude = options.fakeHostFullScreenClaude
+        hostOptions.dueSoon = options.fakeHostDueSoon
         let host = FakeHost(options: hostOptions)
         let suite = "dev.useatelier.ios.fake-host"
         let defaults = UserDefaults(suiteName: suite)!

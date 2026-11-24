@@ -965,7 +965,7 @@ private struct ComputerHeader: View {
                 // Only the icon and the words follow the clock (a countdown changes every second), never the name: with
                 // more than one computer it is a menu, which must not be rebuilt while open.
                 TimelineView(.periodic(from: .now, by: 1)) { context in
-                    ComputerIcon(platform: connection.computer.platform, name: connection.computer.name,
+                    ComputerIcon(platform: connection.computer.platform,
                                  look: ConnectionLook.of(connection.status, now: context.date))
                 }
                 VStack(alignment: .leading, spacing: 1) {
@@ -980,7 +980,8 @@ private struct ComputerHeader: View {
                                     .foregroundStyle(Aurora.connectionText(look.tone))
                                     .lineLimit(1)
                                     .contentTransition(.numericText())
-                                    .accessibilityIdentifier("connection-words")
+                                    // The icon reads them: VoiceOver says the state once.
+                                    .accessibilityHidden(true)
                                     .transition(.opacity)
                             }
                         }
@@ -988,8 +989,11 @@ private struct ComputerHeader: View {
                         .animation(Aurora.medium, value: look.words)
                     }
                 }
+                // VoiceOver reads the name before the state on the icon.
+                .accessibilitySortPriority(1)
                 Spacer(minLength: 0)
             }
+            .accessibilityElement(children: .contain)
             usage
         }
         .padding(.top, 4)
@@ -1028,8 +1032,8 @@ private struct ComputerHeader: View {
     @ViewBuilder
     private var usage: some View {
         let now = Date().timeIntervalSince1970 * 1000
-        if let account = UsageFormat.relevant(connection.accounts, now: now), !account.liveWindows(now: now).isEmpty {
-            UsageBars(account: account, others: connection.accounts.count - 1) { showUsage(nil) }
+        if UsageFormat.relevant(connection.accounts, now: now) != nil {
+            UsageBars(accounts: connection.accounts) { showUsage(nil) }
         }
     }
 
@@ -1044,11 +1048,10 @@ private struct ComputerHeader: View {
 }
 
 /// The computer's icon with the connection's state as a dot on its corner: it breathes three times when the app starts
-/// trying, then rests (motion stays finite, however long the computer is away). VoiceOver reads the computer's name and
-/// the state.
+/// trying, then rests (motion stays finite, however long the computer is away). VoiceOver reads the state, after the
+/// computer's name.
 private struct ComputerIcon: View {
     let platform: String?
-    let name: String
     let look: ConnectionLook
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Each step plays the breaths once.
@@ -1076,7 +1079,7 @@ private struct ComputerIcon: View {
             .onAppear(perform: breathe)
             .onChange(of: look.breathing) { breathe() }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(name), \(look.words)")
+            .accessibilityLabel(look.words)
             .accessibilityIdentifier("connection-status")
     }
 

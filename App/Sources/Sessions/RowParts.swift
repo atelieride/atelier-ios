@@ -6,9 +6,8 @@ import SwiftUI
 
 // MARK: Avatar
 
-/// A session's initial on a rounded tile in its color. A ring in the state's color says what it's doing: amber
-/// (breathing a few times) while it waits for you, rose on an error, sky while it works, green when it is done and
-/// unread. A pinned session wears a small pin.
+/// A session's initial on a rounded tile in its color. A ring, in the color its caller gives, marks a session that needs
+/// you: amber (breathing a few times) while it waits, rose on an error. A pinned session wears a small pin.
 struct SessionAvatar: View {
     let title: String
     let color: Color
@@ -468,6 +467,22 @@ struct RowPorts: View {
     }
 }
 
+/// A timeline that ticks at a steady pace and also just past each given moment (a wake-up, a limit's reset), so what
+/// falls due then leaves the screen at once. A second late, so a redraw that lands a frame early still finds it passed;
+/// the steady ticks keep the sequence going (a timeline whose entries run out may not wait for its last one).
+struct MomentsSchedule: TimelineSchedule {
+    let moments: [Date]
+    let every: TimeInterval
+
+    func entries(from start: Date, mode: TimelineScheduleMode) -> UnfoldFirstSequence<Date> {
+        let due = moments.map { $0.addingTimeInterval(1) }
+        return sequence(first: start) { last in
+            let tick = last.addingTimeInterval(every)
+            return due.filter { $0 > last && $0 < tick }.min() ?? tick
+        }
+    }
+}
+
 /// "28m ago", kept current.
 struct AgoText: View {
     /// Milliseconds since 1970.
@@ -490,59 +505,5 @@ struct AgoText: View {
         case ..<86_400: return "\(Int(seconds / 3600))h ago"
         default: return "\(Int(seconds / 86_400))d ago"
         }
-    }
-}
-
-// MARK: Layout
-
-/// Lays its children out in lines, wrapping to the next line when one is full: chips never get cut.
-struct FlowLayout: SwiftUI.Layout {
-    var spacing: CGFloat = 6
-    var lineSpacing: CGFloat = 6
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? .infinity
-        let lines = arrange(subviews, width: width)
-        let height = lines.reduce(0) { $0 + $1.height } + lineSpacing * CGFloat(max(lines.count - 1, 0))
-        let used = lines.map(\.width).max() ?? 0
-        return CGSize(width: proposal.width ?? used, height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var y = bounds.minY
-        for line in arrange(subviews, width: bounds.width) {
-            var x = bounds.minX
-            for index in line.indices {
-                let size = subviews[index].sizeThatFits(.unspecified)
-                subviews[index].place(at: CGPoint(x: x, y: y + (line.height - size.height) / 2),
-                                      proposal: ProposedViewSize(size))
-                x += size.width + spacing
-            }
-            y += line.height + lineSpacing
-        }
-    }
-
-    private struct Line {
-        var indices: [Int] = []
-        var width: CGFloat = 0
-        var height: CGFloat = 0
-    }
-
-    private func arrange(_ subviews: Subviews, width: CGFloat) -> [Line] {
-        var lines: [Line] = []
-        var line = Line()
-        for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(.unspecified)
-            let needed = line.indices.isEmpty ? size.width : line.width + spacing + size.width
-            if needed > width, !line.indices.isEmpty {
-                lines.append(line)
-                line = Line()
-            }
-            line.width = line.indices.isEmpty ? size.width : line.width + spacing + size.width
-            line.height = max(line.height, size.height)
-            line.indices.append(index)
-        }
-        if !line.indices.isEmpty { lines.append(line) }
-        return lines
     }
 }

@@ -3,42 +3,51 @@ import SwiftUI
 
 /// The usage limits of one Claude account under the computer's name, as Atelier's usage popover draws them: a bar per
 /// window (5 hours, 7 days), how much is used and when it resets; with more than one account, its name above them. A
-/// tap shows every account.
+/// tap shows every account. The account is the one that matters at the time (`UsageFormat.relevant`): when its limits
+/// run out the card moves on to another, and goes once none has limits running.
 struct UsageBars: View {
-    let account: Account
-    /// The other accounts configured: the shown one is named when there are any.
-    let others: Int
+    let accounts: [Account]
     let showAll: () -> Void
 
+    /// The other accounts configured: the shown one is named when there are any.
+    private var others: Int { accounts.count - 1 }
+
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { context in
+        // Every 30 s (the times to reset count in minutes), and as each window resets, so an expired bar leaves at once.
+        TimelineView(MomentsSchedule(moments: accounts.flatMap(\.resets), every: 30)) { context in
             let now = context.date.timeIntervalSince1970 * 1000
-            let windows = account.liveWindows(now: now)
-            Button(action: showAll) {
-                VStack(alignment: .leading, spacing: 7) {
-                    if others > 0 { name }
-                    // Narrow screens and large text drop the times to reset first; the sheet has them all.
-                    ViewThatFits(in: .horizontal) {
-                        bars(windows, now: now, resets: true)
-                        bars(windows, now: now, resets: false)
-                    }
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, others > 0 ? 9 : 0)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Aurora.bg2))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Aurora.line, lineWidth: 1))
-                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            if let account = UsageFormat.relevant(accounts, now: now) {
+                card(account, now: now)
             }
-            .buttonStyle(HeadButtonStyle())
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(accessibilityLabel(windows, now: now))
-            .accessibilityHint("Shows every account's limits")
-            .accessibilityIdentifier("usage-summary")
         }
     }
 
-    private var name: some View {
+    private func card(_ account: Account, now: Double) -> some View {
+        let windows = account.liveWindows(now: now)
+        return Button(action: showAll) {
+            VStack(alignment: .leading, spacing: 7) {
+                if others > 0 { name(account) }
+                // Narrow screens and large text drop the times to reset first; the sheet has them all.
+                ViewThatFits(in: .horizontal) {
+                    bars(windows, now: now, resets: true)
+                    bars(windows, now: now, resets: false)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, others > 0 ? 9 : 0)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Aurora.bg2))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Aurora.line, lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(HeadButtonStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityLabel(account, windows, now: now))
+        .accessibilityHint("Shows every account's limits")
+        .accessibilityIdentifier("usage-summary")
+    }
+
+    private func name(_ account: Account) -> some View {
         HStack(spacing: 6) {
             Circle().fill(Aurora.personColor(account.color)).frame(width: 7, height: 7)
             Text(account.name)
@@ -94,12 +103,18 @@ struct UsageBars: View {
         }
     }
 
-    private func accessibilityLabel(_ windows: [LiveUsage], now: Double) -> String {
+    private func accessibilityLabel(_ account: Account, _ windows: [LiveUsage], now: Double) -> String {
         var parts = ["Usage" + (others > 0 ? " of \(account.name)" : "")]
         for usage in windows {
             parts.append("\(usage.spoken): \(Int(usage.window.pct.rounded())) percent, resets in \(UsageFormat.untilReset(usage.window.resetsAt, now: now, spoken: true))")
         }
         return parts.joined(separator: ". ")
+    }
+}
+
+private extension Account {
+    var resets: [Date] {
+        [fiveHour, sevenDay].compactMap { $0.map { Date(timeIntervalSince1970: $0.resetsAt / 1000) } }
     }
 }
 

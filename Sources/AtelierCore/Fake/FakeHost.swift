@@ -29,6 +29,8 @@ public final class FakeHost {
         public var createLag: Duration = .zero
         /// Claude sessions draw as Claude Code's full-screen renderer does, tracking the mouse.
         public var fullScreenClaude = false
+        /// A wake-up and an account's limits fall due seconds after the start (`FakeWorld`'s `dueSoon`).
+        public var dueSoon = false
         public init() {}
     }
 
@@ -61,7 +63,7 @@ public final class FakeHost {
     public init(name: String = "Studio Mac", options: Options = Options()) {
         self.name = name
         self.options = options
-        let world = FakeWorld(now: Date().timeIntervalSince1970 * 1000)
+        let world = FakeWorld(now: Date().timeIntervalSince1970 * 1000, dueSoon: options.dueSoon)
         projects = world.projects
         sessions = world.sessions
         resumables = world.resumables

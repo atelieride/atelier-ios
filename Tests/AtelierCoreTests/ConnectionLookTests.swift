@@ -16,9 +16,11 @@ struct ConnectionLookTests {
     func busy() {
         #expect(ConnectionLook.of(.connecting, now: now) == ConnectionLook(tone: .busy, words: "Connecting…", breathing: true))
         #expect(ConnectionLook.of(.idle, now: now).words == "Connecting…")
+        // Counting down to the next attempt is waiting, not trying: the dot rests until the attempt starts.
         #expect(ConnectionLook.of(.retrying(at: now.addingTimeInterval(2.2)), now: now)
-            == ConnectionLook(tone: .busy, words: "Reconnecting in 3 s", breathing: true))
-        #expect(ConnectionLook.of(.retrying(at: now), now: now).words == "Reconnecting…")
+            == ConnectionLook(tone: .busy, words: "Reconnecting in 3 s", breathing: false))
+        #expect(ConnectionLook.of(.retrying(at: now), now: now)
+            == ConnectionLook(tone: .busy, words: "Reconnecting…", breathing: true))
         #expect(ConnectionLook.of(.waitingForComputer, now: now)
             == ConnectionLook(tone: .busy, words: "Computer offline · waiting", breathing: true))
         #expect(ConnectionLook.of(.stopped(.remoteAccessOff), now: now)
