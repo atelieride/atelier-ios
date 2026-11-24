@@ -87,6 +87,8 @@ final class LaunchCoordinator {
     @ObservationIgnored private var openedAt = 0
     /// The app layer waits for the lock to open: the plates landed on the lock screen.
     @ObservationIgnored private var appWaitsForUnlock = false
+    /// The lock opened after such a landing and the app layer is rising: its own timer ends that rise.
+    @ObservationIgnored private var unlockRising = false
     @ObservationIgnored private var signpost: OSSignpostIntervalState?
     @ObservationIgnored private var timers: [Task<Void, Never>] = []
 
@@ -142,10 +144,13 @@ final class LaunchCoordinator {
         locked = false
         guard appWaitsForUnlock else { return }
         appWaitsForUnlock = false
+        unlockRising = true
         reveals[.app] = true
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(Motion.seconds(Double(LaunchTimeline.rising))))
-            self?.reveals[.app] = false
+            guard let self, unlockRising else { return }
+            unlockRising = false
+            reveals[.app] = false
         }
     }
 
@@ -328,12 +333,13 @@ final class LaunchCoordinator {
         if reveals[.lock] == nil { reveals[.lock] = false }
     }
 
-    /// Every turn has passed: the layers show plainly (no part counts time any more), but the app waiting under
-    /// the lock screen.
+    /// Every turn has passed: the layers show plainly (no part counts time any more), but the app still waiting
+    /// under the lock screen, or rising since it opened (that rise runs to its end on its own timer).
     private func finish() {
         guard phase != .done else { return }
-        var plain: [LaunchLayer: Bool] = [.lock: false]
-        if !appWaitsForUnlock { plain[.app] = false }
+        var plain = reveals
+        plain[.lock] = false
+        if !appWaitsForUnlock, !unlockRising { plain[.app] = false }
         reveals = plain
         phase = .done
         stop()
@@ -343,6 +349,7 @@ final class LaunchCoordinator {
     private func end() {
         guard phase != .done else { return }
         appWaitsForUnlock = false
+        unlockRising = false
         reveals = [.app: false, .lock: false]
         phase = .done
         stop()

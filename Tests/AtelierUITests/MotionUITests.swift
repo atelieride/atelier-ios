@@ -116,18 +116,46 @@ final class MotionUITests: AtelierUITestCase {
     }
 
     /// A part that hears of the landing only after its turn (a cell prefetched during the rise and shown later, an
-    /// update slower than the step's delay) still comes into place instead of staying hidden.
+    /// update slower than the step's delay) still comes into place on its own, before the launch's end shows every
+    /// part anyway.
     func testNoPartStaysHiddenPastItsTurn() {
-        // Every part hears of the landing a second late, after every turn (the last comes 0.75 s after it).
-        launchAnimated(extra: ["-MotionScale", "4", "-LaunchPlacementLag", "1000"])
-        waitFor(element("motion-launch"), timeout: 2)
-        waitUntil(timeout: 12, { !self.element("motion-launch").exists }, "the launch never left")
-        RunLoop.current.run(until: Date().addingTimeInterval(2))
+        // Sixteen times slower: the last turn comes 3 s after the landing and the launch ends 7.8 s after it; every
+        // part hears of the landing 3.5 s late, after its turn.
+        launchAnimated(extra: ["-MotionScale", "16", "-LaunchPlacementLag", "3500"])
+        waitFor(element("motion-launch-opening"), timeout: 25)
+        waitUntil(timeout: 25, { !self.element("motion-launch-opening").exists }, "the plates never landed")
+        // After the lag, before the end (seen up to about 1.5 s late): only the parts themselves can have brought
+        // them into place.
+        RunLoop.current.run(until: Date().addingTimeInterval(4.5))
         let shot = XCUIScreen.main.screenshot()
-        // Shown, the computer's name and the first card's title are near white; hidden, only bg0 and the card show.
+        XCTAssertTrue(element("motion-launch").exists, "the shot came after the launch's end")
+        // Shown (even mid-rise), the computer's name and the first card's title are bright; hidden, only bg0 and
+        // the card show.
         for id in ["computer-name", "session-s-polish"] {
             XCTAssertGreaterThan(brightest(shot, in: element(id).frame), 300, "\(id) stayed hidden")
         }
+    }
+
+    /// Unlocked while the launch is still landing on the lock screen, the list rises on its own turns to the end:
+    /// the launch ending meanwhile doesn't snap the parts still waiting into place.
+    func testAnUnlockDuringTheLandingRisesToItsEnd() {
+        // Forty times slower: the launch ends 19.4 s after landing on the lock screen. Unlocked about 17 s in, the
+        // list's later rows (step 7) wait until about 25 s.
+        launchAnimated(appLock: true, extra: ["-MotionScale", "40"])
+        waitFor(element("motion-launch-opening"), timeout: 60)
+        waitUntil(timeout: 60, { !self.element("motion-launch-opening").exists }, "the plates never landed")
+        let landed = Date()
+        let unlock = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Unlock with'")).firstMatch
+        RunLoop.current.run(until: landed.addingTimeInterval(17))
+        XCTAssertTrue(element("motion-launch").exists, "the launch ended before the unlock")
+        unlock.tap()
+        // The launch has ended (19.4 s); the first card's turn (step 7) hasn't come.
+        RunLoop.current.run(until: landed.addingTimeInterval(21))
+        let ended = XCUIScreen.main.screenshot()
+        XCTAssertFalse(element("motion-launch").exists, "the shot came before the launch's end")
+        let card = element("session-s-polish").frame
+        XCTAssertLessThan(brightest(ended, in: card), 90, "the first card snapped into place before its turn")
+        waitUntil(timeout: 20, { self.brightest(XCUIScreen.main.screenshot(), in: card) > 300 }, "the card never rose")
     }
 
     /// Rows the list lays out once the rise has begun (scrolled in) wait for their turn like the others, rather
