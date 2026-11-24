@@ -86,6 +86,9 @@ final class LaunchCoordinator {
     @ObservationIgnored private var awaitingLayout = false
     @ObservationIgnored private var layoutWaited = false
     @ObservationIgnored private var layoutCheck = false
+    /// The plates are on their way and a surface came, went or moved: once the rest of this layout pass has
+    /// registered too, they re-aim.
+    @ObservationIgnored private var reaimPending = false
     /// Milliseconds of the timeline when the plates left the mark.
     @ObservationIgnored private var openedAt = 0
     /// The app layer waits for the lock to open: the plates landed on the lock screen.
@@ -162,18 +165,23 @@ final class LaunchCoordinator {
         (phase == .mark || phase == .hold) && !reduced
     }
 
-    /// Whether a surface's frame is still wanted: while the plates choose, and while they fly to it.
+    /// Whether a surface's frame is still wanted: while the plates choose, and while they fly (a surface laid out
+    /// late, the usage a moment after the sessions, can still take one).
     func tracks(_ id: String) -> Bool {
-        isCollecting || (phase == .open && landedOn.contains(id))
+        isCollecting || isFlyingToSurfaces
+    }
+
+    private var isFlyingToSurfaces: Bool {
+        guard phase == .open, case .plates? = ending else { return false }
+        return true
     }
 
     /// A surface, or one `part` of a surface drawn across several list rows, laid out at `frame` in the window.
     func registerSurface(_ id: String, part: String = "", frame: CGRect, look: LaunchSurfaceLook) {
-        guard isCollecting || phase == .open else { return }
+        guard isCollecting || isFlyingToSurfaces else { return }
         parts[id, default: [:]][part] = frame
-        let whole = Self.union(parts[id] ?? [:])
-        if phase == .open { return retarget(id, frame: whole) }
-        surfaces[id] = Surface(id: id, frame: whole, look: look)
+        surfaces[id] = Surface(id: id, frame: Self.union(parts[id] ?? [:]), look: look)
+        if isFlyingToSurfaces { scheduleReaim() }
         if awaitingLayout { checkLayout() }
     }
 
@@ -181,12 +189,24 @@ final class LaunchCoordinator {
         parts.values.reduce(CGRect.null) { $0.union($1) }
     }
 
-    /// A surface the plates are flying to moved: they go to where it is now, still landing on time.
-    private func retarget(_ id: String, frame: CGRect) {
-        guard case .plates(var targets) = ending, targets.contains(where: { $0.id == id && $0.frame != frame }) else {
+    private func scheduleReaim() {
+        guard !reaimPending else { return }
+        reaimPending = true
+        Task { @MainActor [weak self] in
+            self?.reaimPending = false
+            self?.reaim()
+        }
+    }
+
+    /// While the plates fly, the surfaces changed (one laid out late above them, one gone, one moved): they go to
+    /// the topmost three as they are now, still landing on time.
+    private func reaim() {
+        guard isFlyingToSurfaces, case .plates(let current)? = ending, case .plates(let targets)? = landing() else {
             return
         }
-        for i in targets.indices where targets[i].id == id { targets[i].frame = frame }
+        let same = current.map(\.id) == targets.map(\.id) && current.map(\.frame) == targets.map(\.frame)
+        guard !same else { return }
+        landedOn = Set(targets.map(\.id))
         let left = max(LaunchTimeline.opening - (elapsed - openedAt), 0)
         withAnimation(Motion.standard(Double(left))) { ending = .plates(targets) }
     }
@@ -200,6 +220,7 @@ final class LaunchCoordinator {
             parts[id] = nil
             surfaces[id] = nil
         }
+        if isFlyingToSurfaces { scheduleReaim() }
     }
 
     func registerMark(_ kind: MarkKind, frame: CGRect) {

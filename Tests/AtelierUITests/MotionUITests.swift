@@ -81,6 +81,14 @@ final class MotionUITests: AtelierUITestCase {
         expectThePlatesLandOnTheSurfaces(extra: ["-MotionScale", "8"])
     }
 
+    /// The usage comes a while after the sessions, as from a computer that reads the limits later: the plates,
+    /// already on their way, re-aim and still land on the topmost three surfaces of the list as it is laid out then.
+    func testThePlatesReAimAtASurfaceThatComesLate() {
+        // Eight times slower, the plates leave the mark 4.8 s after the first frame and land 4.5 s later; the usage
+        // comes 6 s after the first state, while they fly.
+        expectThePlatesLandOnTheSurfaces(extra: ["-MotionScale", "8", "-FakeHostUsageLag", "6000"])
+    }
+
     /// The list's row (its cell) that holds an element; the element itself when it is the whole row.
     private func rowFrame(_ id: String) -> CGRect {
         let cell = app.cells.containing(.any, identifier: id).firstMatch
