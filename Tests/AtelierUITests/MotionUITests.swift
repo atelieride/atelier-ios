@@ -764,6 +764,23 @@ final class MotionUITests: AtelierUITestCase {
         expectAbsent("motion-depth", for: 1)
     }
 
+    /// Start tapped as soon as the sheet is up, while its rows still rise, starts the session: on its side (where the
+    /// sheet fills the screen) as upright. The default place is below the fold, so the terminal opens with no spark.
+    func testStartWhileTheRowsRiseStartsTheSession() {
+        for (orientation, way) in [(UIDeviceOrientation.landscapeLeft, "on its side"), (.portrait, "upright")] {
+            XCUIDevice.shared.orientation = orientation
+            launch(paired: true, extra: ["-ExposeMotion", "YES", "-MotionScale", "8"])
+            waitFor(element("session-s-polish"), timeout: 10)
+            openNewSession()
+            XCTAssertTrue(element("motion-cascade").exists, "\(way): the rows had already settled")
+            let start = element("new-session-start")
+            start.tap()
+            waitUntil(timeout: 5, { !start.exists }, "\(way): the Start tapped while the rows rose was lost")
+            waitFor(element("terminal-title"), timeout: 10)
+            app.terminate()
+        }
+    }
+
     /// Slow motion, eight times: the app mid-recede under the half-height sheet, the rows mid-rise, then the app
     /// still receding as the sheet goes.
     func testSheetsSlowMotionShots() {
@@ -850,12 +867,12 @@ final class MotionUITests: AtelierUITestCase {
         waitFor(app.buttons["New Session"])
         app.buttons["New Session"].tap()
         waitFor(element("new-session-start"))
-        // In landscape a Start tapped while the rows still rise is lost: they settle first, in every case.
-        waitUntil(timeout: settle, { !self.element("motion-cascade").exists }, "the sheet's rows never settled")
-        if inMain, plus != "plus-w-main" {
-            scrollTo("place-w-main", in: app.scrollViews.firstMatch).tap()
+        if inMain {
+            // A row still rising moves under a tap: Main is picked once the rows have settled. Start needs no wait.
+            waitUntil(timeout: settle, { !self.element("motion-cascade").exists }, "the sheet's rows never settled")
+            if plus != "plus-w-main" { scrollTo("place-w-main", in: app.scrollViews.firstMatch).tap() }
+            waitUntil({ self.element("place-w-main").isSelected }, "Main wasn't chosen")
         }
-        if inMain { waitUntil({ self.element("place-w-main").isSelected }, "Main wasn't chosen") }
         let start = element("new-session-start")
         let tapped = Date()
         start.tap()

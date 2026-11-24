@@ -63,7 +63,15 @@ private struct SheetDepth: ViewModifier {
         content
             .presentationDetents(Set(detents), selection: $detent)
             .environment(\.sheetArrival, arrival)
-            .motionProbe("cascade", active: arrival.rising > 0)
+            // The cascade's probe is one point in the corner, not a cover over the sheet: XCTest taps an element where
+            // accessibility finds it uncovered, and over the sheet the probe sent a tap on Start (a phone on its side)
+            // to a strip of its bar beside the probe, off the button.
+            .overlay(alignment: .topLeading) {
+                Color.clear
+                    .frame(width: 1, height: 1)
+                    .allowsHitTesting(false)
+                    .motionProbe("cascade", active: arrival.rising > 0)
+            }
             .onAppear {
                 if let state = arrival.signpost { MotionSignposts.end(state, .sheet) }
                 arrival.signpost = MotionSignposts.interval(.sheet)
