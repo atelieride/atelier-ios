@@ -665,6 +665,7 @@ final class MotionUITests: AtelierUITestCase {
         launch(paired: true, extra: ["-ExposeMotion", "YES", "-MotionScale", "4"])
         waitFor(element("session-s-polish"), timeout: 10)
         openNewSession()
+        waitUntil(timeout: 10, { !self.element("motion-cascade").exists }, "the rows never settled")
         element("kind-terminal").tap()
         waitFor(element("motion-stretch"), timeout: 3)
         waitUntil(timeout: 10, { !self.element("motion-stretch").exists }, "the stretch never ended")
@@ -672,18 +673,22 @@ final class MotionUITests: AtelierUITestCase {
         XCTAssertTrue(element("kind-terminal").isSelected)
     }
 
-    /// Reduce Motion: no stretch, the kind still switches.
+    /// Reduce Motion: the highlight dissolves (its own probe, never the stretch's) and the kind still switches.
     func testSelectorDissolvesWhenReduced() {
-        launch(paired: true, extra: ["-ExposeMotion", "YES", "-MotionScale", "4", "-ReduceMotion", "YES"])
+        launch(paired: true, extra: ["-ExposeMotion", "YES", "-MotionScale", "10", "-ReduceMotion", "YES"])
         waitFor(element("session-s-polish"), timeout: 10)
         openNewSession()
+        waitUntil(timeout: 10, { !self.element("motion-cascade").exists }, "the rows never settled")
         element("kind-terminal").tap()
-        expectAbsent("motion-stretch", for: 1.2)
+        waitFor(element("motion-dissolve"), timeout: 3)
+        XCTAssertFalse(element("motion-stretch").exists, "Reduce Motion stretched the highlight")
+        waitUntil(timeout: 10, { !self.element("motion-dissolve").exists }, "the dissolve never ended")
+        expectAbsent("motion-stretch", for: 0.5)
         XCTAssertEqual(element("new-session-start").label, "Open terminal")
         XCTAssertTrue(element("kind-terminal").isSelected)
     }
 
-    /// Slow motion, eight times: the highlight over both halves, a second tap taking it back from there, then landed.
+    /// Slow motion, eight times: the highlight over both halves, a second tap taking it back from where it is, then landed.
     func testSelectorSlowMotionShots() {
         launch(paired: true, extra: ["-ExposeMotion", "YES", "-MotionScale", "8"])
         waitFor(element("session-s-polish"), timeout: 10)
@@ -694,9 +699,13 @@ final class MotionUITests: AtelierUITestCase {
         // 420 ms at x8 is 3.4 s; the highlight covers both halves from 45% of the way.
         RunLoop.current.run(until: tapped.addingTimeInterval(1.1))
         shot("motion-24-selector-stretched")
-        RunLoop.current.run(until: tapped.addingTimeInterval(2.2))
-        shot("motion-25-selector-catching-up")
+        // Back to Claude from where the highlight is, with no jump.
+        element("kind-claude").tap()
+        RunLoop.current.run(until: tapped.addingTimeInterval(1.5))
+        shot("motion-25-selector-handed-over")
         waitUntil(timeout: 10, { !self.element("motion-stretch").exists }, "the stretch never ended")
         shot("motion-26-selector-landed")
+        XCTAssertTrue(element("kind-claude").isSelected)
+        XCTAssertEqual(element("new-session-start").label, "Start Claude session")
     }
 }

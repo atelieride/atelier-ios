@@ -1,6 +1,6 @@
 import AtelierCore
-import os
 import SwiftUI
+import os
 
 /// How long the highlight takes to reach a new choice, and how long what is below arrives; a dissolve under Reduce Motion.
 private enum LiquidTiming {
@@ -14,21 +14,74 @@ private enum LiquidTiming {
 private let standardCurve = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.2, y: 0.8),
                                              endControlPoint: UnitPoint(x: 0.2, y: 1))
 
-/// A row of two or more segments with a lit highlight behind the chosen one. Choosing another stretches the highlight
-/// over both segments, then lets it catch up with the new one; a tap during the move leaves from where it is. Under
-/// Reduce Motion the old highlight dissolves into the new.
+/// A view drawn from a clock that runs 0 → 1 once per move. The clock is the animatable value, so the content is
+/// redrawn every frame of the move and rests wherever the clock does.
+private struct Clocked<Content: View>: View, Animatable {
+    var clock: Double
+    let content: (Double) -> Content
+
+    nonisolated var animatableData: Double {
+        get { clock }
+        set { clock = newValue }
+    }
+
+    var body: some View { content(clock) }
+}
+
+/// Runs a move's clock: parked at 0 at once (so the first frame shows the start, never the end), then linear to 1
+/// from the next turn of the run loop. `startedAt` is when it set off, to read where it is part way.
+@MainActor
+private struct MoveClock {
+    var value = 1.0
+    private(set) var startedAt = ContinuousClock.now
+    private(set) var seconds = 0.0
+
+    /// How far along the move is, 0…1 (1 when none is running).
+    func progress(at now: ContinuousClock.Instant = .now) -> Double {
+        guard seconds > 0 else { return 1 }
+        let elapsed = now - startedAt
+        return min(1, (Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18) / seconds)
+    }
+
+    mutating func park(for seconds: Double) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { value = 0 }
+        self.seconds = seconds
+        startedAt = .now
+    }
+
+    static func run(_ seconds: Double, set: @escaping @MainActor (Double) -> Void) {
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                withAnimation(.linear(duration: seconds)) { set(1) }
+            }
+        }
+    }
+}
+
+/// A piece of the old highlight still fading out under Reduce Motion.
+private struct Leaver: Sendable {
+    var span: Span
+    var alpha: Double
+}
+
+/// A row of two or more segments (equal in width) with a lit highlight behind the chosen one. When the selection
+/// changes, whoever changed it, the highlight stretches over both segments, then catches up with the new one; a
+/// change during the move leaves from where the highlight is. Under Reduce Motion the old highlight dissolves into
+/// the new.
 struct LiquidSegmented<Value: Hashable>: View {
     typealias Segment = (value: Value, title: String, symbol: String, id: String)
 
     @Binding var selection: Value
     let segments: [Segment]
     @Environment(\.motionReduced) private var reduced
-    /// Where the current move started and ends, in segments (x: position, width: 1 for one segment).
+    /// Where the current move starts and ends, in segments (x: position, width: 1 for one segment).
     @State private var from: Span
     @State private var to: Span
-    @State private var startedAt = ContinuousClock.now
-    /// Counts the moves; each one restarts the highlight's clock.
-    @State private var moves = 0
+    /// Under Reduce Motion: what is fading out.
+    @State private var leavers: [Leaver] = []
+    @State private var clock = MoveClock()
     @State private var moving = false
     @State private var settle: Task<Void, Never>?
     @State private var signpost: OSSignpostIntervalState?
@@ -54,27 +107,20 @@ struct LiquidSegmented<Value: Hashable>: View {
         .background(RoundedRectangle(cornerRadius: Aurora.radius + 2, style: .continuous).fill(Aurora.bg2))
         .overlay(RoundedRectangle(cornerRadius: Aurora.radius + 2, style: .continuous).strokeBorder(Aurora.line, lineWidth: 1))
         .motionProbe("stretch", active: moving && !reduced)
+        .motionProbe("dissolve", active: moving && reduced)
         .accessibilityElement(children: .contain)
+        .onChange(of: selection) { _, new in move(to: new) }
     }
 
     // MARK: The highlight
 
-    private var duration: Double { Motion.seconds(reduced ? LiquidTiming.dissolve : LiquidTiming.stretch) }
+    private var seconds: Double { Motion.seconds(reduced ? LiquidTiming.dissolve : LiquidTiming.stretch) }
 
-    /// The highlight, drawn from one clock that runs 0 → 1 per move (idle it rests at 1).
     private var highlight: some View {
         GeometryReader { proxy in
-            let layer = HighlightLayer(from: from, to: to, count: segments.count, gap: gap, reduced: reduced,
-                                       size: proxy.size)
-            Color.clear
-                .keyframeAnimator(initialValue: 1.0, trigger: moves) { _, clock in
-                    layer.at(clock)
-                } keyframes: { _ in
-                    KeyframeTrack {
-                        MoveKeyframe(0.0)
-                        LinearKeyframe(1.0, duration: max(duration, 0.001))
-                    }
-                }
+            let layer = HighlightLayer(from: from, to: to, leavers: leavers, count: segments.count, gap: gap,
+                                       reduced: reduced, size: proxy.size)
+            Clocked(clock: clock.value) { layer.at($0) }
                 .frame(width: proxy.size.width, height: proxy.size.height)
         }
     }
@@ -83,11 +129,11 @@ struct LiquidSegmented<Value: Hashable>: View {
 
     private func button(_ segment: Segment) -> some View {
         let selected = segment.value == selection
-        return Button { choose(segment.value) } label: {
+        return Button { selection = segment.value } label: {
             Label(segment.title, systemImage: segment.symbol)
                 .font(AuroraFont.ui(15, .semibold, relativeTo: .subheadline))
                 .foregroundStyle(selected ? .white : Aurora.text3)
-                .animation(.linear(duration: duration), value: selected)
+                .animation(Motion.standard(reduced ? LiquidTiming.dissolve : LiquidTiming.stretch), value: selected)
                 .frame(maxWidth: .infinity, minHeight: 40)
                 .contentShape(Rectangle())
         }
@@ -96,29 +142,37 @@ struct LiquidSegmented<Value: Hashable>: View {
         .accessibilityIdentifier(segment.id)
     }
 
-    private func choose(_ value: Value) {
-        guard value != selection, let target = segments.firstIndex(where: { $0.value == value }) else { return }
-        // A move in progress hands over where the highlight is now.
-        let elapsed = ContinuousClock.now - startedAt
-        let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
-        let progress = duration > 0 ? min(1, seconds / duration) : 1
-        from = reduced ? to : HighlightLayer.span(from: from, to: to, at: standardCurve.value(at: progress))
-        to = Span(x: Double(target), width: 1)
-        startedAt = .now
-        moves += 1
-        selection = value
+    /// The selection changed: the highlight sets off from where it is now.
+    private func move(to value: Value) {
+        guard let target = segments.firstIndex(where: { $0.value == value }) else { return }
+        let end = Span(x: Double(target), width: 1)
+        guard end != to else { return }
+        let progress = clock.progress()
+        if reduced {
+            // What was on its way in and what was on its way out both keep fading from their present strength.
+            var fading = leavers.map { Leaver(span: $0.span, alpha: $0.alpha * (1 - progress)) }
+            fading.append(Leaver(span: to, alpha: progress))
+            leavers = fading.filter { $0.alpha > 0.01 }
+            from = to
+        } else {
+            from = HighlightLayer.span(from: from, to: to, at: standardCurve.value(at: progress))
+        }
+        to = end
+        clock.park(for: seconds)
+        MoveClock.run(seconds) { clock.value = $0 }
 
         moving = true
         if signpost == nil { signpost = MotionSignposts.interval(.selector) }
         settle?.cancel()
         settle = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(duration))
+            try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled else { return }
             moving = false
             if let state = signpost { MotionSignposts.end(state, .selector) }
             signpost = nil
             // Rest on the end, so a later move starts from it.
             from = to
+            leavers = []
         }
     }
 }
@@ -127,6 +181,7 @@ struct LiquidSegmented<Value: Hashable>: View {
 private struct HighlightLayer: Sendable {
     let from: Span
     let to: Span
+    let leavers: [Leaver]
     let count: Int
     let gap: CGFloat
     let reduced: Bool
@@ -136,10 +191,12 @@ private struct HighlightLayer: Sendable {
     func at(_ clock: Double) -> some View {
         ZStack(alignment: .topLeading) {
             if reduced {
-                pill(Self.place(from, in: size.width, gap: gap, count: count)).opacity(1 - clock)
+                ForEach(Array(leavers.enumerated()), id: \.offset) { _, leaver in
+                    pill(Self.place(leaver.span, in: size.width, gap: gap, count: count)).opacity(leaver.alpha * (1 - clock))
+                }
                 pill(Self.place(to, in: size.width, gap: gap, count: count)).opacity(clock)
             } else {
-                pill(Self.place(HighlightLayer.span(from: from, to: to, at: standardCurve.value(at: clock)),
+                pill(Self.place(Self.span(from: from, to: to, at: standardCurve.value(at: clock)),
                                 in: size.width, gap: gap, count: count))
             }
         }
@@ -174,32 +231,39 @@ private struct HighlightLayer: Sendable {
 }
 
 /// What sits below a selector: arrives from the side of the new choice as one block, 14 pt and a fade (a dissolve
-/// under Reduce Motion), each time `selection` changes.
+/// under Reduce Motion), each time `selection` changes. A change mid-arrival carries on from where the block is.
 private struct ArrivesFromChosenSide<Value: Hashable>: ViewModifier {
     let selection: Value
     let order: [Value]
     @Environment(\.motionReduced) private var reduced
-    @State private var arrivals = 0
-    @State private var side: CGFloat = 0
+    @State private var clock = MoveClock()
+    /// Where the block set off from: its offset and opacity when the latest arrival began.
+    @State private var startOffset: CGFloat = 0
+    @State private var startOpacity = 1.0
 
     func body(content: Content) -> some View {
-        content
-            .keyframeAnimator(initialValue: 1.0, trigger: arrivals) { view, clock in
-                let eased = standardCurve.value(at: clock)
-                view
-                    .offset(x: reduced ? 0 : side * LiquidTiming.distance * (1 - eased))
-                    .opacity(eased)
-            } keyframes: { _ in
-                KeyframeTrack {
-                    MoveKeyframe(0.0)
-                    LinearKeyframe(1.0, duration: max(Motion.seconds(reduced ? LiquidTiming.dissolve : LiquidTiming.arrive), 0.001))
-                }
+        let offset = startOffset, opacity = startOpacity, still = reduced
+        return Clocked(clock: clock.value) { linear in
+            let eased = standardCurve.value(at: linear)
+            return content
+                .offset(x: still ? 0 : offset * (1 - eased))
+                .opacity(opacity + (1 - opacity) * eased)
+        }
+        .onChange(of: selection) { old, new in
+            let before = order.firstIndex(of: old) ?? 0, after = order.firstIndex(of: new) ?? 0
+            let seconds = Motion.seconds(reduced ? LiquidTiming.dissolve : LiquidTiming.arrive)
+            let progress = clock.progress()
+            if progress < 1 {
+                let eased = standardCurve.value(at: progress)
+                startOffset *= 1 - eased
+                startOpacity += (1 - startOpacity) * eased
+            } else {
+                startOffset = (after >= before ? 1 : -1) * LiquidTiming.distance
+                startOpacity = 0
             }
-            .onChange(of: selection) { old, new in
-                let before = order.firstIndex(of: old) ?? 0, after = order.firstIndex(of: new) ?? 0
-                side = after >= before ? 1 : -1
-                arrivals += 1
-            }
+            clock.park(for: seconds)
+            MoveClock.run(seconds) { clock.value = $0 }
+        }
     }
 }
 
