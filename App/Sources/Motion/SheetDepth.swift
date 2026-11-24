@@ -41,41 +41,44 @@ extension EnvironmentValues {
 private struct SheetDepth: ViewModifier {
     let detents: [PresentationDetent]
     @Environment(Router.self) private var router
-    @Environment(\.motionReduced) private var reduced
+    @Environment(\.isPresented) private var isPresented
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
     @State private var detent: PresentationDetent
     @State private var arrival = SheetArrival()
+    @State private var token = UUID()
 
     init(detents: [PresentationDetent]) {
         self.detents = detents
         _detent = State(initialValue: detents.first ?? .large)
     }
 
-    /// The sheet is up with the app still showing above it.
-    private var below: Bool { detent != .large }
+    /// The sheet is up as a bottom sheet with the app still showing above it: not full height, and not a form sheet
+    /// or full-screen cover (regular width, or a phone on its side).
+    private var receding: Bool {
+        isPresented && detent != .large && horizontal == .compact && vertical == .regular
+    }
 
     func body(content: Content) -> some View {
         content
             .presentationDetents(Set(detents), selection: $detent)
             .environment(\.sheetArrival, arrival)
-            .motionProbe("depth", active: router.sheetDepth && !reduced)
             .motionProbe("cascade", active: arrival.rising > 0)
             .onAppear {
+                if let state = arrival.signpost { MotionSignposts.end(state, .sheet) }
                 arrival.signpost = MotionSignposts.interval(.sheet)
-                report(animated: true)
+                router.setReceding(token, receding, animated: true)
             }
-            .onChange(of: detent) { report(animated: true) }
+            .onChange(of: receding) { _, now in router.setReceding(token, now, animated: now || isPresented) }
+            // The offered heights changed (a name sheet's notes, a move sheet's places): keep the selection among them.
+            .onChange(of: detents) { _, offered in
+                if !offered.contains(detent) { detent = offered.first ?? .large }
+            }
             .onDisappear {
                 if let state = arrival.signpost { MotionSignposts.end(state, .sheet) }
-                // The app returns with the sheet, not after a glide.
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
-                withTransaction(transaction) { router.sheetDepth = false }
+                arrival.signpost = nil
+                router.setReceding(token, false, animated: false)
             }
-    }
-
-    private func report(animated: Bool) {
-        guard router.sheetDepth != below else { return }
-        withAnimation(Motion.standard(SheetTiming.recedeDuration)) { router.sheetDepth = below }
     }
 }
 
@@ -88,11 +91,19 @@ private struct SheetCascade: ViewModifier {
     @State private var risen = false
 
     func body(content: Content) -> some View {
-        let shown = risen || sheet == nil || reduced || step >= SheetTiming.rows
+        let shown = risen || reduced || step >= SheetTiming.rows || isLate
         content
             .opacity(shown ? 1 : 0)
             .offset(y: shown ? 0 : SheetTiming.distance)
             .onAppear(perform: rise)
+    }
+
+    /// Whether this row's turn is already over (it was made after the cascade): it is simply there, with no frame
+    /// hidden first. A row outside any sheet has no turn.
+    private var isLate: Bool {
+        guard let sheet else { return true }
+        let elapsed = Self.seconds(ContinuousClock.now - sheet.start)
+        return elapsed >= Motion.seconds(SheetTiming.delay(step) + SheetTiming.rise)
     }
 
     private func rise() {
@@ -124,7 +135,10 @@ private struct RecedesBehindSheets: ViewModifier {
 
     func body(content: Content) -> some View {
         // The animation comes from whoever flips `sheetDepth` (a transaction), so a sheet's dismissal can go back at once.
-        content.scaleEffect(router.sheetDepth && !reduced ? SheetTiming.recede : 1, anchor: .top)
+        let receded = router.sheetDepth && !reduced
+        return content
+            .scaleEffect(receded ? SheetTiming.recede : 1, anchor: .top)
+            .motionProbe("depth", active: receded)
     }
 }
 

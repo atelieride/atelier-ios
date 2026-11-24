@@ -588,18 +588,38 @@ final class MotionUITests: AtelierUITestCase {
         waitFor(element("new-session-start"))
     }
 
-    /// A sheet up at half height: the app behind recedes and the sheet's first rows rise in; closing, the app
-    /// returns at once.
+    /// A sheet up at half height: the app behind recedes (its own row shrinks, its own probe shows) and the sheet's
+    /// first rows rise in; closing, the app returns to full size at once, not after the sheet has gone.
     func testSheetsOpenInDepth() {
         launch(paired: true, extra: ["-ExposeMotion", "YES", "-MotionScale", "8"])
-        waitFor(element("session-s-polish"), timeout: 10)
+        let row = element("session-s-polish")
+        waitFor(row, timeout: 10)
+        let full = row.frame.width
         openNewSession()
         waitFor(element("motion-cascade"), timeout: 3)
         waitFor(element("motion-depth"), timeout: 3)
         waitUntil(timeout: 10, { !self.element("motion-cascade").exists }, "the rows never settled")
         XCTAssertTrue(element("motion-depth").exists, "the recede ended with the cascade")
+        waitUntil(timeout: 4, { row.frame.width < full - 5 }, "the sessions screen never shrank (\(row.frame.width) of \(full))")
         app.buttons["Cancel"].tap()
-        waitUntil(timeout: 0.5, { !self.element("motion-depth").exists }, "the app stayed receded after the sheet closed")
+        // The system's dismissal isn't slowed; the app is back at full size within it, probe gone.
+        waitUntil(timeout: 0.5, { !self.element("motion-depth").exists }, "the app stayed receded after Cancel")
+        waitUntil(timeout: 1, { abs(row.frame.width - full) < 1 }, "the sessions screen didn't return to full size")
+    }
+
+    /// Dragged to full height the sheet no longer recedes the app (iOS does); back to half height it does again.
+    func testDraggingASheetToFullHeightRemovesTheRecede() {
+        launch(paired: true, extra: ["-ExposeMotion", "YES", "-MotionScale", "4"])
+        waitFor(element("session-s-polish"), timeout: 10)
+        openNewSession()
+        waitFor(element("motion-depth"), timeout: 3)
+        let window = app.windows.firstMatch
+        func at(_ y: CGFloat) -> XCUICoordinate { window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y)) }
+        // The half-height sheet's top edge is about 47% down the screen.
+        at(0.49).press(forDuration: 0.1, thenDragTo: at(0.1))
+        waitUntil(timeout: 4, { !self.element("motion-depth").exists }, "the app stayed receded behind a full-height sheet")
+        at(0.07).press(forDuration: 0.1, thenDragTo: at(0.6))
+        waitFor(element("motion-depth"), timeout: 4)
     }
 
     /// At full height iOS recedes the app by itself: nothing is added.
@@ -616,8 +636,8 @@ final class MotionUITests: AtelierUITestCase {
         launch(paired: true, extra: ["-ExposeMotion", "YES", "-MotionScale", "4", "-ReduceMotion", "YES"])
         waitFor(element("session-s-polish"), timeout: 10)
         openNewSession()
-        expectAbsent("motion-depth", for: 1.5)
-        XCTAssertFalse(element("motion-cascade").exists)
+        expectAbsent("motion-cascade", for: 1.5)
+        expectAbsent("motion-depth", for: 1)
     }
 
     /// Slow motion, eight times: the app mid-recede under the half-height sheet, the rows mid-rise, then the app

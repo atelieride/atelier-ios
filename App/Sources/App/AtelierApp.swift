@@ -231,8 +231,26 @@ final class Router {
     /// a phone's pop has ended. A set, so a screen told twice that it appeared still counts once.
     private(set) var terminalsOnScreen: Set<UUID> = []
     var sheet: Sheet?
-    /// A sheet is up below full height, the app still showing above it: the sessions screen recedes.
-    var sheetDepth = false
+    /// The sheets up as bottom sheets below full height, each by its own token: the app still shows above them, and
+    /// the sessions screen recedes while there is any.
+    private(set) var recedingSheets: Set<UUID> = []
+    var sheetDepth: Bool { !recedingSheets.isEmpty }
+
+    /// A sheet starts or stops receding the app: with a glide while it is up (opening, or dragged to another
+    /// height), at once when it goes.
+    func setReceding(_ token: UUID, _ receding: Bool, animated: Bool) {
+        guard recedingSheets.contains(token) != receding else { return }
+        func apply() {
+            if receding { recedingSheets.insert(token) } else { recedingSheets.remove(token) }
+        }
+        if animated {
+            withAnimation(Motion.standard(SheetTiming.recedeDuration)) { apply() }
+        } else {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { apply() }
+        }
+    }
     /// Pairing another computer, over the sessions.
     var pairingAnother = false
     var pairingAnotherPath: [PairingRoute] = []
