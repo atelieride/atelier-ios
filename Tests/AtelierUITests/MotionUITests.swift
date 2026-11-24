@@ -835,13 +835,14 @@ final class MotionUITests: AtelierUITestCase {
 
     // MARK: A new session's spark
 
-    /// New Session from `plus` (the bar's "+" by default, else a head's), started in the Main workspace: its row lands
-    /// on screen under "Polish empty states" (the default place, Sidebar v2, is below the fold). The sheet's rows are
-    /// left to settle first, so the place can be tapped; Main's own "+" has chosen it already. Returns when Start was
-    /// tapped: the dot sets off about a second later, once the tap has landed and the sheet has gone (XCTest sees its
-    /// probe only well after that).
+    /// New Session from `plus` (the bar's "+" by default, else a head's), then Start. `inMain`: started in the Main
+    /// workspace, so its row lands on screen under "Polish empty states"; otherwise in the default place, Sidebar v2,
+    /// below the fold. Main is tapped once the sheet's rows have settled, unless Main's own "+" chose it already.
+    /// Returns when Start was tapped: the dot sets off about a second later, once the tap has landed and the sheet has
+    /// gone (XCTest sees its probe only well after that).
     @discardableResult
-    private func startNewSessionInMain(from plus: String = "new-session", settle: TimeInterval = 15) -> Date {
+    private func startNewSession(from plus: String = "new-session", inMain: Bool = true,
+                                 settle: TimeInterval = 15) -> Date {
         let button = element(plus)
         waitFor(button)
         waitUntil({ button.isEnabled }, "\(plus) stayed disabled")
@@ -849,9 +850,12 @@ final class MotionUITests: AtelierUITestCase {
         waitFor(app.buttons["New Session"])
         app.buttons["New Session"].tap()
         waitFor(element("new-session-start"))
+        // In landscape a Start tapped while the rows still rise is lost: they settle first, in every case.
         waitUntil(timeout: settle, { !self.element("motion-cascade").exists }, "the sheet's rows never settled")
-        if plus != "plus-w-main" { scrollTo("place-w-main", in: app.scrollViews.firstMatch).tap() }
-        waitUntil({ self.element("place-w-main").isSelected }, "Main wasn't chosen")
+        if inMain, plus != "plus-w-main" {
+            scrollTo("place-w-main", in: app.scrollViews.firstMatch).tap()
+        }
+        if inMain { waitUntil({ self.element("place-w-main").isSelected }, "Main wasn't chosen") }
         let start = element("new-session-start")
         let tapped = Date()
         start.tap()
@@ -878,15 +882,48 @@ final class MotionUITests: AtelierUITestCase {
 
     /// The sheet goes, a dot flies to the new row, and only then the terminal opens; nothing of the moment stays.
     func testNewSessionSparksThenOpens() {
-        launch(paired: true, extra: ["-ExposeMotion", "YES", "-MotionScale", "4"])
+        // Twelve times slower the terminal opens 6.2 s into the flight, well after XCTest first sees the dot.
+        launch(paired: true, extra: ["-ExposeMotion", "YES", "-MotionScale", "12"])
         waitFor(element("session-s-polish"), timeout: 10)
-        startNewSessionInMain()
-        waitFor(element("motion-spark"), timeout: 4)
-        // Four times slower the terminal opens 2 s into the flight: it isn't there while the dot flies.
+        startNewSession()
+        waitFor(element("motion-spark"), timeout: 6)
         XCTAssertFalse(element("terminal-title").exists, "the terminal opened before the spark")
-        waitFor(element("terminal-title"), timeout: 8)
-        waitUntil(timeout: 4, { !self.element("motion-ring").exists }, "the ring stayed")
-        waitUntil(timeout: 8, { self.movingProbes.count == 0 }, "the moment never ended")
+        waitFor(element("terminal-title"), timeout: 12)
+        waitUntil(timeout: 12, { !self.element("motion-ring").exists }, "the ring stayed")
+        waitUntil(timeout: 12, { self.movingProbes.count == 0 }, "the moment never ended")
+    }
+
+    /// The decision comes as the sheet goes: a row that shows only later (its computer's next state late) gets no
+    /// spark, and the terminal opens then, never later than without the spark.
+    func testNewSessionDecidesAsTheSheetGoes() {
+        // The new session reaches the list half a second after `created`; the sheet has gone at 0.35 s.
+        launch(paired: true, extra: ["-ExposeMotion", "YES", "-MotionScale", "4", "-FakeHostCreatedStateLag", "500"])
+        waitFor(element("session-s-polish"), timeout: 10)
+        startNewSession(from: "plus-w-main")
+        let deadline = Date().addingTimeInterval(8)
+        while !element("terminal-title").exists, Date() < deadline {
+            XCTAssertFalse(element("motion-spark").exists, "a dot flew to a row that came after the sheet had gone")
+        }
+        XCTAssertTrue(element("terminal-title").exists, "the terminal never opened")
+        // A dot would have flown 2.2 s.
+        expectAbsent("motion-spark", for: 2)
+    }
+
+    /// No row on screen to fly to (the default place is below the fold): no dot, and the terminal opens as the sheet
+    /// goes, as it did before the spark.
+    func testNewSessionOffScreenOpensAtOnce() {
+        launch(paired: true, extra: ["-ExposeMotion", "YES"])
+        waitFor(element("session-s-polish"), timeout: 10)
+        let tapped = startNewSession(inMain: false)
+        let deadline = tapped.addingTimeInterval(8)
+        while !element("terminal-title").exists, Date() < deadline {
+            XCTAssertFalse(element("motion-spark").exists, "a dot flew to a row off screen")
+        }
+        let opened = Date().timeIntervalSince(tapped)
+        shot("motion-36-no-spark-opened")
+        XCTAssertTrue(element("terminal-title").exists, "the terminal never opened")
+        // The sheet goes in 0.35 s and the push takes half a second; XCTest adds its own (the tap, the reads).
+        XCTAssertLessThan(opened, 2.5, "the terminal opened \(opened) s after Start")
     }
 
     /// Reduce Motion: no dot and no ring; the terminal opens all the same. The row lands on screen (checked on the
@@ -894,7 +931,7 @@ final class MotionUITests: AtelierUITestCase {
     func testNewSessionWithoutSparkWhenReduced() {
         launch(paired: true, extra: ["-ExposeMotion", "YES", "-MotionScale", "4", "-ReduceMotion", "YES"])
         waitFor(element("session-s-polish"), timeout: 10)
-        startNewSessionInMain()
+        startNewSession()
         let deadline = Date().addingTimeInterval(8)
         while !element("terminal-title").exists, Date() < deadline {
             XCTAssertFalse(element("motion-spark").exists, "Reduce Motion showed the spark")
@@ -915,7 +952,7 @@ final class MotionUITests: AtelierUITestCase {
         waitFor(plus)
         let head = plus.frame
         let bar = element("new-session").frame
-        startNewSessionInMain(from: "plus-p-aurora", settle: 20)
+        startNewSession(from: "plus-p-aurora", settle: 20)
         let spark = element("motion-spark")
         waitFor(spark, timeout: 6)
         let dot = spark.frame
@@ -926,19 +963,39 @@ final class MotionUITests: AtelierUITestCase {
         waitFor(element("terminal-title"), timeout: 20)
     }
 
+    /// The new row tapped while its dot flies: the terminal opens from the tap, and the dot goes with it rather than
+    /// flying on over the terminal.
+    func testTappingTheNewRowMidFlightEndsTheSpark() {
+        // Twenty times slower: the dot would fly 11 s.
+        launch(paired: true, extra: ["-ExposeMotion", "YES", "-MotionScale", "20"])
+        waitFor(element("session-s-polish"), timeout: 10)
+        startNewSession(from: "plus-w-main", settle: 20)
+        waitFor(element("motion-spark"), timeout: 10)
+        element("session-s-new-101").tap()
+        waitFor(element("terminal-title"), timeout: 10)
+        waitUntil(timeout: 3, { !self.element("motion-spark").exists }, "the dot flew on over the terminal")
+    }
+
     /// Split screen: over the placeholder the new session's terminal opens in a circle from the column's leading edge
-    /// at the new row's height, never with the spring; the ring spreads on the new row meanwhile.
+    /// at the new row's height, never with the spring; the ring spreads around the new row's avatar meanwhile.
     func testNewSessionOverThePlaceholderOpensInACircle() {
         // Eight times slower: the dot flies 4.5 s; the ring and the circle start 4.2 s in, the circle opening for 5 s
         // after the dot is down.
         launchSplitAtMain(scale: 8)
-        let tapped = startNewSessionInMain(from: "plus-w-main")
+        let tapped = startNewSession(from: "plus-w-main")
         waitFor(element("motion-spark"), timeout: 6)
         // Counted from the tap: the dot halfway, then the ring spreading as the circle is about to open.
         RunLoop.current.run(until: tapped.addingTimeInterval(3.2))
         shot("motion-31-split-spark")
         RunLoop.current.run(until: tapped.addingTimeInterval(5.6))
         shot("motion-32-split-ring")
+        let ring = element("motion-ring")
+        waitFor(ring, timeout: 6)
+        // Around the avatar: 30 pt, inside the row's 10 pt padding (and the tile's 1 pt drop).
+        let row = element("session-s-new-101").frame
+        let avatar = CGPoint(x: row.minX + 10 + 15, y: row.minY + 10 + 15)
+        XCTAssertEqual(ring.frame.midX, avatar.x, accuracy: 4, "the ring spread at \(ring.frame), not around \(avatar)")
+        XCTAssertEqual(ring.frame.midY, avatar.y, accuracy: 4, "the ring spread at \(ring.frame), not around \(avatar)")
         let circle = element("motion-circle")
         let deadline = Date().addingTimeInterval(12)
         while !circle.exists, Date() < deadline {
@@ -947,13 +1004,6 @@ final class MotionUITests: AtelierUITestCase {
         XCTAssertTrue(circle.exists, "the column never opened in a circle")
         // The probe marks the circle's center.
         let center = circle.frame
-        let row = element("session-s-new-101").frame
-        let ring = element("motion-ring")
-        XCTAssertTrue(ring.exists, "no ring on the new row as the column opens")
-        if ring.exists {
-            XCTAssertTrue(row.contains(CGPoint(x: ring.frame.midX, y: ring.frame.midY)),
-                          "the ring spread on \(ring.frame), not on the new row at \(row)")
-        }
         XCTAssertGreaterThan(center.midY, row.minY, "the circle opened above the new row: \(center), row \(row)")
         XCTAssertLessThan(center.midY, row.maxY, "the circle opened below the new row: \(center), row \(row)")
         RunLoop.current.run(until: tapped.addingTimeInterval(8.2))
@@ -969,12 +1019,61 @@ final class MotionUITests: AtelierUITestCase {
         shot("motion-34-split-opened")
     }
 
+    /// Split screen, no row to fly to (the default place is below the fold): over the placeholder the terminal still
+    /// opens in a circle, from the column's leading edge at its middle, never with the spring.
+    func testNewSessionWithoutASparkOpensInACircleFromTheMiddle() {
+        // Eight times slower: the circle opens for 5 s once the sheet has gone.
+        launchSplitAtMain(scale: 8)
+        startNewSession(inMain: false)
+        let circle = element("motion-circle")
+        let deadline = Date().addingTimeInterval(8)
+        while !circle.exists, Date() < deadline {
+            XCTAssertFalse(element("motion-elastic").exists, "the terminal sprang in")
+            XCTAssertFalse(element("motion-spark").exists, "a dot flew to a row off screen")
+        }
+        XCTAssertTrue(circle.exists, "the column never opened in a circle")
+        let center = circle.frame
+        let window = app.windows.firstMatch.frame
+        XCTAssertEqual(center.midY, window.midY, accuracy: 30, "the circle didn't open at the column's middle: \(center)")
+        // Halfway through its 5 s (slow at first).
+        RunLoop.current.run(until: Date().addingTimeInterval(2.5))
+        shot("motion-35-split-circle-middle")
+        XCTAssertFalse(element("motion-elastic").exists, "the terminal sprang in")
+        waitUntil(timeout: 12, { !circle.exists }, "the circle never finished opening")
+        let bar = element("session-bar")
+        waitFor(bar)
+        XCTAssertEqual(center.midX, bar.frame.minX, accuracy: 6,
+                       "the circle didn't open from the column's leading edge: \(center), column at \(bar.frame.minX)")
+        waitUntil(timeout: 10, { self.movingProbes.count == 0 }, "the moment never ended")
+    }
+
+    /// Split screen: the terminal beside the list closed while a new session's dot flies; the new session's terminal
+    /// still opens.
+    func testClosingTheOpenTerminalMidFlightStillOpensTheNewOne() {
+        // Forty times slower: the terminal opens 21 s into the flight, time to close the other one meanwhile.
+        launchSplitAtMain(scale: 40)
+        let polish = element("session-s-polish")
+        polish.tap()
+        waitFor(element("session-bar"), timeout: 10)
+        // The sheet's rows take 24 s to settle at this pace.
+        startNewSession(from: "plus-w-main", settle: 40)
+        waitFor(element("motion-spark"), timeout: 10)
+        polish.swipeLeft()
+        waitFor(element("swipe-close-s-polish"))
+        element("swipe-close-s-polish").tap()
+        waitFor(element("close-confirm"))
+        element("close-confirm").tap()
+        let row = element("session-s-new-101")
+        XCTAssertFalse(row.isSelected, "the new session's terminal opened before the other one closed")
+        waitUntil(timeout: 40, { row.exists && row.isSelected }, "the new session's terminal never opened")
+    }
+
     /// Reduce Motion beside the list: no dot; the new row fades into its place once the sheet has gone, as the
     /// terminal fades into the column.
     func testNewSessionRowFadesInWhenReduced() {
         // Eight times slower: the fade lasts 1.9 s after the sheet's 0.35 s.
         launchSplitAtMain(scale: 8, extra: ["-ReduceMotion", "YES"])
-        startNewSessionInMain(from: "plus-w-main")
+        startNewSession(from: "plus-w-main")
         let arrive = element("motion-arrive")
         waitFor(arrive, timeout: 4)
         XCTAssertFalse(element("motion-spark").exists, "Reduce Motion showed the spark")
@@ -995,7 +1094,7 @@ final class MotionUITests: AtelierUITestCase {
         waitFor(element("session-s-polish"), timeout: 10)
         // Counted from the tap, the dot setting off about a second later: it flies 4.5 s, slow at both ends. Nothing
         // is queried meanwhile (a query waits for the animation), so the shots come on time.
-        let tapped = startNewSessionInMain()
+        let tapped = startNewSession()
         RunLoop.current.run(until: tapped.addingTimeInterval(3.2))
         shot("motion-27-spark-mid-arc")
         // The ring spreads and the push starts 4.2 s into the flight; the push (not slowed) lasts half a second, so a

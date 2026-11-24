@@ -16,8 +16,9 @@ struct ProjectHeadRow: View {
     /// Atelier has workspaces on in this project (only the computer turns them on).
     let canNewWorkspace: Bool
     let toggle: () -> Void
-    let newSession: () -> Void
-    let newTerminal: () -> Void
+    /// Told the "+" the choice came from (nil: the context menu).
+    let newSession: (String?) -> Void
+    let newTerminal: (String?) -> Void
     let newWorkspace: () -> Void
     let closeWindow: () -> Void
 
@@ -52,12 +53,12 @@ struct ProjectHeadRow: View {
             .accessibilityActions {
                 if canCreate { Button("Close Window", action: closeWindow) }
             }
-            PlusMenu(label: "New in \(project.name)", id: "plus-\(project.id)") { items }
+            PlusMenu(label: "New in \(project.name)", id: plus) { items(from: plus) }
                 .disabled(!canCreate)
         }
         .padding(.top, 10)
         .contextMenu {
-            items.disabled(!canCreate)
+            items(from: nil).disabled(!canCreate)
             Divider()
             Button("Close Window…", systemImage: "xmark", role: .destructive, action: closeWindow)
                 .disabled(!canCreate)
@@ -66,8 +67,10 @@ struct ProjectHeadRow: View {
         .accessibilityIdentifier("project-head-\(project.id)")
     }
 
-    private var items: NewItems {
-        NewItems(newSession: newSession, newTerminal: newTerminal,
+    private var plus: String { "plus-\(project.id)" }
+
+    private func items(from plus: String?) -> NewItems {
+        NewItems(newSession: { newSession(plus) }, newTerminal: { newTerminal(plus) },
                  newPlace: canNewWorkspace ? ("New Workspace…", "square.on.square", newWorkspace) : nil)
     }
 
@@ -89,8 +92,9 @@ struct WorkspaceHeadRow: View {
     /// Atelier has activities on (only the computer turns them on).
     let canNewActivity: Bool
     let toggle: () -> Void
-    let newSession: () -> Void
-    let newTerminal: () -> Void
+    /// Told the "+" the choice came from (nil: the context menu).
+    let newSession: (String?) -> Void
+    let newTerminal: (String?) -> Void
     let newActivity: () -> Void
     let rename: () -> Void
     let close: () -> Void
@@ -135,14 +139,14 @@ struct WorkspaceHeadRow: View {
                 if canCreate { Button("Rename", action: rename) }
                 if canCreate, canClose { Button("Close Workspace", action: close) }
             }
-            PlusMenu(label: "New in \(place.name)", id: "plus-\(place.id)") { items }
+            PlusMenu(label: "New in \(place.name)", id: plus) { items(from: plus) }
                 .disabled(!canCreate)
         }
         .contextMenu {
             Button("Rename…", systemImage: "pencil", action: rename)
                 .disabled(!canCreate)
             Divider()
-            items.disabled(!canCreate)
+            items(from: nil).disabled(!canCreate)
             if canClose {
                 Divider()
                 Button("Close Workspace…", systemImage: "xmark", role: .destructive, action: close)
@@ -151,8 +155,10 @@ struct WorkspaceHeadRow: View {
         }
     }
 
-    private var items: NewItems {
-        NewItems(newSession: newSession, newTerminal: newTerminal,
+    private var plus: String { "plus-\(place.id)" }
+
+    private func items(from plus: String?) -> NewItems {
+        NewItems(newSession: { newSession(plus) }, newTerminal: { newTerminal(plus) },
                  newPlace: canNewActivity ? ("New Activity…", "rectangle.stack", newActivity) : nil)
     }
 
@@ -171,8 +177,9 @@ struct ActivityHeadRow: View {
     let folded: Bool
     let canCreate: Bool
     let toggle: () -> Void
-    let newSession: () -> Void
-    let newTerminal: () -> Void
+    /// Told the "+" the choice came from (nil: the context menu).
+    let newSession: (String?) -> Void
+    let newTerminal: (String?) -> Void
     let rename: () -> Void
     let close: () -> Void
 
@@ -209,7 +216,7 @@ struct ActivityHeadRow: View {
                     Button("Close Activity", action: close)
                 }
             }
-            PlusMenu(label: "New in \(place.name)", id: "plus-\(place.id)", size: 28) { items }
+            PlusMenu(label: "New in \(place.name)", id: plus, size: 28) { items(from: plus) }
                 .disabled(!canCreate)
         }
         .padding(.leading, 4)
@@ -217,15 +224,17 @@ struct ActivityHeadRow: View {
             Button("Rename…", systemImage: "pencil", action: rename)
                 .disabled(!canCreate)
             Divider()
-            items.disabled(!canCreate)
+            items(from: nil).disabled(!canCreate)
             Divider()
             Button("Close Activity…", systemImage: "xmark", role: .destructive, action: close)
                 .disabled(!canCreate)
         }
     }
 
-    private var items: NewItems {
-        NewItems(newSession: newSession, newTerminal: newTerminal)
+    private var plus: String { "plus-\(place.id)" }
+
+    private func items(from plus: String?) -> NewItems {
+        NewItems(newSession: { newSession(plus) }, newTerminal: { newTerminal(plus) })
     }
 }
 

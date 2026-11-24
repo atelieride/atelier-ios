@@ -2,8 +2,8 @@ import AtelierCore
 import os
 import SwiftUI
 
-/// A new session's spark, in milliseconds before `Motion.scale`. The two waits before it (the sheet going, the new
-/// row showing) are the system's and the computer's, so they are durations that never scale.
+/// A new session's spark, in milliseconds before `Motion.scale`. The wait before it (the sheet going) is the
+/// system's, so it is a duration that never scales.
 enum SparkTiming {
     /// The dot, and its flight from the "+" to the new row's avatar.
     static let dot: CGFloat = 7
@@ -17,25 +17,25 @@ enum SparkTiming {
     static let ringLine: CGFloat = 1.5
     static let ringStart: Double = 520
     static let ring: Double = 480
-    /// Beside the list, the terminal column opens in a circle once the dot has landed.
+    /// Beside the list, the terminal column opens in a circle once the dot has landed (at once when none flew).
     static let circle: Double = 620
     /// Under Reduce Motion, the new row's fade.
     static let fade: Double = 240
-    /// The sheet's dismissal, before anything moves.
+    /// The sheet's dismissal: when the terminal opened before there was a spark, and when the spark is decided, so the
+    /// terminal never opens later than it did.
     static let sheetGone: Duration = .milliseconds(350)
-    /// How long after the creation the new row's avatar may take to show on screen; later, no spark.
-    static let rowWait: Duration = .milliseconds(600)
 
     /// From the flight's start: when the ring ends, and when the circle has opened.
     static let ringEnd = ringStart + ring
     static let circleEnd = flight + circle
 }
 
-/// A new session arriving from the New session sheet: once the sheet has gone and the new row's avatar shows on
-/// screen, a dot flies there from the "+" that opened the sheet, a ring spreads where it lands, and the terminal opens
-/// as the ring starts (beside the list, in a circle). Rows, "+" buttons and the layer over the screen report to it;
-/// what they report for later only (the frames of the "+" buttons, the window) is kept out of observation, so it
-/// redraws nothing.
+/// A new session arriving from the New session sheet. When the sheet has gone, if the new row's avatar is on screen,
+/// a dot flies there from the "+" that opened the sheet, a ring spreads where it lands, and the terminal opens as the
+/// ring starts (beside the list, in a circle); otherwise the terminal opens then (beside the list, over the
+/// placeholder, in a circle from the column's middle). Rows, "+" buttons and the layer over the screen report to it;
+/// what they report for later only (the frames of the "+" buttons, the window, the list) is kept out of observation,
+/// so it redraws nothing.
 @MainActor
 @Observable
 final class SparkCoordinator {
@@ -46,14 +46,16 @@ final class SparkCoordinator {
         fileprivate let id = UUID()
     }
 
-    /// Beside the list: the session whose terminal opens in a circle, from the column's leading edge at `y` (in the
-    /// window), the height of the avatar the dot landed on.
+    /// Beside the list: the session whose terminal opens in a circle from the column's leading edge, at `y` in the
+    /// window (the avatar the dot landed on), or at the column's middle when no dot flew (and then only over the
+    /// placeholder).
     struct Opening: Equatable {
         let session: String
-        let y: CGFloat
+        let y: CGFloat?
+        var sparked: Bool { y != nil }
     }
 
-    /// The new session whose avatar is awaited, then flown to: its avatar reports its frame meanwhile.
+    /// The new session whose avatar may be flown to: its avatar reports its frame meanwhile.
     private(set) var awaited: String?
     /// The dot on its way.
     private(set) var flight: Flight?
@@ -69,21 +71,25 @@ final class SparkCoordinator {
 
     /// The window, as the layer over the screen last laid out.
     @ObservationIgnored var window: CGRect = .null
-    /// The "+" buttons' frames in the window, by identifier.
+    /// The list's visible part in the window, below its bar: a dot lands only on an avatar wholly inside it.
+    @ObservationIgnored var list: CGRect = .null
+    /// The "+" buttons' frames in the window, by identifier: a head's as it was pressed, the toolbar's as it is laid
+    /// out; dropped when one goes.
     @ObservationIgnored private var origins: [String: CGRect] = [:]
+    /// The session whose arrival is under way, from its creation until its moment has ended.
+    @ObservationIgnored private(set) var pending: String?
+    /// The arrival has opened its terminal.
+    @ObservationIgnored private var opened = false
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var signpost: OSSignpostIntervalState?
 
-    /// The toolbar's "+": where a dot sets off when the "+" that opened the sheet is unknown or gone from the screen.
+    /// The toolbar's "+": where a dot sets off when the "+" that opened the sheet is unknown or gone.
     static let toolbarPlus = "new-session"
 
     /// A "+" reports where it is (`.null` once it has gone).
     func origin(_ id: String, frame: CGRect) {
         origins[id] = frame.isNull ? nil : frame
     }
-
-    /// Where a "+" is now, if it is laid out.
-    func origin(of id: String) -> CGRect? { origins[id] }
 
     /// The awaited avatar reports where it is. A row gone meanwhile (`.null`) keeps its last place: the dot still
     /// lands where the row was.
@@ -92,45 +98,50 @@ final class SparkCoordinator {
         target = frame
     }
 
-    /// Whether `id` is the session whose arrival is under way.
+    /// Whether `id`'s avatar is to report where it is.
     func isArriving(_ id: String) -> Bool { id == awaited }
 
-    /// Session `id` has just been created from the sheet. Once the sheet has gone and the new row's avatar shows on
-    /// screen (within 600 ms of now) and `inSight` says the list is there to see, the dot flies from `origin` (the
-    /// "+" that opened the sheet; the toolbar's when that one is gone) and the terminal opens as the ring starts. No
-    /// avatar in time: the terminal opens at once. Reduce Motion (`reduced`): the terminal opens once the sheet has
+    /// Session `id` has just been created from the sheet opened by the "+" `plus` (nil: the toolbar's, a link, a
+    /// head's context menu). When the sheet has gone, if the list is in sight (`inSight`), a "+" is on screen and the
+    /// new row's avatar is wholly in the list's visible part, the dot flies and the terminal opens as the ring starts;
+    /// otherwise the terminal opens then. Reduce Motion (`reduced`): no dot; the terminal opens when the sheet has
     /// gone, and the row, hidden until then, fades in with it. `open` opens it, told whether the spark played.
-    func arrive(_ id: String, from origin: CGRect?, reduced: Bool, inSight: @escaping () -> Bool,
+    func arrive(_ id: String, from plus: String?, reduced: Bool, inSight: @escaping () -> Bool,
                 open: @escaping (_ sparked: Bool) -> Void) {
         cancel()
-        let created = ContinuousClock.now
+        pending = id
         if reduced {
             fading = id
-        } else {
+        } else if inSight(), start(from: plus) != nil {
+            // A spark is possible: the avatar reports its place until the decision.
             awaited = id
         }
+        let possible = awaited != nil
         task = Task { [weak self] in
             try? await Task.sleep(for: SparkTiming.sheetGone)
             guard let self, !Task.isCancelled else { return }
             if reduced {
                 withAnimation(Motion.standard(SparkTiming.fade)) { self.faded = true }
-                open(false)
+                self.opens(open, sparked: false)
                 guard await self.wait(until: SparkTiming.fade, from: 0) else { return }
                 self.finish()
                 return
             }
-            // The row arrives with the computer's next state, usually before the sheet has gone.
-            while self.landing == nil, ContinuousClock.now - created < SparkTiming.rowWait {
-                try? await Task.sleep(for: .milliseconds(20))
-                guard !Task.isCancelled else { return }
+            // Decided now that the sheet has gone: the terminal never opens later than this.
+            if possible, inSight(), let to = self.landing, let from = self.start(from: plus) {
+                await self.fly(id, from: from, to: to, open: open)
+            } else {
+                await self.openWithoutSpark(id, open: open)
             }
-            guard let to = self.landing, let from = self.start(from: origin), inSight() else {
-                self.finish()
-                open(false)
-                return
-            }
-            await self.fly(id, from: from, to: to, open: open)
         }
+    }
+
+    /// The router's open session became `id`. Another session than the arriving one (a row, a notification): the
+    /// arrival gives way. The arriving one before the arrival opened it (its row tapped while the dot flies): the
+    /// moment ends there, with nothing left to open.
+    func terminalOpened(_ id: String) {
+        guard let pending, !(id == pending && opened) else { return }
+        cancel()
     }
 
     /// Stops whatever is under way at once: nothing of it stays on screen, and the terminal it was to open doesn't.
@@ -147,7 +158,7 @@ final class SparkCoordinator {
         guard await wait(until: SparkTiming.ringStart, from: 0) else { return }
         ringing = id
         opening = Opening(session: id, y: (target ?? to).midY)
-        open(true)
+        opens(open, sparked: true)
         guard await wait(until: SparkTiming.flight, from: SparkTiming.ringStart) else { return }
         flight = nil
         guard await wait(until: SparkTiming.ringEnd, from: SparkTiming.flight) else { return }
@@ -156,21 +167,39 @@ final class SparkCoordinator {
         finish()
     }
 
-    /// Sleeps from one moment of the flight to the next (scaled); false once cancelled.
+    /// No dot: the terminal opens now; beside the list, over the placeholder, the column opens in a circle from its
+    /// middle.
+    private func openWithoutSpark(_ id: String, open: (Bool) -> Void) async {
+        if awaited != nil { awaited = nil }
+        if target != nil { target = nil }
+        signpost = MotionSignposts.interval(.newSession)
+        opening = Opening(session: id, y: nil)
+        opens(open, sparked: false)
+        guard await wait(until: SparkTiming.circle, from: 0) else { return }
+        finish()
+    }
+
+    /// Opens the terminal, noting that the arrival did (its own opening never ends it).
+    private func opens(_ open: (Bool) -> Void, sparked: Bool) {
+        opened = true
+        open(sparked)
+    }
+
+    /// Sleeps from one moment of the arrival to the next (scaled); false once cancelled.
     private func wait(until moment: Double, from now: Double) async -> Bool {
         try? await Task.sleep(for: .seconds(Motion.seconds(moment - now)))
         return !Task.isCancelled
     }
 
-    /// The awaited avatar's frame, if its middle is in the window.
+    /// The awaited avatar's frame, if it lies wholly in the list's visible part (not under a bar).
     private var landing: CGRect? {
-        guard let target, window.contains(CGPoint(x: target.midX, y: target.midY)) else { return nil }
+        guard let target, list.contains(target) else { return nil }
         return target
     }
 
     /// The middle of the first "+" on screen: the one that opened the sheet, else the toolbar's.
-    private func start(from origin: CGRect?) -> CGPoint? {
-        [origin, origins[Self.toolbarPlus]].compactMap { $0 }
+    private func start(from plus: String?) -> CGPoint? {
+        [plus.flatMap { origins[$0] }, origins[Self.toolbarPlus]].compactMap { $0 }
             .map { CGPoint(x: $0.midX, y: $0.midY) }
             .first { window.contains($0) }
     }
@@ -183,6 +212,8 @@ final class SparkCoordinator {
         if opening != nil { opening = nil }
         if fading != nil { fading = nil }
         if faded { faded = false }
+        pending = nil
+        opened = false
         if let signpost { MotionSignposts.end(signpost, .newSession) }
         signpost = nil
     }
@@ -256,7 +287,8 @@ private struct SparkDotAt: View, Animatable {
 
 // MARK: Where it leaves and lands
 
-/// A "+" that opens the New session sheet: its frame in the window is kept, as where a dot would set off.
+/// The toolbar's "+": its frame in the window is kept (it moves only with the layout), as where a dot sets off when
+/// the "+" that opened the sheet is unknown or gone.
 private struct SparkOrigin: ViewModifier {
     let id: String
     @Environment(SparkCoordinator.self) private var spark: SparkCoordinator?
@@ -270,29 +302,58 @@ private struct SparkOrigin: ViewModifier {
     }
 }
 
-/// A row's avatar: while its session is the one arriving it reports where it is, and the ring spreads on it.
+/// A head's "+": dims while pressed, as the heads do, and as it is pressed keeps where it is, where the dot of a
+/// session started from its menu sets off. Nothing is read otherwise, so scrolling the list costs nothing.
+struct PlusButtonStyle: ButtonStyle {
+    /// The "+"'s accessibility identifier.
+    let id: String
+
+    func makeBody(configuration: Configuration) -> some View {
+        PlusPress(id: id, pressed: configuration.isPressed) { configuration.label }
+    }
+}
+
+private struct PlusPress<Label: View>: View {
+    let id: String
+    let pressed: Bool
+    @ViewBuilder let label: Label
+    @Environment(SparkCoordinator.self) private var spark: SparkCoordinator?
+
+    var body: some View {
+        label
+            .opacity(pressed ? 0.6 : 1)
+            .animation(Aurora.fast, value: pressed)
+            .background {
+                if pressed {
+                    Color.clear
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                            spark?.origin(id, frame: frame)
+                        }
+                }
+            }
+            .onDisappear { spark?.origin(id, frame: .null) }
+    }
+}
+
+/// A row's avatar: while its session's spark may fly, it reports where it is.
 private struct SparkTarget: ViewModifier {
     let id: String
     @Environment(SparkCoordinator.self) private var spark: SparkCoordinator?
 
     func body(content: Content) -> some View {
-        content
-            .background {
-                if let spark, spark.isArriving(id) {
-                    Color.clear
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-                            spark.avatar(id, frame: frame)
-                        }
-                }
+        content.background {
+            if let spark, spark.isArriving(id) {
+                Color.clear
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                        spark.avatar(id, frame: frame)
+                    }
             }
-            .overlay {
-                if spark?.ringing == id { SparkRing() }
-            }
+        }
     }
 }
 
 /// The ring the dot leaves: a hairline that spreads from the dot's size to 66 pt and fades. Its frame grows (never a
-/// scale), so the line stays 1.5 pt.
+/// scale), so the line stays 1.5 pt; its probe is the ring itself.
 private struct SparkRing: View {
     @State private var spread = false
 
@@ -302,13 +363,14 @@ private struct SparkRing: View {
             .strokeBorder(Aurora.violetSoft, lineWidth: SparkTiming.ringLine)
             .frame(width: size, height: size)
             .opacity(spread ? 0 : 1)
-            .allowsHitTesting(false)
+            .motionProbe("ring")
             .onAppear { withAnimation(Motion.standard(SparkTiming.ring)) { spread = true } }
     }
 }
 
-/// A session row: under Reduce Motion the new session's is hidden while the sheet goes, then fades in. The ring's
-/// probe sits on it too (the avatar is out of accessibility's sight).
+/// A session row: the ring spreads over it around its avatar (where the avatar reports itself, so it moves with the
+/// row; drawn here, where accessibility sees its probe). Under Reduce Motion the new session's row is hidden while
+/// the sheet goes, then fades in.
 private struct SparkArrival: ViewModifier {
     let id: String
     @Environment(SparkCoordinator.self) private var spark: SparkCoordinator?
@@ -317,23 +379,32 @@ private struct SparkArrival: ViewModifier {
         let fading = spark?.fading == id
         content
             .opacity(fading && spark?.faded == false ? 0 : 1)
+            .overlay {
+                if let spark, spark.ringing == id, let avatar = spark.target {
+                    GeometryReader { proxy in
+                        let origin = proxy.frame(in: .global).origin
+                        SparkRing()
+                            .position(x: avatar.midX - origin.x, y: avatar.midY - origin.y)
+                    }
+                    .allowsHitTesting(false)
+                }
+            }
             .motionProbe("arrive", active: fading)
-            .motionProbe("ring", active: spark?.ringing == id)
     }
 }
 
 extension View {
-    /// A "+" that opens New session (`id`, its accessibility identifier): where a new session's dot sets off.
+    /// The toolbar's "+" (`id`, its accessibility identifier): where a new session's dot sets off by default.
     func sparkOrigin(_ id: String) -> some View {
         modifier(SparkOrigin(id: id))
     }
 
-    /// A session row's avatar or tile: where a new session's dot lands and its ring spreads.
+    /// A session row's avatar or tile: where a new session's dot lands.
     func sparkTarget(_ id: String) -> some View {
         modifier(SparkTarget(id: id))
     }
 
-    /// A session row: under Reduce Motion the new session's fades into its place.
+    /// A session row: the new session's ring, and its fade under Reduce Motion.
     func sparkArrival(_ id: String) -> some View {
         modifier(SparkArrival(id: id))
     }
@@ -343,10 +414,11 @@ extension View {
 
 /// Beside the list, a new session's terminal opening in a circle: `cover`, what the column showed before (the
 /// placeholder, or nothing), lies over the terminal but for a circle that grows from the column's leading edge at `y`
-/// (in the window), held closed until the dot has landed. The caller removes it once `opened`: the terminal is
-/// clipped by nothing afterwards, and never resized.
+/// (in the window; nil: the column's middle), held closed while a dot lands (`hold`). The caller removes it once
+/// `opened`: the terminal is clipped by nothing afterwards, and never resized.
 struct SparkCircle<Cover: View>: View {
-    let y: CGFloat
+    let y: CGFloat?
+    let hold: Bool
     let opened: () -> Void
     @ViewBuilder let cover: Cover
     @State private var open = false
@@ -354,7 +426,7 @@ struct SparkCircle<Cover: View>: View {
     var body: some View {
         GeometryReader { proxy in
             let frame = proxy.frame(in: .global)
-            let center = CGPoint(x: 0, y: y - frame.minY)
+            let center = CGPoint(x: 0, y: y.map { $0 - frame.minY } ?? frame.height / 2)
             // Past the farthest corner, with room for what the column draws beyond its safe area.
             let far = hypot(frame.width, max(center.y, frame.height - center.y)) + 80
             cover
@@ -368,9 +440,9 @@ struct SparkCircle<Cover: View>: View {
         }
         .allowsHitTesting(false)
         .onAppear {
-            // Closed while the dot lands (it opens with the ring, 40 ms before the dot is down).
-            let hold = Motion.seconds(SparkTiming.flight - SparkTiming.ringStart)
-            withAnimation(Motion.inOut(SparkTiming.circle).delay(hold)) { open = true } completion: { opened() }
+            // After a dot, closed while it lands (it opens with the ring, 40 ms before the dot is down).
+            let delay = hold ? Motion.seconds(SparkTiming.flight - SparkTiming.ringStart) : 0
+            withAnimation(Motion.inOut(SparkTiming.circle).delay(delay)) { open = true } completion: { opened() }
         }
     }
 }

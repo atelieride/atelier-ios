@@ -36,9 +36,10 @@ struct SessionsStack: View {
         // A new session's dot, over the list and the toolbar alike.
         .overlay { SparkLayer(spark: spark) }
         .environment(spark)
-        // Another session opened while a new one arrives (a tap, a notification): the arrival gives way at once.
+        // A terminal opened while a new session arrives: another session's (a tap, a notification), or the new one's
+        // own row tapped while its dot flies. Going back or closing a terminal is no reason to stop it.
         .onChange(of: router.openSessionID) { _, id in
-            if let arriving = spark.awaited, id != arriving { spark.cancel() }
+            if let id { spark.terminalOpened(id) }
         }
         .sheet(item: Binding(get: { router.sheet }, set: { router.sheet = $0 })) { sheet in
             switch sheet {
@@ -89,10 +90,10 @@ struct SessionsStack: View {
         .sensoryFeedback(.success, trigger: router.toast) { _, new in new != nil }
     }
 
-    /// A session just created from the sheet: its spark from `origin`, then its terminal. On a phone a row the spark
-    /// landed on is entered as a tap enters it: lit through the push, letting go on the way back.
-    private func arrive(_ id: String, from origin: CGRect?) {
-        spark.arrive(id, from: origin, reduced: reduced) {
+    /// A session just created from the sheet opened by the "+" `plus`: its spark, then its terminal. On a phone a row
+    /// the spark landed on is entered as a tap enters it: lit through the push, letting go on the way back.
+    private func arrive(_ id: String, from plus: String?) {
+        spark.arrive(id, from: plus, reduced: reduced) {
             // The list in sight: always beside the terminal; on a phone, with no terminal over it.
             sideBySide || router.listIsBack
         } open: { sparked in
@@ -145,6 +146,8 @@ private struct SplitSessions: View {
     @State private var dissolveTask: Task<Void, Never>?
     /// Where the placeholder's message sits in the window: a new session's circle opens over a copy of it.
     @State private var placeholderFrame: CGRect?
+    /// The new session whose column opens in a circle, as decided when its terminal came (`holdsTerminal` moves on).
+    @State private var circling: String?
     /// The new session whose column has opened in a circle.
     @State private var opened: String?
 
@@ -166,6 +169,7 @@ private struct SplitSessions: View {
                     .motionProbe("elastic", active: springing)
                     .onAppear { holdsTerminal = router.openSessionID != nil }
                     .onChange(of: router.openSessionID) { _, id in
+                        if let id, opensInCircle(id) { circling = id }
                         holdsTerminal = id != nil
                         if id == nil { dissolve() }
                     }
@@ -176,15 +180,24 @@ private struct SplitSessions: View {
         .background(Aurora.bg0.ignoresSafeArea())
     }
 
-    /// A new session's terminal opening in a circle after its spark: what the column showed before covers it, the
-    /// bar included, but for the circle.
+    /// A new session's terminal opening in a circle: what the column showed before covers it, the bar included, but
+    /// for the circle.
     @ViewBuilder private var circle: some View {
-        if let opening = spark.opening, opening.session == router.openSessionID, opened != opening.session {
-            ColumnOpening(y: opening.y, overPlaceholder: holdsTerminal == false, placeholder: placeholderFrame) {
+        if let opening = spark.opening, opening.session == router.openSessionID, opened != opening.session,
+           circling == opening.session || opensInCircle(opening.session) {
+            ColumnOpening(y: opening.y, hold: opening.sparked, overPlaceholder: holdsTerminal == false,
+                          placeholder: placeholderFrame) {
                 opened = opening.session
             }
             .id(opening.session)
         }
+    }
+
+    /// A new session's terminal opens in a circle: always after its spark, and without one over the placeholder. Read
+    /// as the terminal comes, while `holdsTerminal` still says what the column held.
+    private func opensInCircle(_ id: String) -> Bool {
+        guard let opening = spark.opening, opening.session == id else { return false }
+        return opening.sparked || holdsTerminal == false
     }
 
     @ViewBuilder private var column: some View {
@@ -200,11 +213,11 @@ private struct SplitSessions: View {
         }
     }
 
-    /// A new session's terminal opens in a circle after its spark (over the placeholder too); replacing the
+    /// A new session's terminal opens in a circle (after its spark, or over the placeholder); replacing the
     /// placeholder otherwise, a terminal springs in beside the list; between sessions each terminal rises into the
     /// column as one block, at once (nothing is pushed).
     private func entry(for id: String) -> SplitTerminal.Entry {
-        if let opening = spark.opening, opening.session == id { return .circle }
+        if opensInCircle(id) { return .circle }
         return holdsTerminal == false ? .spring : .rise
     }
 
@@ -317,22 +330,26 @@ private struct SplitPlaceholder: View {
 /// The whole terminal column, its bar included, opening in a circle onto a new session's terminal: covered by what
 /// it showed before (the placeholder, its message where it was; or nothing) but for the circle.
 private struct ColumnOpening: View {
-    let y: CGFloat
+    /// The new row's height in the window; nil (no dot flew): the column's middle.
+    let y: CGFloat?
+    /// Closed while the dot lands.
+    let hold: Bool
     /// The placeholder's frame in the window, as last laid out.
     let placeholder: CGRect?
     let opened: () -> Void
     /// Fixed when the circle starts: the column's own bookkeeping moves on at once.
     @State private var overPlaceholder: Bool
 
-    init(y: CGFloat, overPlaceholder: Bool, placeholder: CGRect?, opened: @escaping () -> Void) {
+    init(y: CGFloat?, hold: Bool, overPlaceholder: Bool, placeholder: CGRect?, opened: @escaping () -> Void) {
         self.y = y
+        self.hold = hold
         self.placeholder = placeholder
         self.opened = opened
         _overPlaceholder = State(initialValue: overPlaceholder)
     }
 
     var body: some View {
-        SparkCircle(y: y, opened: opened) {
+        SparkCircle(y: y, hold: hold, opened: opened) {
             ZStack {
                 Aurora.bg0
                 if overPlaceholder, let placeholder {
@@ -401,6 +418,8 @@ struct SessionsView: View {
             .listRowBackground(Color.clear)
         }
         .listStyle(.plain)
+        // Its visible part, below the bar: where a new session's dot may land.
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { spark?.list = $0 }
         .overlay { if isSplit { SelectionGlideOverlay(glide: glide) } }
         .onAppear { selectionOwner = router.openSessionID }
         // Opened or closed other than by a tap here (a notification, a close): the selection follows at once.
@@ -734,10 +753,10 @@ struct SessionsView: View {
             ProjectHeadRow(project: project, dot: dot, folded: folded, canCreate: online,
                            canNewWorkspace: connection.offersWorkspace(in: project)) {
                 toggle(item.foldKey, folded: folded)
-            } newSession: {
-                newSession(NewSessionTarget(project: project.id), from: "plus-\(project.id)")
-            } newTerminal: {
-                newSession(NewSessionTarget(project: project.id, kind: .terminal), from: "plus-\(project.id)")
+            } newSession: { plus in
+                newSession(NewSessionTarget(project: project.id), from: plus)
+            } newTerminal: { plus in
+                newSession(NewSessionTarget(project: project.id, kind: .terminal), from: plus)
             } newWorkspace: {
                 newWorkspace(in: project)
             } closeWindow: {
@@ -756,11 +775,10 @@ struct SessionsView: View {
             WorkspaceHeadRow(group: group, place: place, folded: folded, canCreate: online, canClose: request != nil,
                              canNewActivity: connection.offersActivity(in: project)) {
                 toggle(item.foldKey, folded: folded)
-            } newSession: {
-                newSession(NewSessionTarget(project: project.id, place: place.id), from: "plus-\(place.id)")
-            } newTerminal: {
-                newSession(NewSessionTarget(project: project.id, place: place.id, kind: .terminal),
-                           from: "plus-\(place.id)")
+            } newSession: { plus in
+                newSession(NewSessionTarget(project: project.id, place: place.id), from: plus)
+            } newTerminal: { plus in
+                newSession(NewSessionTarget(project: project.id, place: place.id, kind: .terminal), from: plus)
             } newActivity: {
                 naming = PlaceNaming(project: project, purpose: .newActivity(workspace: place))
             } rename: {
@@ -774,11 +792,10 @@ struct SessionsView: View {
             let request = closeRequest(group, project: project)
             ActivityHeadRow(group: group, place: place, folded: folded, canCreate: online) {
                 toggle(item.foldKey, folded: folded)
-            } newSession: {
-                newSession(NewSessionTarget(project: project.id, place: place.id), from: "plus-\(place.id)")
-            } newTerminal: {
-                newSession(NewSessionTarget(project: project.id, place: place.id, kind: .terminal),
-                           from: "plus-\(place.id)")
+            } newSession: { plus in
+                newSession(NewSessionTarget(project: project.id, place: place.id), from: plus)
+            } newTerminal: { plus in
+                newSession(NewSessionTarget(project: project.id, place: place.id, kind: .terminal), from: plus)
             } rename: {
                 naming = PlaceNaming(project: project, purpose: .rename(place))
             } close: {
@@ -929,10 +946,10 @@ struct SessionsView: View {
         selectionOwner = id
     }
 
-    /// New session for `target`, from the head's "+" `plus`: where its dot sets off once the session is created.
-    private func newSession(_ target: NewSessionTarget, from plus: String) {
+    /// New session for `target`, from the head's "+" `plus` (nil from its context menu): where its dot sets off.
+    private func newSession(_ target: NewSessionTarget, from plus: String?) {
         var target = target
-        target.origin = spark?.origin(of: plus)
+        target.origin = plus
         router.sheet = .newSession(target)
     }
 

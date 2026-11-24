@@ -429,11 +429,10 @@ struct PlusMenu<Items: View>: View {
                 .contentShape(Circle())
         }
         .menuStyle(.button)
-        .buttonStyle(HeadButtonStyle())
+        // Dims while pressed, as the heads do; pressed, it notes where a new session's dot sets off.
+        .buttonStyle(PlusButtonStyle(id: id))
         .accessibilityLabel(label)
         .accessibilityIdentifier(id)
-        // Where a new session started from it sends its dot from.
-        .sparkOrigin(id)
     }
 }
 

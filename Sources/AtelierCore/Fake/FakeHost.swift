@@ -27,6 +27,9 @@ public final class FakeHost {
         public var usageLag: Duration = .zero
         /// How long the "Mac" takes to start a session before it answers `created`.
         public var createLag: Duration = .zero
+        /// How long after answering `created` the new session shows in the state: a computer whose next state comes
+        /// late (its terminal can be opened meanwhile).
+        public var createdStateLag: Duration = .zero
         /// Claude sessions draw as Claude Code's full-screen renderer does, tracking the mouse.
         public var fullScreenClaude = false
         /// A wake-up and an account's limits fall due seconds after the start (`FakeWorld`'s `dueSoon`).
@@ -310,15 +313,29 @@ public final class FakeHost {
             id: "s-new-\(nextSession)", project: project, title: claude ? "New session" : "zsh", claude: claude,
             state: .idle, createdAt: Date().timeIntervalSince1970 * 1000, section: .idle,
             color: FakeWorld.colors[nextSession % FakeWorld.colors.count], account: account)
-        sessions.append(session)
         terminals[session.id] = FakeTerminal(session: session, projectName: projectName(project),
                                                fullScreen: options.fullScreenClaude)
-        if let index = projects.firstIndex(where: { $0.id == project }) { projects[index].open = true }
-        if let place = message["place"] as? String {
-            join(session.id, place: place, project: project)
+        let place = message["place"] as? String
+        let lag = options.createdStateLag
+        guard lag > .zero else {
+            publish(session, place: place)
+            link.deliver(Self.json(["t": "created", "rid": rid, "id": session.id]))
+            broadcastState()
+            return
         }
         link.deliver(Self.json(["t": "created", "rid": rid, "id": session.id]))
-        broadcastState()
+        Task { [weak self] in
+            try? await Task.sleep(for: lag)
+            self?.publish(session, place: place)
+            self?.broadcastState()
+        }
+    }
+
+    /// A new session joins the computer's sessions, its project's window open and, if it was asked for, its place.
+    private func publish(_ session: Session, place: String?) {
+        sessions.append(session)
+        if let index = projects.firstIndex(where: { $0.id == session.project }) { projects[index].open = true }
+        if let place { join(session.id, place: place, project: session.project) }
     }
 
     /// A row joins a place of its project's layout, if that place exists.
