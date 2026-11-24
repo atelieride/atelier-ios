@@ -498,6 +498,44 @@ final class MotionUITests: AtelierUITestCase {
         waitUntil(timeout: 20, { self.isTheOnlyLit("session-s-polish") }, "the fill didn't land back on the first card")
     }
 
+    /// From the placeholder, the terminal springs in beside the list: the moment's probe shows while it does.
+    func testSplitTerminalSpringsIn() {
+        let (polish, _) = launchSplit(scale: 8)
+        polish.tap()
+        waitFor(element("motion-elastic"), timeout: 4)
+        shot("split-spring-mid")
+        waitUntil(timeout: 8, { !self.element("split-placeholder").exists }, "the placeholder stayed")
+        waitUntil(timeout: 8, { !self.element("motion-elastic").exists }, "the spring never ended")
+        waitUntil(timeout: 8, { self.movingProbes.count == 0 }, "the moment never ended")
+        shot("split-spring-landed")
+    }
+
+    /// Switching from one session to another is the rise, not the spring.
+    func testSwitchingSessionsDoesNotSpring() {
+        let (polish, dev) = launchSplit(scale: 10)
+        polish.tap()
+        waitUntil(timeout: 15, { self.movingProbes.count == 0 }, "the first entry never ended")
+        dev.tap()
+        waitFor(element("motion-glide"), timeout: 2)
+        XCTAssertFalse(element("motion-elastic").exists, "switching sessions sprang")
+    }
+
+    /// Closing the open session dissolves back to the placeholder.
+    func testSplitBackToThePlaceholderDissolves() {
+        let (polish, _) = launchSplit(scale: 10)
+        polish.tap()
+        waitUntil(timeout: 15, { self.movingProbes.count == 0 }, "the entry never ended")
+        polish.swipeLeft()
+        waitFor(element("swipe-close-s-polish"))
+        element("swipe-close-s-polish").tap()
+        waitFor(element("close-confirm"))
+        element("close-confirm").tap()
+        waitFor(element("motion-dissolve"), timeout: 2)
+        shot("split-dissolve-mid")
+        waitFor(element("split-placeholder"), timeout: 4)
+        waitUntil(timeout: 8, { self.movingProbes.count == 0 }, "the dissolve never ended")
+    }
+
     /// Beside the list there is no push to wait for: the terminal starts rising into its column at once.
     func testTheSplitTerminalRisesAtOnce() {
         // Ten times slower: had it waited as a phone waits for its push (200 ms), the column would stay empty 2 s.

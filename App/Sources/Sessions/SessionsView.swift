@@ -1,4 +1,5 @@
 import AtelierCore
+import os
 import SwiftUI
 
 /// The sessions and their terminals. Compact width: a stack, the list then a terminal. Regular width (an unfolded
@@ -111,6 +112,11 @@ private struct StackedSessions: View {
 private struct SplitSessions: View {
     @Environment(AppModel.self) private var model
     @Environment(Router.self) private var router
+    /// The terminal has just gone back to the placeholder, which dissolves in.
+    @State private var dissolving = false
+    /// The terminal is springing in: the probe sits on the column, which holds still while the terminal moves.
+    @State private var springing = false
+    @State private var dissolveSignpost: OSSignpostIntervalState?
 
     var body: some View {
         HStack(spacing: 0) {
@@ -122,19 +128,105 @@ private struct SplitSessions: View {
             .frame(width: 390)
             Rectangle().fill(Aurora.line).frame(width: 1).ignoresSafeArea()
             NavigationStack {
-                if let connection = model.selectedConnection, let id = router.openSessionID {
-                    // Each session's terminal rises into the column as one block, at once (nothing is pushed),
-                    // over the column's own colour.
-                    TerminalScreen(connection: connection, sessionID: id)
-                        .enterRise(step: 0, lead: EnterTiming.columnLead)
-                        .background(Aurora.bg0.ignoresSafeArea())
-                        .id(id)
-                } else {
-                    SplitPlaceholder()
-                }
+                column
+                    // Only the placeholder and the terminal trade places through this: a switch between sessions
+                    // keeps the value, so it keeps the terminal's own rise.
+                    .animation(Motion.standard(SplitTiming.dissolve), value: router.openSessionID == nil)
+                    .motionProbe("dissolve", active: dissolving)
+                    .motionProbe("elastic", active: springing)
+                    .onChange(of: router.openSessionID == nil) { _, closed in
+                        if closed { dissolve() }
+                    }
+                    .onChange(of: router.openSessionID) { _, id in holdsTerminal = id != nil }
             }
         }
         .background(Aurora.bg0.ignoresSafeArea())
+    }
+
+    @ViewBuilder private var column: some View {
+        if let connection = model.selectedConnection, let id = router.openSessionID {
+            // From the placeholder the terminal springs in beside the list. A session opened over the placeholder
+            // by a new session is its own moment: pass `springs: false` there once it has one.
+            // Between sessions each terminal rises into the column as one block, at once (nothing is pushed).
+            SplitTerminal(connection: connection, sessionID: id, springs: !holdsTerminal, springing: $springing)
+                .background(Aurora.bg0.ignoresSafeArea())
+                .id(id)
+                .transition(.asymmetric(insertion: .identity, removal: .opacity))
+        } else {
+            SplitPlaceholder()
+                .transition(.opacity)
+        }
+    }
+
+    /// Whether the column holds a terminal. Updated after the view that reads it is made, so a terminal sees the
+    /// value from before it opened: false when it replaces the placeholder.
+    @State private var holdsTerminal = false
+
+    private func dissolve() {
+        dissolving = true
+        dissolveSignpost = MotionSignposts.interval(.split)
+        Task {
+            try? await Task.sleep(for: .seconds(Motion.seconds(SplitTiming.dissolve)))
+            dissolving = false
+            if let state = dissolveSignpost { MotionSignposts.end(state, .split) }
+            dissolveSignpost = nil
+        }
+    }
+}
+
+/// The split terminal column's timings, in milliseconds before `Motion.scale`.
+private enum SplitTiming {
+    static let spring: Double = 520
+    static let fade: Double = 200
+    static let dissolve: Double = 200
+    /// How far to the right the terminal starts.
+    static let distance: CGFloat = 48
+}
+
+/// The terminal in the split's column. Leaving the placeholder (`springs`), it enters from 48 pt to the right on the
+/// elastic curve while it fades in (opacity alone under Reduce Motion); otherwise it rises as one block, as always.
+/// Offset and opacity only: the terminal is never resized.
+private struct SplitTerminal: View {
+    let connection: ComputerConnection
+    let sessionID: String
+    /// Fixed when the terminal appears: the column's own bookkeeping moves on once it has.
+    @State private var springs: Bool
+    @Binding var springing: Bool
+    @Environment(\.motionReduced) private var reduced
+    @State private var arrived: Bool
+    @State private var visible: Bool
+    @State private var signpost: OSSignpostIntervalState?
+
+    init(connection: ComputerConnection, sessionID: String, springs: Bool, springing: Binding<Bool>) {
+        self.connection = connection
+        self.sessionID = sessionID
+        _springs = State(initialValue: springs)
+        _arrived = State(initialValue: !springs)
+        _visible = State(initialValue: !springs)
+        _springing = springing
+    }
+
+    var body: some View {
+        TerminalScreen(connection: connection, sessionID: sessionID)
+            .enterRise(step: 0, lead: EnterTiming.columnLead, if: !springs)
+            .opacity(visible ? 1 : 0)
+            .offset(x: arrived || reduced ? 0 : SplitTiming.distance)
+            .onAppear(perform: spring)
+    }
+
+    private func spring() {
+        guard springs, !arrived else { return }
+        springing = true
+        signpost = MotionSignposts.interval(.split)
+        withAnimation(Motion.elastic(SplitTiming.spring)) { arrived = true }
+        // The fade is quicker than the spring and never overshoots.
+        withAnimation(Motion.standard(SplitTiming.fade)) { visible = true }
+        Task {
+            try? await Task.sleep(for: .seconds(Motion.seconds(SplitTiming.spring)))
+            springing = false
+            if let signpost { MotionSignposts.end(signpost, .split) }
+            signpost = nil
+        }
     }
 }
 

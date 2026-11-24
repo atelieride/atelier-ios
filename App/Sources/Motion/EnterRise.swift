@@ -79,7 +79,7 @@ extension View {
     }
 
     /// `enterRise(step:)` where `rises`; the view as it is otherwise.
-    func enterRise(step: Int, if rises: Bool) -> some View {
-        modifier(EnterRise(step: step, active: rises))
+    func enterRise(step: Int, lead: Double = EnterTiming.pushLead, if rises: Bool) -> some View {
+        modifier(EnterRise(step: step, lead: lead, active: rises))
     }
 }
