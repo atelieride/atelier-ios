@@ -3,7 +3,7 @@ import SwiftUI
 extension EnvironmentValues {
     /// The layer the parts below belong to for the launch's reveal: the lock screen sets `.lock`.
     @Entry var launchLayer: LaunchLayer = .app
-    /// The rise step of a list row, for the parts inside it that rise on their own (a card's content).
+    /// The rise step of a list row, for the parts inside it that rise on their own (over a permission card).
     @Entry var launchStep = 0
 }
 
@@ -74,6 +74,8 @@ private struct LaunchRise: ViewModifier {
 /// while its content rises; otherwise it rises with its row.
 private struct LaunchSurface: ViewModifier {
     let id: String
+    /// Which part of the surface this view is, for a surface drawn across several list rows.
+    let part: String
     let look: LaunchSurfaceLook
     let step: Int?
     @Environment(LaunchCoordinator.self) private var launch: LaunchCoordinator?
@@ -86,9 +88,9 @@ private struct LaunchSurface: ViewModifier {
             // plates need it: afterwards the transform is a constant and nothing runs as the list scrolls.
             .onGeometryChange(for: CGRect.self) { tracks ? $0.frame(in: .global) : .null } action: { frame in
                 guard !frame.isNull else { return }
-                launch?.registerSurface(id, frame: frame, look: look)
+                launch?.registerSurface(id, part: part, frame: frame, look: look)
             }
-            .onDisappear { launch?.unregisterSurface(id) }
+            .onDisappear { launch?.unregisterSurface(id, part: part) }
     }
 }
 
@@ -133,9 +135,10 @@ extension View {
             .background { background().launchSurface(id, look: look, step: step) }
     }
 
-    /// Registers this view (a surface's background) for the plates to land on.
-    func launchSurface(_ id: String, look: LaunchSurfaceLook, step: Int? = nil) -> some View {
-        modifier(LaunchSurface(id: id, look: look, step: step))
+    /// Registers this view (a surface's background) for the plates to land on. A surface drawn across several list
+    /// rows registers each row's `part`: the plates land on their union.
+    func launchSurface(_ id: String, part: String = "", look: LaunchSurfaceLook, step: Int? = nil) -> some View {
+        modifier(LaunchSurface(id: id, part: part, look: look, step: step))
     }
 
     /// Registers this view as the screen's brand mark, for the plates to gather onto.

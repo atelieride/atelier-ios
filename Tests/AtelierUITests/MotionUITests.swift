@@ -78,26 +78,46 @@ final class MotionUITests: AtelierUITestCase {
 
     /// The plates end exactly where the surfaces rest: nothing jumps when the overlay hands over to them.
     func testThePlatesLandExactlyOnTheSurfaces() {
-        launchAnimated(extra: ["-MotionScale", "8"])
-        waitFor(element("motion-launch-opening"), timeout: 12)
-        let targets = (0..<3).map { element("motion-launch-target-\($0)").frame }
-        waitUntil(timeout: 12, { !self.element("motion-launch").exists }, "the launch never left")
-        // Back plate to front: the usage pill, the waiting banner, the first card. The banner's and the card's
-        // elements are their whole list rows, and nothing exposes the surfaces inside them, so these follow
-        // SessionsView's `listRowInsets`: the banner's 4/16, a row's 16 + its indent (14 under a workspace) and the
-        // fake world's spacing (4 above and below a card).
-        let surfaces: [(String, UIEdgeInsets)] = [
-            ("usage-summary", .zero),
-            ("waiting-banner", UIEdgeInsets(top: 4, left: 16, bottom: 4, right: 16)),
-            ("session-s-polish", UIEdgeInsets(top: 4, left: 30, bottom: 4, right: 16)),
-        ]
-        for (target, (id, insets)) in zip(targets, surfaces) {
-            let surface = element(id).frame.inset(by: insets)
-            XCTAssertEqual(target.minX, surface.minX, accuracy: 0.5, "\(id): \(target) vs \(surface)")
-            XCTAssertEqual(target.minY, surface.minY, accuracy: 0.5, "\(id): \(target) vs \(surface)")
-            XCTAssertEqual(target.width, surface.width, accuracy: 0.5, "\(id): \(target) vs \(surface)")
-            XCTAssertEqual(target.height, surface.height, accuracy: 0.5, "\(id): \(target) vs \(surface)")
+        expectThePlatesLandOnTheSurfaces(extra: ["-MotionScale", "8"])
+    }
+
+    /// The list's row (its cell) that holds an element; the element itself when it is the whole row.
+    private func rowFrame(_ id: String) -> CGRect {
+        let cell = app.cells.containing(.any, identifier: id).firstMatch
+        return cell.exists ? cell.frame : element(id).frame
+    }
+
+    /// Plays the launch and checks where the plates land, back plate to front: the usage bars, the waiting banner,
+    /// then the Review activity's band (the rows are flat: no surface of theirs). The targets are read until the
+    /// plates land, since a surface laid out a moment late (the usage comes after the sessions) re-aims them.
+    private func expectThePlatesLandOnTheSurfaces(extra: [String], file: StaticString = #filePath,
+                                                  line: UInt = #line) {
+        launchAnimated(extra: extra)
+        waitFor(element("motion-launch-opening"), timeout: 20, file: file, line: line)
+        var targets: [CGRect] = []
+        while element("motion-launch-opening").exists {
+            let read = (0..<3).map { element("motion-launch-target-\($0)") }.filter(\.exists).map(\.frame)
+            if read.count == 3 { targets = read }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
         }
+        XCTAssertEqual(targets.count, 3, "the plates' targets were never read", file: file, line: line)
+        waitUntil(timeout: 12, { !self.element("motion-launch").exists }, "the launch never left", file: file,
+                  line: line)
+        // Nothing exposes the surfaces inside the list's rows, so these follow SessionsView: the banner's row insets
+        // (4/16); the band's paddings in its rows' backgrounds (24 leading, 12 trailing, 2 above its head), from the
+        // activity's head to its last row, "Snapshot tests for rows".
+        let banner = element("waiting-banner").frame.inset(by: UIEdgeInsets(top: 4, left: 16, bottom: 4, right: 16))
+        let head = rowFrame("activity-a-review"), last = rowFrame("session-s-tests")
+        let band = CGRect(x: head.minX + 24, y: head.minY + 2, width: head.width - 24 - 12,
+                          height: last.maxY - head.minY - 2)
+        let surfaces = [("usage-summary", element("usage-summary").frame), ("waiting-banner", banner),
+                        ("band-a-review", band)]
+        let misses = zip(targets, surfaces).filter { target, surface in
+            [target.minX - surface.1.minX, target.minY - surface.1.minY, target.width - surface.1.width,
+             target.height - surface.1.height].contains { abs($0) > 0.5 }
+        }
+        XCTAssertTrue(misses.isEmpty, misses.map { "\($0.1.0): plate on \($0.0), surface at \($0.1.1)" }
+            .joined(separator: "; "), file: file, line: line)
     }
 
     /// Nothing of the app shows while the plates travel: the toolbar's buttons (glass included) stay under the
@@ -109,11 +129,11 @@ final class MotionUITests: AtelierUITestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(4))
         let opening = XCUIScreen.main.screenshot()
         XCTAssertTrue(element("motion-launch-opening").exists, "the shot came too late")
-        // The first card's far end, which its plate (still near the mark) hasn't reached: nothing of the card's
-        // paint may show there before the plate arrives.
-        let card = element("motion-launch-target-2").frame
-        let farEnd = CGRect(x: card.maxX - 24, y: card.minY, width: 24, height: card.height)
-        XCTAssertLessThan(brightest(opening, in: farEnd), 50, "the card's paint showed before its plate got there")
+        // The front plate's surface (the activity's band), at its far end, which the plate (still near the mark)
+        // hasn't reached: nothing of the band's paint, nor of its rows, may show there before the plate arrives.
+        let surface = element("motion-launch-target-2").frame
+        let farEnd = CGRect(x: surface.maxX - 24, y: surface.minY, width: 24, height: surface.height)
+        XCTAssertLessThan(brightest(opening, in: farEnd), 50, "the surface's paint showed before its plate got there")
         waitUntil(timeout: 20, { !self.element("motion-launch").exists }, "the launch never left")
         let settings = element("open-settings").frame
         let (r, g, b) = pixel(opening, at: CGPoint(x: settings.midX, y: settings.midY))
@@ -135,8 +155,8 @@ final class MotionUITests: AtelierUITestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(4.5))
         let shot = XCUIScreen.main.screenshot()
         XCTAssertTrue(element("motion-launch").exists, "the shot came after the launch's end")
-        // Shown (even mid-rise), the computer's name and the first card's title are bright; hidden, only bg0 and
-        // the card show.
+        // Shown (even mid-rise), the computer's name and the first row's title are bright; hidden, only bg0 shows
+        // (rows are flat).
         for id in ["computer-name", "session-s-polish"] {
             XCTAssertGreaterThan(brightest(shot, in: element(id).frame), 300, "\(id) stayed hidden")
         }
@@ -155,13 +175,13 @@ final class MotionUITests: AtelierUITestCase {
         RunLoop.current.run(until: landed.addingTimeInterval(17))
         XCTAssertTrue(element("motion-launch").exists, "the launch ended before the unlock")
         unlock.tap()
-        // The launch has ended (19.4 s); the first card's turn (step 7) hasn't come.
+        // The launch has ended (19.4 s); the first row's turn (step 7) hasn't come.
         RunLoop.current.run(until: landed.addingTimeInterval(21))
         let ended = XCUIScreen.main.screenshot()
         XCTAssertFalse(element("motion-launch").exists, "the shot came before the launch's end")
-        let card = element("session-s-polish").frame
-        XCTAssertLessThan(brightest(ended, in: card), 90, "the first card snapped into place before its turn")
-        waitUntil(timeout: 20, { self.brightest(XCUIScreen.main.screenshot(), in: card) > 300 }, "the card never rose")
+        let row = element("session-s-polish").frame
+        XCTAssertLessThan(brightest(ended, in: row), 90, "the first row snapped into place before its turn")
+        waitUntil(timeout: 20, { self.brightest(XCUIScreen.main.screenshot(), in: row) > 300 }, "the row never rose")
     }
 
     /// Rows the list lays out once the rise has begun (scrolled in) wait for their turn like the others, rather

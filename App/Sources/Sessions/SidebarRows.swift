@@ -376,16 +376,19 @@ struct SessionRowView: View {
             .accessibilityHint("Opens its terminal")
             .accessibilityAddTraits(selection.current ? .isSelected : [])
             .accessibilityIdentifier("session-\(session.id)")
+            // As the launch lands the row rises (at its list row's step) around its permission card, which stays put
+            // if a plate landed on it.
+            .launchRise()
 
             if session.answerableWait != nil || feedback != nil {
-                PermissionBar(session: session, feedback: feedback, answer: answer)
+                PermissionBar(session: session, feedback: feedback, launchSurface: true, answer: answer)
                     .padding(.leading, RowMetrics.textInset)
                     .padding(.trailing, 10)
                     .padding(.bottom, 10)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .background { RowBackground(fill: selection.fill) }
+        .background { RowBackground(fill: selection.fill).launchRise() }
         .animation(Aurora.medium, value: feedback)
         .animation(Aurora.medium, value: session.answerableWait)
     }
@@ -549,7 +552,13 @@ struct WhoLine: View {
 struct PermissionBar: View {
     let session: Session
     let feedback: AnswerFeedback?
+    /// In the sessions list its card is one of the surfaces the launch's plates land on.
+    var launchSurface = false
     let answer: (PermissionChoice) -> Void
+
+    private static let fill = Aurora.bg0.opacity(0.55)
+    private static let stroke = Aurora.waiting.opacity(0.22)
+    private static let look = LaunchSurfaceLook(radius: Aurora.radius, fills: [fill], stroke: stroke)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -581,9 +590,27 @@ struct PermissionBar: View {
             }
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: Aurora.radius, style: .continuous).fill(Aurora.bg0.opacity(0.55)))
-        .overlay(RoundedRectangle(cornerRadius: Aurora.radius, style: .continuous)
-            .strokeBorder(Aurora.waiting.opacity(0.22), lineWidth: 1))
+        .modifier(PermissionCard(surface: launchSurface ? "permission-\(session.id)" : nil))
+    }
+
+    /// The card under the bar: as the launch lands, the bar rises over it, and it stays put if a plate landed on it.
+    private struct PermissionCard: ViewModifier {
+        let surface: String?
+
+        func body(content: Content) -> some View {
+            if let surface {
+                content.launchRiseContent(surface: surface, look: PermissionBar.look) { card }
+            } else {
+                content.background { card }
+            }
+        }
+
+        private var card: some View {
+            RoundedRectangle(cornerRadius: Aurora.radius, style: .continuous)
+                .fill(PermissionBar.fill)
+                .overlay(RoundedRectangle(cornerRadius: Aurora.radius, style: .continuous)
+                    .strokeBorder(PermissionBar.stroke, lineWidth: 1))
+        }
     }
 
     private var request: some View {

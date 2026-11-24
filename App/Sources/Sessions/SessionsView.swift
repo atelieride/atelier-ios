@@ -613,7 +613,7 @@ struct SessionsView: View {
                 rising(item, step: step)
                     .listRowInsets(EdgeInsets(top: item.spacing.top, leading: 16 + item.indent,
                                               bottom: item.spacing.bottom, trailing: item.band == nil ? 16 : 20))
-                    .listRowBackground(ItemBackground(item: item).listRowRise(step: step))
+                    .listRowBackground(ItemBackground(item: item, step: step))
             }
         }
     }
@@ -622,9 +622,15 @@ struct SessionsView: View {
     /// waiting banner (3), then the rows in order.
     private static let firstRowStep = 4
 
-    /// A row rising as the launch lands, as one: rows are flat, with no surface of their own to stay put.
+    /// A row rising as the launch lands, as one: rows are flat, with no surface of their own to stay put. A Claude
+    /// session raises its parts itself, over its permission card should a plate have landed there.
+    @ViewBuilder
     private func rising(_ item: SidebarItem, step: Int) -> some View {
-        row(item).listRowRise(step: step)
+        if case .row(.session(let session, _)) = item.content, session.claude {
+            row(item).launchStep(step)
+        } else {
+            row(item).listRowRise(step: step)
+        }
     }
 
     @ViewBuilder
@@ -1059,7 +1065,7 @@ struct SidebarItems {
         guard case .activity(let place) = group.head else { return [] }
         let key = "\(connection.id.uuidString)/\(project.id)/\(group.id)"
         let folded = folds[key] ?? !group.startsOpen
-        let band = SidebarItem.Band(color: place.color, edge: .middle)
+        let band = SidebarItem.Band(id: place.id, color: place.color, edge: .middle)
         var items = [SidebarItem(id: "act-\(project.id)-\(group.id)",
                                  content: .activityHead(group, place, project, folded: folded), foldKey: key,
                                  indent: 14, band: band, spacing: (6, 2))]
@@ -1093,6 +1099,8 @@ struct SidebarItem: Identifiable {
 
     struct Band {
         enum Edge { case top, middle, bottom, single }
+        /// The activity's place.
+        let id: String
         let color: Int?
         var edge: Edge
     }
@@ -1105,9 +1113,12 @@ struct SidebarItem: Identifiable {
     var spacing: (top: CGFloat, bottom: CGFloat) = (4, 4)
 }
 
-/// Behind a row: an activity's band in its color, and the guide line of the workspace it sits in.
+/// Behind a row: an activity's band in its color, and the guide line of the workspace it sits in. As the launch
+/// lands they rise with the row (`step`), but a band a plate landed on stays put: each row's part of it registers,
+/// and the plate lands on the whole band.
 private struct ItemBackground: View {
     let item: SidebarItem
+    let step: Int
 
     var body: some View {
         ZStack(alignment: .leading) {
@@ -1117,15 +1128,19 @@ private struct ItemBackground: View {
                     .fill(Aurora.line)
                     .frame(width: 1)
                     .padding(.leading, 16 + 7)
+                    .launchRise(step: step)
             }
             if let band = item.band {
                 // The desktop's band: the activity's color at 8%, a 10 pt radius, no edge.
                 let radius = Aurora.radius
                 let top = band.edge == .top || band.edge == .single ? radius : 0
                 let bottom = band.edge == .bottom || band.edge == .single ? radius : 0
+                let fill = Aurora.projectColor(band.color).opacity(0.08)
                 UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom,
                                        bottomTrailingRadius: bottom, topTrailingRadius: top, style: .continuous)
-                    .fill(Aurora.projectColor(band.color).opacity(0.08))
+                    .fill(fill)
+                    .launchSurface("band-\(band.id)", part: item.id,
+                                   look: LaunchSurfaceLook(radius: radius, fills: [fill], stroke: nil), step: step)
                     .padding(.leading, 16 + 14 - 6)
                     .padding(.trailing, 12)
                     .padding(.top, band.edge == .top || band.edge == .single ? 2 : 0)

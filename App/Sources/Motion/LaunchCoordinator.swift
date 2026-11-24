@@ -70,6 +70,9 @@ final class LaunchCoordinator {
     /// The window in global coordinates, as the overlay measures it.
     @ObservationIgnored var window: CGRect = .zero
     @ObservationIgnored private var surfaces: [String: Surface] = [:]
+    /// Each surface's frame by part: a surface drawn across several list rows (an activity's band, a part behind
+    /// each of its rows) registers every part, and its frame is their union.
+    @ObservationIgnored private var parts: [String: [String: CGRect]] = [:]
     @ObservationIgnored private var marks: [MarkKind: CGRect] = [:]
     @ObservationIgnored private var destination: Destination = .list
     @ObservationIgnored private var isReady = false
@@ -164,11 +167,18 @@ final class LaunchCoordinator {
         isCollecting || (phase == .open && landedOn.contains(id))
     }
 
-    func registerSurface(_ id: String, frame: CGRect, look: LaunchSurfaceLook) {
-        if phase == .open { return retarget(id, frame: frame) }
-        guard isCollecting else { return }
-        surfaces[id] = Surface(id: id, frame: frame, look: look)
+    /// A surface, or one `part` of a surface drawn across several list rows, laid out at `frame` in the window.
+    func registerSurface(_ id: String, part: String = "", frame: CGRect, look: LaunchSurfaceLook) {
+        guard isCollecting || phase == .open else { return }
+        parts[id, default: [:]][part] = frame
+        let whole = Self.union(parts[id] ?? [:])
+        if phase == .open { return retarget(id, frame: whole) }
+        surfaces[id] = Surface(id: id, frame: whole, look: look)
         if awaitingLayout { checkLayout() }
+    }
+
+    private static func union(_ parts: [String: CGRect]) -> CGRect {
+        parts.values.reduce(CGRect.null) { $0.union($1) }
     }
 
     /// A surface the plates are flying to moved: they go to where it is now, still landing on time.
@@ -181,8 +191,15 @@ final class LaunchCoordinator {
         withAnimation(Motion.standard(Double(left))) { ending = .plates(targets) }
     }
 
-    func unregisterSurface(_ id: String) {
-        surfaces[id] = nil
+    /// A surface (or one part of it) left the screen.
+    func unregisterSurface(_ id: String, part: String = "") {
+        parts[id]?[part] = nil
+        if let rest = parts[id], !rest.isEmpty {
+            surfaces[id]?.frame = Self.union(rest)
+        } else {
+            parts[id] = nil
+            surfaces[id] = nil
+        }
     }
 
     func registerMark(_ kind: MarkKind, frame: CGRect) {
