@@ -73,6 +73,7 @@ struct NewSessionSheet: View {
                                     }
                                 }
                             }
+                            .sheetCascade(step: index)
                         }
                     }
                     if !places.isEmpty {
@@ -95,6 +96,7 @@ struct NewSessionSheet: View {
                                             .foregroundStyle(Aurora.text4)
                                     }
                                 }
+                                .sheetCascade(step: index)
                             }
                         }
                         .transition(.opacity)
@@ -166,7 +168,7 @@ struct NewSessionSheet: View {
             }
             .toolbarBackground(Aurora.bg1, for: .navigationBar)
         }
-        .presentationDetents([.medium, .large])
+        .sheetDepth(detents: [.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(Aurora.bg1)
         .presentationCornerRadius(24)

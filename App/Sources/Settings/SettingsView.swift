@@ -16,7 +16,7 @@ struct SettingsView: View {
         NavigationStack {
             List {
                 Section {
-                    ForEach(model.computers) { computer in
+                    ForEach(Array(model.computers.enumerated()), id: \.element.id) { index, computer in
                         ComputerRow(computer: computer, connection: model.connections[computer.id],
                                     selected: computer.id == model.selectedComputerID)
                             .contentShape(Rectangle())
@@ -27,6 +27,7 @@ struct SettingsView: View {
                             .contextMenu {
                                 Button("Unpair", systemImage: "link.badge.minus", role: .destructive) { unpairing = computer }
                             }
+                            .sheetCascade(step: index)
                             .listRowBackground(Aurora.bg2)
                     }
                     Button {
@@ -155,6 +156,7 @@ struct SettingsView: View {
                 Text("This \(UIDevice.current.model) forgets \(computer.name) and its key. You'll need a new code to pair again.")
             }
         }
+        .sheetDepth(detents: [.large])
         .presentationBackground(Aurora.bg1)
         .onAppear { relay = model.relayForCodes }
     }

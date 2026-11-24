@@ -231,6 +231,8 @@ final class Router {
     /// a phone's pop has ended. A set, so a screen told twice that it appeared still counts once.
     private(set) var terminalsOnScreen: Set<UUID> = []
     var sheet: Sheet?
+    /// A sheet is up below full height, the app still showing above it: the sessions screen recedes.
+    var sheetDepth = false
     /// Pairing another computer, over the sessions.
     var pairingAnother = false
     var pairingAnotherPath: [PairingRoute] = []

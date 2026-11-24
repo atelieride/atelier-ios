@@ -26,6 +26,7 @@ struct SessionsStack: View {
             .environment(\.railWidth, insets.trailing - insets.leading >= 40 ? insets.trailing : 0)
             .environment(\.isSplit, split)
         }
+        .recedesBehindSheets()
         .sheet(item: Binding(get: { router.sheet }, set: { router.sheet = $0 })) { sheet in
             switch sheet {
             case .newSession(let target):

@@ -575,4 +575,66 @@ final class MotionUITests: AtelierUITestCase {
         waitUntil(timeout: 10, { self.movingProbes.count == 0 }, "the moment never ended")
         shot("motion-19-split-landed")
     }
+
+    // MARK: Sheets in depth
+
+    /// Opens New session from the bar's "+" (a half-height sheet).
+    private func openNewSession() {
+        waitFor(element("new-session"))
+        waitUntil({ self.element("new-session").isEnabled }, "+ stayed disabled")
+        element("new-session").tap()
+        waitFor(app.buttons["New Session"])
+        app.buttons["New Session"].tap()
+        waitFor(element("new-session-start"))
+    }
+
+    /// A sheet up at half height: the app behind recedes and the sheet's first rows rise in; closing, the app
+    /// returns at once.
+    func testSheetsOpenInDepth() {
+        launch(paired: true, extra: ["-ExposeMotion", "YES", "-MotionScale", "8"])
+        waitFor(element("session-s-polish"), timeout: 10)
+        openNewSession()
+        waitFor(element("motion-cascade"), timeout: 3)
+        waitFor(element("motion-depth"), timeout: 3)
+        waitUntil(timeout: 10, { !self.element("motion-cascade").exists }, "the rows never settled")
+        XCTAssertTrue(element("motion-depth").exists, "the recede ended with the cascade")
+        app.buttons["Cancel"].tap()
+        waitUntil(timeout: 0.5, { !self.element("motion-depth").exists }, "the app stayed receded after the sheet closed")
+    }
+
+    /// At full height iOS recedes the app by itself: nothing is added.
+    func testFullHeightSheetDoesNotRecede() {
+        launch(paired: true, extra: ["-ExposeMotion", "YES", "-MotionScale", "4"])
+        waitFor(element("session-s-polish"), timeout: 10)
+        waitFor(element("open-settings")); element("open-settings").tap()
+        waitFor(element("settings-done"))
+        expectAbsent("motion-depth", for: 1.5)
+    }
+
+    /// Reduce Motion: neither the recede nor the cascade.
+    func testReduceMotionSheetsDoNotRecede() {
+        launch(paired: true, extra: ["-ExposeMotion", "YES", "-MotionScale", "4", "-ReduceMotion", "YES"])
+        waitFor(element("session-s-polish"), timeout: 10)
+        openNewSession()
+        expectAbsent("motion-depth", for: 1.5)
+        XCTAssertFalse(element("motion-cascade").exists)
+    }
+
+    /// Slow motion, eight times: the app mid-recede under the half-height sheet, the rows mid-rise, then the app
+    /// still receding as the sheet goes.
+    func testSheetsSlowMotionShots() {
+        launch(paired: true, extra: ["-ExposeMotion", "YES", "-MotionScale", "8"])
+        waitFor(element("session-s-polish"), timeout: 10)
+        waitFor(element("new-session")); element("new-session").tap()
+        waitFor(app.buttons["New Session"]); app.buttons["New Session"].tap()
+        let opened = Date()
+        waitFor(element("motion-depth"), timeout: 3)
+        shot("motion-20-sheet-recede")
+        RunLoop.current.run(until: opened.addingTimeInterval(3.2))
+        shot("motion-21-sheet-cascade")
+        waitUntil(timeout: 12, { !self.element("motion-cascade").exists }, "the rows never settled")
+        shot("motion-22-sheet-up")
+        app.buttons["Cancel"].tap()
+        shot("motion-23-sheet-closing")
+    }
 }

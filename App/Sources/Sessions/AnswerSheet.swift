@@ -184,13 +184,13 @@ struct AnswerSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if let session = listed ?? seen {
-                        header(session)
+                        header(session).sheetCascade(step: 0)
                     }
                     if phase == .changed {
                         changedCard
                             .transition(.opacity)
                     } else {
-                        requestCard((listed ?? seen)?.permission)
+                        requestCard((listed ?? seen)?.permission).sheetCascade(step: 1)
                     }
                     if case .failed(let message) = phase {
                         Label(message, systemImage: "exclamationmark.triangle.fill")
@@ -226,7 +226,7 @@ struct AnswerSheet: View {
             }
             .toolbarBackground(Aurora.bg1, for: .navigationBar)
         }
-        .presentationDetents([.height(340), .large])
+        .sheetDepth(detents: [.height(340), .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(Aurora.bg1)
         .presentationCornerRadius(24)

@@ -110,9 +110,9 @@ struct PlaceNameSheet: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 14) {
-                whereLine
-                field
-                ForEach(notes, id: \.self) { note in
+                whereLine.sheetCascade(step: 0)
+                field.sheetCascade(step: 1)
+                ForEach(Array(notes.enumerated()), id: \.element) { index, note in
                     Label(note, systemImage: "info.circle")
                         .font(AuroraFont.ui(13.5, relativeTo: .footnote))
                         .foregroundStyle(Aurora.text3)
@@ -121,6 +121,7 @@ struct PlaceNameSheet: View {
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(note)
                         .accessibilityIdentifier("place-name-note")
+                        .sheetCascade(step: index + 2)
                 }
                 Spacer(minLength: 0)
             }
@@ -151,7 +152,7 @@ struct PlaceNameSheet: View {
             }
             .toolbarBackground(Aurora.bg1, for: .navigationBar)
         }
-        .presentationDetents([.height(notes.isEmpty ? 268 : 268 + 44 * CGFloat(notes.count))])
+        .sheetDepth(detents: [.height(notes.isEmpty ? 268 : 268 + 44 * CGFloat(notes.count))])
         .presentationDragIndicator(.visible)
         .presentationBackground(Aurora.bg1)
         .presentationCornerRadius(24)
@@ -261,7 +262,7 @@ struct MoveSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    item
+                    item.sheetCascade(step: 0)
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Workspaces and activities").sectionLabelStyle().padding(.leading, 4)
                         VStack(spacing: 0) {
@@ -269,7 +270,7 @@ struct MoveSheet: View {
                                 if index > 0 {
                                     Divider().overlay(Aurora.lineSoft).padding(.leading, choice.isActivity ? 62 : 44)
                                 }
-                                row(choice)
+                                row(choice).sheetCascade(step: index)
                             }
                         }
                         .background(RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous)
@@ -292,7 +293,7 @@ struct MoveSheet: View {
             }
             .toolbarBackground(Aurora.bg1, for: .navigationBar)
         }
-        .presentationDetents(choices.count > 5 ? [.large] : [.medium, .large])
+        .sheetDepth(detents: choices.count > 5 ? [.large] : [.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(Aurora.bg1)
         .presentationCornerRadius(24)

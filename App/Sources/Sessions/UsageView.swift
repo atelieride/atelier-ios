@@ -161,8 +161,9 @@ struct AccountsUsageSheet: View {
                 let now = context.date.timeIntervalSince1970 * 1000
                 ScrollView {
                     VStack(spacing: 12) {
-                        ForEach(accounts) { account in
+                        ForEach(Array(accounts.enumerated()), id: \.element.id) { index, account in
                             AccountUsageCard(account: account, current: account.id == current, now: now)
+                                .sheetCascade(step: index)
                         }
                         Text("Limits as Atelier last saw them on your computer.")
                             .font(AuroraFont.ui(13, relativeTo: .footnote))
@@ -183,7 +184,7 @@ struct AccountsUsageSheet: View {
             }
             .toolbarBackground(Aurora.bg1, for: .navigationBar)
         }
-        .presentationDetents([.medium, .large])
+        .sheetDepth(detents: [.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(Aurora.bg1)
         .presentationCornerRadius(24)
