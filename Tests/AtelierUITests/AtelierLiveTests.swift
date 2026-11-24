@@ -4,7 +4,8 @@ import XCTest
 /// turns notifications on as a person does after the first pairing, so the app registers for pushes with the Mac.
 /// Then, on the project Atelier prepared (a workspace with an activity, a Claude session waiting for a permission and
 /// a plain terminal): sees the sidebar's arrangement, allows the permission from the row, renames the session, starts
-/// a terminal in the activity, and types in the plain terminal. Skipped unless `ATELIER_LIVE_HANDOFF` names the JSON
+/// a terminal in the activity, types in the plain terminal, then closes the activity from its head's swipe, its rows
+/// moved to the workspace. Skipped unless `ATELIER_LIVE_HANDOFF` names the JSON
 /// file Atelier's side keeps up to date: `{code, link, project, terminal, claude, workspace, activity, rename, host,
 /// text}`. scripts/live-e2e.sh starts everything and passes it (as `TEST_RUNNER_ATELIER_LIVE_HANDOFF`);
 /// `ATELIER_LIVE_PAIR=link` pairs by the QR link.
@@ -152,12 +153,15 @@ final class AtelierLiveTests: XCTestCase {
             waitUntil(timeout: 10, { activity.value as? String == "open" }, "\(current.activity) didn't open")
         }
         let before = rowIDs()
-        app.buttons["New session in \(current.activity)"].firstMatch.tap()
+        // The head's "+" is a menu (a pop-up button to XCUITest): found by its identifier, whatever its type.
+        element("plus-\(activityID)").tap()
+        waitFor(app.buttons["New Terminal"])
+        app.buttons["New Terminal"].tap()
         waitFor(element("new-session-start"))
         let place = element("place-\(activityID)")
         waitFor(place)
         XCTAssertTrue(place.isSelected, "\(current.activity) isn't the chosen place")
-        element("kind-terminal").tap()
+        XCTAssertTrue(element("kind-terminal").isSelected, "the menu didn't choose a terminal")
         shot("phone-7-new-terminal")
         element("new-session-start").tap()
         let opened = element("terminal")
@@ -192,6 +196,27 @@ final class AtelierLiveTests: XCTestCase {
         // Stay in the terminal until Atelier's side has seen the output and the phone's marks: leaving earlier would
         // take the marks away before its screenshot.
         waitForMac("typed")
+
+        // The activity closed from its head's swipe, its rows moved: the terminal started there is in the workspace now.
+        backToList()
+        let head = scrollTo("activity-\(activityID)")
+        let close = element("swipe-close-place-\(activityID)")
+        for _ in 0..<3 where !close.exists {
+            head.swipeLeft()
+            _ = close.waitForExistence(timeout: 2)
+        }
+        waitFor(close)
+        close.tap()
+        let move = element("close-place-move")
+        waitFor(move)
+        XCTAssertTrue(move.label.contains(current.workspace), move.label)
+        shot("phone-10-close-activity")
+        move.tap()
+        waitUntil(timeout: 30, { !self.element("activity-\(activityID)").exists }, "\(current.activity) stayed")
+        XCTAssertTrue(scrollTo("session-\(created[0])").exists)
+        shot("phone-11-activity-closed")
+        mark("phone-closedPlace")
+        waitForMac("closedPlace")
     }
 
     // MARK: Helpers
