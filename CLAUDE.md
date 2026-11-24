@@ -77,6 +77,9 @@ registered the App IDs, the App Group and the iPhone on that team's account, the
 - Command-line builds need `-skipPackagePluginValidation -skipMacroValidation` (SwiftTerm), and tests run with
   `-parallel-testing-enabled NO`: parallel runs clone the simulator.
 - Xcode 27 has no Simulator.app; Device Hub replaced it.
+- App Intent titles, descriptions and phrases can't name an Apple product ("Mac", "iPhone", "Siri"…): App Store
+  Connect refuses the build only after the upload (ITMS-90626, "Upload succeeded" and then nothing in TestFlight).
+  Say "computer"; `testflight.sh`'s check reads the compiled App Intents metadata for them.
 - `xcodebuild test-without-building` passes environment variables to UI tests only with the `TEST_RUNNER_` prefix.
 - A skipped test still exits 0: a live run checks the result bundle that its test really ran and passed.
 - CryptoKit traps on a `Data` slice whose `startIndex` isn't 0: hand it zero-based copies.

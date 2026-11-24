@@ -32,9 +32,10 @@ overrides). The archive and its logs stay in `build/TestFlight/<build>-<commit>/
 
 - **The check before the upload** reads the archive itself: bundle ids (the app's, the notification extension's and the
   widget extension's, each embedded once), the name "Atelier Dev", the build number (the extension's too), the
-  `AppIconDev` set alone in the asset catalog, the two privacy manifests, the signature and the App Group, and none of
-  the Debug build's extras (the ATS exception for local networking, the local network prompt, the fake host and its
-  launch arguments). `scripts/testflight.sh --check <archive>` runs it alone.
+  `AppIconDev` set alone in the asset catalog, the two privacy manifests, the signature and the App Group, App Intent
+  texts (titles, descriptions, phrases) that name no Apple product, "Mac" included, and none of the Debug build's
+  extras (the ATS exception for local networking, the local network prompt, the fake host and its launch arguments).
+  `scripts/testflight.sh --check <archive>` runs it alone.
 - **`--archive-only` asks the Apple account for nothing**: without `-allowProvisioningUpdates` it signs with the
   development certificate and profiles already on this Mac (those `try-local.sh --device` made), and stops if one is
   missing. The full run passes `-allowProvisioningUpdates`, so Xcode can make what distribution needs on the account:

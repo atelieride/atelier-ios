@@ -383,7 +383,7 @@ struct NextRequestIntent: AppIntent {
 struct StartSessionIntent: AppIntent {
     static let title: LocalizedStringResource = "Start a session"
     static let description = IntentDescription(
-        "Starts Claude or a terminal in a project on your Mac, then opens it. Without a project, Atelier asks which.")
+        "Starts Claude or a terminal in a project on your computer, then opens it. Without a project, Atelier asks which.")
     static let openAppWhenRun = true
 
     @Parameter(title: "Project")
@@ -426,7 +426,7 @@ struct StartSessionIntent: AppIntent {
 /// Opens the app on the list, what waits for the person on top: the Needs you control's action.
 struct OpenNeedsYouIntent: AppIntent {
     static let title: LocalizedStringResource = "Show what needs you"
-    static let description = IntentDescription("Opens Atelier on your Mac's sessions, those waiting for you on top.")
+    static let description = IntentDescription("Opens Atelier on your computer's sessions, those waiting for you on top.")
     static let openAppWhenRun = true
 
     @MainActor

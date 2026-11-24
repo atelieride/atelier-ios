@@ -118,6 +118,47 @@ check_archive() {
     plutil -lint -s "$value" >/dev/null 2>&1 || problems+=("no valid privacy manifest at ${value#"$archive/"}")
   done
 
+  # App Store Connect refuses a build whose App Intents name an Apple product, "Mac" included (ITMS-90626, found only
+  # after the upload): every title, description and phrase Shortcuts and Siri show, read from the compiled App Intents
+  # metadata of the app and its extensions. Its localized texts are the objects with a "key" and "alternatives".
+  local apple_words
+  apple_words=$(cat <<'PY'
+import json, os, re, sys
+products = "apple siri iphone ipad ipod mac macbook imac macos ios ipados watchos visionos airpods homepod"
+banned = re.compile(r"\b(" + "|".join(products.split()) + r")\b", re.I)
+found = {}
+def walk(node):
+    if isinstance(node, dict):
+        if isinstance(node.get("key"), str) and isinstance(node.get("alternatives"), list):
+            for text in [node["key"], *[a for a in node["alternatives"] if isinstance(a, str)]]:
+                match = banned.search(text)
+                if match:
+                    found[text] = match.group(0)
+        for child in node.values():
+            walk(child)
+    elif isinstance(node, list):
+        for child in node:
+            walk(child)
+for bundle in sys.argv[1:]:
+    path = os.path.join(bundle, "Metadata.appintents", "extract.actionsdata")
+    if os.path.exists(path):
+        with open(path) as f:
+            walk(json.load(f))
+for text, word in sorted(found.items()):
+    print(f'"{text}" ("{word}")')
+PY
+)
+  if value=$(python3 -I -c "$apple_words" "$app" "$app"/PlugIns/*.appex); then
+    local text
+    while IFS= read -r text; do
+      if [[ -n "$text" ]]; then
+        problems+=("an App Intent text names an Apple product, which App Store Connect refuses (ITMS-90626): $text")
+      fi
+    done <<<"$value"
+  else
+    problems+=("the App Intents metadata couldn't be read")
+  fi
+
   # Signed for the team, with push in the app and the App Group in the app and every extension.
   codesign --verify --strict --deep "$app" 2>/dev/null || problems+=("the app's signature doesn't verify")
   signed_team=$(codesign -dv "$app" 2>&1 | sed -n 's/^TeamIdentifier=//p' || true)
