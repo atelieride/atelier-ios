@@ -94,6 +94,9 @@ registered the App IDs, the App Group and the iPhone on that team's account, the
   and its text as the label.
 - An `Image(systemName:)` carries its symbol's name as its accessibility identifier, even with `accessibilityHidden`: a
   symbol named like a screen's identifier (`terminal`) passes for that screen in UI tests. Pick another symbol.
+- A `TimelineView` that must redraw at a given moment (a wake-up, a limit's reset) uses `MomentsSchedule`
+  (`RowParts.swift`): a steady tick plus the moments. `.explicit([future])` renders with the future date at once, and a
+  short custom list of dates didn't fire its last entry in a list row.
 - `return` followed by an expression on the next line returns that expression: a deliberate break of a `Void` function
   (to watch a test fail) needs `if true { return }`.
 - The app lock's UI tests switch it with launch arguments: `-FakeHostAppLock`, `-FakeAuthentication`,
