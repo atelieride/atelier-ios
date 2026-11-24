@@ -27,6 +27,8 @@ public final class FakeHost {
         public var usageLag: Duration = .zero
         /// How long the "Mac" takes to start a session before it answers `created`.
         public var createLag: Duration = .zero
+        /// Claude sessions draw as Claude Code's full-screen renderer does, tracking the mouse.
+        public var fullScreenClaude = false
         public init() {}
     }
 
@@ -68,7 +70,8 @@ public final class FakeHost {
         currentWaits = world.staleWaits
         noPlainYes = world.noPlainYes
         for session in sessions {
-            terminals[session.id] = FakeTerminal(session: session, projectName: projectName(session.project))
+            terminals[session.id] = FakeTerminal(session: session, projectName: projectName(session.project),
+                                               fullScreen: options.fullScreenClaude)
         }
     }
 
@@ -297,7 +300,8 @@ public final class FakeHost {
             state: .idle, createdAt: Date().timeIntervalSince1970 * 1000, section: .idle,
             color: FakeWorld.colors[nextSession % FakeWorld.colors.count], account: account)
         sessions.append(session)
-        terminals[session.id] = FakeTerminal(session: session, projectName: projectName(project))
+        terminals[session.id] = FakeTerminal(session: session, projectName: projectName(project),
+                                               fullScreen: options.fullScreenClaude)
         if let index = projects.firstIndex(where: { $0.id == project }) { projects[index].open = true }
         if let place = message["place"] as? String {
             join(session.id, place: place, project: project)
@@ -376,7 +380,8 @@ public final class FakeHost {
             state: .idle, createdAt: Date().timeIntervalSince1970 * 1000, section: .idle, color: resumable.color,
             starting: true, detail: "Starting…", account: resumable.account)
         sessions.append(session)
-        terminals[session.id] = FakeTerminal(session: session, projectName: projectName(resumable.project))
+        terminals[session.id] = FakeTerminal(session: session, projectName: projectName(resumable.project),
+                                               fullScreen: options.fullScreenClaude)
         // As on the Mac, a closed window opens for it.
         if let index = projects.firstIndex(where: { $0.id == resumable.project }) { projects[index].open = true }
         // The resumed session stays where its resumable was.

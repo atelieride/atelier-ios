@@ -15,9 +15,9 @@ final class AtelierUITests: XCTestCase {
 
     /// `appLock`: the lock stays on, answered by the stand-in for Face ID (it cancels the lock screen's own ask and
     /// approves a tap on Unlock), and it locks again after a second in the background instead of a minute.
-    private func launch(paired: Bool, notifications: Bool = false, appLock: Bool = false) {
+    private func launch(paired: Bool, notifications: Bool = false, appLock: Bool = false, arguments: [String] = []) {
         app = XCUIApplication()
-        app.launchArguments = ["-UseFakeHost", "YES", "-FakeHostFast", "YES"]
+        app.launchArguments = ["-UseFakeHost", "YES", "-FakeHostFast", "YES"] + arguments
         if paired { app.launchArguments += ["-FakeHostPaired", "YES"] }
         if !notifications { app.launchArguments += ["-DisableNotifications", "YES"] }
         if appLock {
@@ -94,8 +94,8 @@ final class AtelierUITests: XCTestCase {
         for _ in 0..<6 { list.swipeDown(velocity: .fast) }
     }
 
-    private func openSessions() {
-        launch(paired: true)
+    private func openSessions(arguments: [String] = []) {
+        launch(paired: true, arguments: arguments)
         waitFor(element("session-s-polish"), timeout: 10)
         waitUntil({ self.element("connection-status").label.contains("Online") }, "not online")
         // A folded iPhone Duo: the trailing safe area holds the system's status column, and the toolbar's actions
@@ -609,6 +609,49 @@ final class AtelierUITests: XCTestCase {
             XCTAssertTrue(element("toggle-keyboard").exists)
         }
         shot("21-terminal-working")
+    }
+
+    /// Full-screen Claude Code tracks the mouse, so the phone scrolls it with wheel notches. A drag that stops before
+    /// the finger lifts moves it by the finger's travel; a flick keeps it gliding after the lift, as a list does.
+    func testFlickGlidesFullScreenClaude() {
+        openSessions(arguments: ["-FakeHostFullScreenClaude", "YES"])
+        scrollTo("session-s-refactor").tap()
+        let terminal = element("terminal")
+        waitFor(terminal)
+        waitUntil({ (terminal.value as? String)?.contains("#400") == true }, "the transcript's end isn't on screen")
+        let firstLine = { () -> Int in
+            guard let text = terminal.value as? String,
+                  let match = text.firstMatch(of: /#(\d{3})/) else { return 0 }
+            return Int(match.1) ?? 0
+        }
+        /// The first line once the screen has stopped moving.
+        let settledLine = { () -> Int in
+            var line = firstLine()
+            for _ in 0..<30 {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+                let now = firstLine()
+                if now == line { break }
+                line = now
+            }
+            return line
+        }
+        let start = terminal.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+        let end = start.withOffset(CGVector(dx: 0, dy: 160))
+
+        let before = settledLine()
+        start.press(forDuration: 0.1, thenDragTo: end, withVelocity: XCUIGestureVelocity(300),
+                    thenHoldForDuration: 0.6)
+        let afterDrag = settledLine()
+        let dragged = before - afterDrag
+        // Down the screen is back toward earlier lines, about one line per line height of travel.
+        XCTAssertGreaterThanOrEqual(dragged, 5, "a slow drag didn't scroll back")
+        XCTAssertLessThanOrEqual(dragged, 16, "a slow drag that stopped before the lift still glided")
+
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: XCUIGestureVelocity(2500),
+                    thenHoldForDuration: 0)
+        let flicked = afterDrag - settledLine()
+        XCTAssertGreaterThan(flicked, dragged * 2 + 5, "a flick stopped with the finger (\(flicked) vs \(dragged))")
+        shot("24-terminal-full-screen-glide")
     }
 
     func testFitToDevice() {

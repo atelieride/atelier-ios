@@ -3,9 +3,12 @@ import UIKit
 import UniformTypeIdentifiers
 
 /// SwiftTerm's terminal in Aurora colors and JetBrains Mono, pasting through `UIPasteControl` (no paste prompt),
-/// and reading its visible text to VoiceOver.
+/// scrolling a program that tracks the mouse as a list scrolls (`ProgramScroll`), and reading its visible text to
+/// VoiceOver.
 final class AtelierTerminalView: TerminalView {
     static let fontSize: CGFloat = 13
+    /// Set before SwiftTerm's own setup, which adds its recognizers through `addGestureRecognizer`.
+    private let programScroll = ProgramScroll()
 
     init() {
         // A steady caret: calmer on a phone, no endless animation (programs may still ask for a blinking one).
@@ -20,6 +23,7 @@ final class AtelierTerminalView: TerminalView {
         ])
         accessibilityIdentifier = "terminal"
         accessibilityLabel = "Terminal"
+        programScroll.attach(to: self)
     }
 
     @available(*, unavailable)
@@ -60,6 +64,25 @@ final class AtelierTerminalView: TerminalView {
         0x646285, 0xFDA4AF, 0x6EE7B7, 0xFDE68A, 0x93C5FD, 0xF9A8D4, 0x7DD3FC, 0xEEEDFF,
     ].map { hex in
         SwiftTerm.Color(red8: UInt16((hex >> 16) & 0xFF), green8: UInt16((hex >> 8) & 0xFF), blue8: UInt16(hex & 0xFF))
+    }
+
+    // MARK: Scrolling
+
+    /// SwiftTerm adds its one-finger wheel when a program starts tracking the mouse: it waits for ours.
+    override func addGestureRecognizer(_ recognizer: UIGestureRecognizer) {
+        super.addGestureRecognizer(recognizer)
+        programScroll.adopt(recognizer)
+    }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let hit = super.hitTest(point, with: event)
+        if hit != nil, event?.type == .touches { programScroll.touchedDown() }
+        return hit
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil { programScroll.stopGlide() }
     }
 
     // MARK: Paste

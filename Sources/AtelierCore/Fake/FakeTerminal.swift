@@ -2,10 +2,12 @@
 import Foundation
 
 /// One fake terminal: a few lines of history, a prompt, and a line editor that echoes what's typed. Enough to see
-/// the terminal screen, type into it and watch it redraw at another size.
+/// the terminal screen, type into it and watch it redraw at another size. A full-screen Claude draws as Claude Code's
+/// full-screen renderer does: the alternate screen, the mouse tracked, a long transcript scrolled by the wheel.
 @MainActor
 final class FakeTerminal {
     let claude: Bool
+    let fullScreen: Bool
     var size = TerminalSize(cols: 80, rows: 24)
     private var history: [String]
     private var line = ""
@@ -22,10 +24,23 @@ final class FakeTerminal {
     private static let bold = "\u{1b}[1m"
     private static let reset = "\u{1b}[0m"
 
-    init(session: Session, projectName: String) {
+    /// The full-screen transcript, and how many lines the wheel moved it back from its end.
+    private var transcript: [String] = []
+    private var scrolledBack = 0
+
+    init(session: Session, projectName: String, fullScreen: Bool = false) {
         claude = session.claude
+        self.fullScreen = fullScreen && session.claude
         self.projectName = projectName
         history = Self.opening(for: session)
+        if self.fullScreen {
+            // Numbered lines a test reads back to know how far the screen moved.
+            transcript = (1...400).map { n in
+                let number = String(format: "#%03d", n)
+                return n % 4 == 0 ? "\(Self.dim)\(number)   ⎿  Updated docs/sidebar.md\(Self.reset)"
+                    : "\(Self.dim)\(number)\(Self.reset) \(Self.violet)⏺\(Self.reset) Step \(n) of the docs pass."
+            }
+        }
     }
 
     private var prompt: String {
@@ -34,11 +49,27 @@ final class FakeTerminal {
 
     /// The whole screen, as a `snapshot` or a redraw after a resize.
     func screen() -> String {
+        // The alternate screen, then mouse tracking (1000) reported as SGR (1006), as Claude Code's renderer asks.
+        if fullScreen { return "\u{1b}[?1049h\u{1b}[?1000h\u{1b}[?1006h" + frame() }
         var out = "\(Self.reset)\u{1b}[H\u{1b}[2J\u{1b}[3J"
         let lines = (claude ? banner() : []) + history
         // No history: the prompt goes on the first row.
         out += lines.map { $0 + "\r\n" }.joined()
         out += prompt + line.replacingOccurrences(of: "\n", with: "\r\n  ")
+        return out
+    }
+
+    /// The full-screen picture: the transcript's visible part, a rule, the prompt.
+    private func frame() -> String {
+        let visible = max(size.rows - 2, 1)
+        scrolledBack = min(max(scrolledBack, 0), max(transcript.count - visible, 0))
+        let first = max(transcript.count - visible - scrolledBack, 0)
+        var out = "\(Self.reset)\u{1b}[H\u{1b}[2J"
+        for (row, text) in transcript[first..<min(first + visible, transcript.count)].enumerated() {
+            out += "\u{1b}[\(row + 1);1H" + text
+        }
+        out += "\u{1b}[\(visible + 1);1H\(Self.dim)\(String(repeating: "─", count: max(min(size.cols, 80), 1)))\(Self.reset)"
+        out += "\u{1b}[\(visible + 2);1H" + prompt + line
         return out
     }
 
@@ -58,10 +89,20 @@ final class FakeTerminal {
     func type(_ text: String) -> String {
         var out = ""
         var scalars = Array(text.unicodeScalars)[...]
+        var wheeled = false
         while let scalar = scalars.popFirst() {
             switch scalar {
             case "\u{1b}":
-                if scalars.first == "\r" {
+                if fullScreen, scalars.starts(with: ["[", "<"] as [Unicode.Scalar]) {
+                    // An SGR mouse report, ESC [ < button ; col ; row M: 64 is the wheel up, 65 down (the
+                    // modifier bits 4, 8 and 16 aside). A notch moves the transcript one line.
+                    scalars.removeFirst(2)
+                    var report = ""
+                    while let next = scalars.popFirst(), next != "M", next != "m" { report.unicodeScalars.append(next) }
+                    let button = report.split(separator: ";").first.flatMap { Int($0) }.map { $0 & ~(4 | 8 | 16) }
+                    if button == 64 { scrolledBack += 1 } else if button == 65 { scrolledBack -= 1 }
+                    wheeled = true
+                } else if scalars.first == "\r" {
                     // ESC CR: a newline inside the prompt (Shift+Return in Claude Code).
                     scalars.removeFirst()
                     line += "\n"
@@ -91,12 +132,19 @@ final class FakeTerminal {
                 }
             }
         }
-        return out
+        return wheeled ? out + frame() : out
     }
 
     private func submit() -> String {
         let command = line
         line = ""
+        if fullScreen {
+            // The prompt and its reply join the transcript, which follows its end again.
+            transcript.append(prompt + command)
+            transcript.append(contentsOf: claudeReply(command))
+            scrolledBack = 0
+            return frame()
+        }
         history.append(prompt + command.replacingOccurrences(of: "\n", with: "\r\n  "))
         let reply = claude ? claudeReply(command) : shellReply(command)
         history.append(contentsOf: reply)

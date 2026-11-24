@@ -80,6 +80,10 @@ registered the App IDs, the App Group and the iPhone on that team's account, the
 - CryptoKit traps on a `Data` slice whose `startIndex` isn't 0: hand it zero-based copies.
 - Keep `AtelierTerminalView` non-opaque: SwiftTerm clears each frame to transparent, and an opaque view paints that
   black.
+- SwiftTerm turns a one-finger drag over a program that tracks the mouse (full-screen Claude Code) into wheel notches
+  that stop dead with the finger. `ProgramScroll` takes that drag instead, with a list's glide; SwiftTerm's own pan
+  waits for it, found as the only pan limited to one touch. A SwiftTerm update can change that:
+  `testFlickGlidesFullScreenClaude` catches it (`-FakeHostFullScreenClaude YES` draws the fake Claude full screen).
 - The terminal caret is steady: with a blinking one the app never goes idle and XCTest waits 60 s per keystroke.
 - Fake-host markers the UI tests type or search for contain no I, L or O: they normalise to 1 and 0.
 - The core's `Layout` type clashes with SwiftUI's: write `AtelierCore.Layout` in the app.
