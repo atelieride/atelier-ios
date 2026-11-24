@@ -9,7 +9,7 @@ public struct PairingRequest: Sendable, Equatable {
     public var relay: RelayEndpoint
     /// QR `k`: the handshake aborts unless the host presents this key.
     public var pinnedHostKey: Data?
-    /// QR `n`, shown until the host says its own name.
+    /// QR `n`, shown until `welcome` names the computer.
     public var hostName: String?
 
     public init(code: PairingCode, relay: RelayEndpoint, pinnedHostKey: Data? = nil, hostName: String? = nil) {
@@ -89,7 +89,7 @@ public final class PairingFlow: Identifiable {
     public var computerName: String? {
         if case .confirming(let name?) = phase { return name }
         if case .paired(let computer) = phase { return computer.name }
-        return hello?.name ?? request.hostName
+        return hello?.givenName ?? request.hostName
     }
 
     public func start() {
@@ -137,7 +137,8 @@ public final class PairingFlow: Identifiable {
         case .secured(let hello, let hostKey):
             self.hello = hello
             self.hostKey = hostKey
-            phase = .confirming(computerName: hello.name.isEmpty ? request.hostName : hello.name)
+            // Atelier names nothing in the handshake (only hosts before that did): the QR code's name, if any.
+            phase = .confirming(computerName: hello.givenName ?? request.hostName)
             let timeout = approvalTimeout
             approvalTask = Task { [weak self] in
                 try? await Task.sleep(for: timeout)
@@ -151,7 +152,7 @@ public final class PairingFlow: Identifiable {
             }
             let now = Date()
             let computer = PairedComputer(
-                id: UUID(), name: host.name.isEmpty ? (hello?.name ?? request.hostName ?? "Computer") : host.name,
+                id: UUID(), name: host.name.isEmpty ? (hello?.givenName ?? request.hostName ?? "Computer") : host.name,
                 platform: host.platform ?? hello?.platform, roomId: room, relay: request.relay, hostKey: hostKey,
                 pairedAt: now, lastConnectedAt: now)
             approvalTask?.cancel()

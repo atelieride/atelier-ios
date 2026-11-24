@@ -188,6 +188,21 @@ struct SecureChannelTests {
         #expect(throws: SecureChannelError.noise(.decryptionFailed)) { try device.receive(message2) }
     }
 
+    @Test("a host hello that names nothing, or no payload at all, still secures the channel",
+          arguments: [#"{"v":1,"name":""}"#, #"{"v":1}"#, ""])
+    func namelessHello(payload: String) throws {
+        let kind = SecureChannelKind.device(roomId: Self.room)
+        let device = try Self.device(kind)
+        let responder = try NoiseHandshakeState(pattern: .xx, role: .responder, prologue: kind.prologue, staticKey: .init())
+        _ = try responder.readMessage(try device.start())
+        let outputs = try device.receive(try responder.writeMessage(payload: Data(payload.utf8)))
+        guard outputs.count == 2, case .established(let hello, _) = outputs[1] else {
+            Issue.record("not established: \(outputs)")
+            return
+        }
+        #expect(hello.givenName == nil)
+    }
+
     @Test("an unreadable host hello closes the channel")
     func badHello() throws {
         let kind = SecureChannelKind.device(roomId: Self.room)

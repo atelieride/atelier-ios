@@ -130,8 +130,11 @@ struct PairingView: View {
             switch flow.phase {
             case .waitingForComputer:
                 "Keep Atelier open on it, with the pairing sheet showing."
-            case .confirming(let name):
-                "On \(name ?? "your computer"), choose Allow to pair this \(UIDevice.current.model)."
+            case .confirming(let name?):
+                "On \(name), choose Allow to pair this \(UIDevice.current.model)."
+            case .confirming:
+                // A typed code: the computer is named only once it allows this device.
+                "In Atelier, choose Allow to pair this \(UIDevice.current.model)."
             default:
                 "Reaching \(flow.computerName ?? "your computer") through the relay."
             }

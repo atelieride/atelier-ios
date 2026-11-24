@@ -36,8 +36,9 @@ final class ScriptedLink: HostLink, Sendable {
     /// What a healthy device channel says first.
     func comeOnline(name: String = "Studio") {
         emit(.hostPresence(online: true))
-        emit(.secured(HostHello(name: name, app: "2.4.0", platform: "darwin"), hostKey: Data(repeating: 9, count: 32)))
-        host(.welcome(host: HostInfo(name: name, platform: "darwin"), room: nil))
+        // As Atelier does: the handshake names nothing, welcome names the computer.
+        emit(.secured(HostHello(name: ""), hostKey: Data(repeating: 9, count: 32)))
+        host(.welcome(host: HostInfo(name: name, platform: "darwin", app: "2.4.0"), room: nil))
     }
 
     var sent: [DeviceMessage] { state.withLock { $0.sent } }

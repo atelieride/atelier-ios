@@ -175,9 +175,9 @@ public final class SecureChannel {
             guard let hostKey = handshake.remoteStaticKey else { throw fail(.noise(.invalidKey)) }
             // Pinning before message 3: a host that isn't the expected one never learns this device's key.
             if let pin = configuration.pinnedHostKey, pin != hostKey { throw fail(.hostKeyMismatch) }
-            guard let hello = try? JSONDecoder().decode(HostHello.self, from: payload) else {
-                throw fail(.invalidHostHello)
-            }
+            // Message 2 names nothing now (protocol §5): no payload at all is as good as `{"v":1,"name":""}`.
+            let hello = payload.isEmpty ? HostHello(v: nil) : try? JSONDecoder().decode(HostHello.self, from: payload)
+            guard let hello else { throw fail(.invalidHostHello) }
             let message3 = try handshake.writeMessage(payload: configuration.deviceHello.payload())
             transport = try handshake.split()
             phase = .established

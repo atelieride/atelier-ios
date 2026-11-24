@@ -121,6 +121,8 @@ final class AtelierUITests: XCTestCase {
         pair.tap()
 
         waitFor(app.staticTexts["Confirm on your computer"])
+        // A typed code names no computer, and the handshake doesn't either: the name comes once Allow is chosen.
+        XCTAssertTrue(app.staticTexts["In Atelier, choose Allow to pair this iPhone."].exists)
         shot("04-pairing-confirm")
         // "Paired" shows for about a second, too short to rely on under load: check where it leads.
         waitFor(element("computer-name"), timeout: 15)

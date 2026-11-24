@@ -76,7 +76,8 @@ public final class FakeHost {
         projects.first { $0.id == id }?.name ?? "project"
     }
 
-    var hello: HostHello { HostHello(name: name, app: "2.4.0", platform: "darwin") }
+    /// What Atelier says in the handshake: nothing of itself (`welcome` names it).
+    var hello: HostHello { HostHello(name: "") }
 
     func register(_ link: FakeHostLink) {
         links.removeAll { $0.link == nil }
@@ -536,7 +537,7 @@ public final class FakeHostLink: HostLink {
             } else {
                 self.continuation.yield(.hostPresence(online: true))
                 self.secure()
-                self.deliver(FakeHost.json(["t": "welcome", "host": ["name": self.host.name, "platform": "darwin"]]))
+                self.deliver(FakeHost.json(["t": "welcome", "host": ["name": self.host.name, "platform": "darwin", "app": "2.4.0"]]))
                 self.sendState()
             }
         }
@@ -573,7 +574,7 @@ public final class FakeHostLink: HostLink {
             finish(.relay(code: 4410))
             return
         }
-        deliver(FakeHost.json(["t": "welcome", "host": ["name": host.name, "platform": "darwin"], "room": FakeHost.roomId]))
+        deliver(FakeHost.json(["t": "welcome", "host": ["name": host.name, "platform": "darwin", "app": "2.4.0"], "room": FakeHost.roomId]))
         sendState()
     }
 

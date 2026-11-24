@@ -14,7 +14,7 @@ final class TestHostChannel {
     private(set) var deviceKey: Data?
 
     init(kind: SecureChannelKind, hostStatic: Curve25519.KeyAgreement.PrivateKey = .init(),
-         hello: HostHello = HostHello(name: "Studio Mac", app: "2.4.0", platform: "darwin"),
+         hello: HostHello = HostHello(name: ""),
          prologueID: String? = nil) throws {
         self.hostStatic = hostStatic
         self.hello = hello

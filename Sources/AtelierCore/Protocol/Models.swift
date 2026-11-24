@@ -595,14 +595,17 @@ struct Lossy<Element: Decodable>: Decodable {
     }
 }
 
-/// `welcome.host`.
+/// `welcome.host`: who the computer is, said only once this device is let in.
 public struct HostInfo: Codable, Sendable, Hashable {
     public var name: String
     public var platform: String?
+    /// Atelier's version on the computer.
+    public var app: String?
 
-    public init(name: String, platform: String?) {
+    public init(name: String, platform: String?, app: String? = nil) {
         self.name = name
         self.platform = platform
+        self.app = app
     }
 }
 

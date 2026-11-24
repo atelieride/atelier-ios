@@ -1,19 +1,24 @@
 import Foundation
 
-/// The payload of handshake message 2 (protocol §5): who the host is.
+/// The payload of handshake message 2 (protocol §5). It goes before the host knows this device, so Atelier says nothing
+/// of itself there (`{"v":1,"name":""}`, or no payload at all): who the computer is comes in `welcome`. Hosts before
+/// that put their name, version and platform here.
 public struct HostHello: Codable, Sendable, Equatable {
     public var v: Int?
-    public var name: String
+    public var name: String?
     public var app: String?
     /// `darwin` or `win32` today; kept as a string so a new platform doesn't break the channel.
     public var platform: String?
 
-    public init(v: Int? = 1, name: String, app: String?, platform: String?) {
+    public init(v: Int? = 1, name: String? = nil, app: String? = nil, platform: String? = nil) {
         self.v = v
         self.name = name
         self.app = app
         self.platform = platform
     }
+
+    /// The name an older host gave in the handshake, if it gave one.
+    public var givenName: String? { name.flatMap { $0.isEmpty ? nil : $0 } }
 }
 
 /// The payload of handshake message 3 (protocol §5): who this device is.

@@ -147,7 +147,7 @@ struct InteropVectorTests {
                 continue
             }
             #expect(message3.hex == messages[2].ciphertext, "\(vector.kind) device hello, byte for byte")
-            #expect(hostHello == HostHello(name: "Studio Mac", app: "0.3.0", platform: "darwin"))
+            #expect(hostHello == HostHello(name: ""), "\(vector.kind): message 2 names nothing")
             #expect(hostKey.hex == vector.responderStaticPublic)
 
             var received: [HostMessage] = []
@@ -166,7 +166,7 @@ struct InteropVectorTests {
             #expect(received.first.map { if case .welcome = $0 { true } else { false } } == true,
                     "\(vector.kind): welcome first")
             if vector.kind == "pair" {
-                #expect(received.first == .welcome(host: HostInfo(name: "Studio Mac", platform: "darwin"),
+                #expect(received.first == .welcome(host: HostInfo(name: "Studio Mac", platform: "darwin", app: "0.3.0"),
                                                    room: document.room.id))
                 #expect(received.contains(.snapshot(id: "t1", cols: 80, rows: 24, data: "\u{1b}[1mhello\u{1b}[0m\r\n$ ")),
                         "the fragmented snapshot reassembles")

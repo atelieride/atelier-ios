@@ -14,6 +14,9 @@ struct MessageCodingTests {
                 == .welcome(host: HostInfo(name: "Studio", platform: "darwin"), room: "abc"))
         #expect(try Self.decode(#"{"t":"welcome","host":{"name":"Studio","platform":"win32"}}"#)
                 == .welcome(host: HostInfo(name: "Studio", platform: "win32"), room: nil))
+        let welcome = try Self.decode(#"{"t":"welcome","host":{"name":"Studio","platform":"darwin","app":"0.3.0"}}"#)
+        guard case .welcome(let host, _) = welcome else { Issue.record("not a welcome: \(welcome)"); return }
+        #expect(host.app == "0.3.0")
     }
 
     @Test("denied and bye reasons, known and new")
@@ -361,5 +364,10 @@ struct MessageCodingTests {
                 == #"{"v":1,"name":"Ada’s \"iPhone\"/2","model":"iPhone17,1","app":"1.0.0"}"#)
         let host = try JSONDecoder().decode(HostHello.self, from: Data(#"{"v":1,"name":"Studio","app":"2.4.0","platform":"darwin","x":1}"#.utf8))
         #expect(host == HostHello(name: "Studio", app: "2.4.0", platform: "darwin"))
+        #expect(host.givenName == "Studio")
+        // Message 2 names nothing now: who the computer is comes in welcome.
+        for nameless in [#"{"v":1,"name":""}"#, #"{"v":1}"#] {
+            #expect(try JSONDecoder().decode(HostHello.self, from: Data(nameless.utf8)).givenName == nil)
+        }
     }
 }

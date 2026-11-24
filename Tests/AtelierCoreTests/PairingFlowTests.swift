@@ -74,6 +74,22 @@ struct PairingFlowTests {
         #expect(!link.closed)
     }
 
+    @Test("a host that names nothing in the handshake: the QR code's name, or none, until welcome names it",
+          arguments: [String?.none, "Studio (QR)"])
+    func namelessHello(qrName: String?) async throws {
+        let factory = ScriptedLinkFactory()
+        let (flow, paired) = Self.flow(factory, hostName: qrName)
+        flow.start()
+        let link = try #require(await factory.link(1))
+        link.emit(.secured(HostHello(name: ""), hostKey: Data(repeating: 9, count: 32)))
+        #expect(await eventually { flow.phase == .confirming(computerName: qrName) })
+        #expect(flow.computerName == qrName)
+        link.host(.welcome(host: HostInfo(name: "Studio", platform: "darwin"), room: Self.room))
+        #expect(await eventually { if case .paired = flow.phase { true } else { false } })
+        #expect(paired.record?.computer.name == "Studio")
+        #expect(paired.record?.computer.platform == "darwin")
+    }
+
     @Test("a refusal or a failure says why", arguments: [
         (PairingFlowTests.Outcome.denied(.declined), PairingFlow.Failure.declined),
         (.denied(.expired), .expired),
