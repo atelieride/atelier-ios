@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Entering a session: the timings of the parts that rise into place and of the card that lets go on return, in
+/// Entering a session: the timings of the parts that rise into place and of the row that lets go on return, in
 /// milliseconds before `Motion.scale`.
 enum EnterTiming {
     /// How far below its place a part starts.
@@ -13,12 +13,12 @@ enum EnterTiming {
     /// is pushed, none.
     static let pushLead: Double = 200
     static let columnLead: Double = 0
-    /// The selection's glide from one card to the next, beside the terminal; the pill's hand-over to the card's own
-    /// fill as it lands; the crossfade that replaces the glide under Reduce Motion.
+    /// The selection's glide from one row to the next, beside the terminal; the pill's hand-over to the row's own
+    /// box as it lands; the crossfade that replaces the glide under Reduce Motion.
     static let glide: Double = 380
     static let handOff: Double = 160
     static let crossfade: Double = 240
-    /// Back on the list, how long the card you came from keeps its fill, then how long it takes to let it go.
+    /// Back on the list, how long the row you came from keeps its box, then how long it takes to let it go.
     static let lingerHold: Double = 300
     static let lingerFade: Double = 320
 

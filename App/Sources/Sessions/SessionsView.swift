@@ -265,7 +265,7 @@ struct SessionsView: View {
     @Environment(Router.self) private var router
     @Environment(\.isSplit) private var isSplit
     @Environment(\.motionReduced) private var reduced
-    /// Beside the terminal: the card that wears the selection, and the selection on its way to it from a tap.
+    /// Beside the terminal: the row that wears the selection, and the selection on its way to it from a tap.
     @State private var selectionOwner: String?
     @State private var glide = SelectionGlide()
     @State private var answers: [String: AnswerFeedback] = [:]
@@ -317,7 +317,7 @@ struct SessionsView: View {
             glide.cancel()
             selectionOwner = id
         }
-        // Back on the list, a lit card whose session closed meanwhile has nothing left to let go.
+        // Back on the list, a lit row whose session closed meanwhile has nothing left to let go.
         .onChange(of: router.listIsBack) { _, back in
             guard back, let id = router.lingering, !connection.sessions.contains(where: { $0.id == id }) else { return }
             router.lingering = nil
@@ -733,7 +733,7 @@ struct SessionsView: View {
     @ViewBuilder
     private func sessionRow(_ session: Session, pinned: Bool) -> some View {
         let current = isSplit && router.openSessionID == session.id
-        // While the selection flies to it, the card waits for the pill to land.
+        // While the selection flies to it, the row waits for the pill to land.
         let lit = selectionOwner == session.id && glide.flight == nil
         let split: RowSelection.Fill? = isSplit ? (lit ? .lit : .unlit) : nil
         let tracked = isSplit && !reduced && glide.tracks(session.id, owner: selectionOwner)
@@ -752,7 +752,7 @@ struct SessionsView: View {
                 }
             }
         }
-        // Where the selection's pill leaves from and lands: the card's frame, read only while it may take part.
+        // Where the selection's pill leaves from and lands: the row's frame, read only while it may take part.
         .background {
             if tracked {
                 Color.clear
@@ -810,8 +810,8 @@ struct SessionsView: View {
         }
     }
 
-    /// A row opens its session. On a phone its card lights at once and stays lit through the push; beside the
-    /// terminal the selection glides there from the card that had it (crossfades under Reduce Motion).
+    /// A row opens its session. On a phone it lights at once (the selection's box) and stays lit through the push;
+    /// beside the terminal the selection glides there from the row that had it (crossfades under Reduce Motion).
     private func enter(_ id: String) {
         guard isSplit else {
             router.lingering = id
@@ -1563,7 +1563,7 @@ extension EnvironmentValues {
     @Entry var forceSplit = false
 }
 
-/// A session row's selection fill. On a phone the card lights at the tap (`Router.lingering`), stays lit through the
+/// A session row's selection box. On a phone the row lights at the tap (`Router.lingering`), stays lit through the
 /// push, and back on the list keeps it a moment, then lets it go. Beside the terminal the fill is the split
 /// view's selection, given as `split`.
 private struct LingeringSelection<Row: View>: View {
@@ -1585,9 +1585,9 @@ private struct LingeringSelection<Row: View>: View {
         let fill = split ?? (phase == .none ? .unlit : lettingGo ? .fading : .lit)
         row(fill)
             .motionProbe("linger", active: phase == .back)
-            // Each lit card, so tests can count them.
+            // Each lit row, so tests can count them.
             .motionProbe("lit", active: fill == .lit)
-            // Only the card letting go keeps a timer.
+            // Only the row letting go keeps a timer.
             .background { if phase == .back { Color.clear.task { await letGo() } } }
             // Entered again, it is lit again at once; another session opened, it is unlit at once.
             .onChange(of: phase) { _, phase in if phase != .back { lettingGo = false } }

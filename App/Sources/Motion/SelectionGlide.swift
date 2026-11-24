@@ -1,41 +1,41 @@
 import os
 import SwiftUI
 
-/// Beside the terminal, the selection on its way from one card to another: one pill drawn over the list from the
-/// two cards' frames as they are (so it follows a scroll), handing over to the new card's own fill as it lands. A
-/// `List` hosts its rows in separate cells, so neither card's own fill can travel to the other.
+/// Beside the terminal, the selection on its way from one row to another: one pill drawn over the list from the two
+/// rows' frames as they are (so it follows a scroll), handing over to the new row's own box as it lands. A `List`
+/// hosts its rows in separate cells, so neither row's own box can travel to the other.
 @MainActor
 @Observable
 final class SelectionGlide {
     struct Flight: Hashable {
         let from: String
         let to: String
-        /// Where the pill sets off when it leaves from another pill's place rather than from the card `from`.
+        /// Where the pill sets off when it leaves from another pill's place rather than from the row `from`.
         let start: CGRect?
         fileprivate let id = UUID()
     }
 
     private(set) var flight: Flight?
-    /// The window frames of the cards that take part, while they do.
+    /// The window frames of the rows that take part, while they do.
     private(set) var frames: [String: CGRect] = [:]
     @ObservationIgnored private var startedAt: ContinuousClock.Instant?
     @ObservationIgnored private var interval: EnterInterval?
 
-    /// Whether a card reports its frame: the one with the selection (where the next flight leaves from) and the two
+    /// Whether a row reports its frame: the one with the selection (where the next flight leaves from) and the two
     /// of a flight.
     func tracks(_ id: String, owner: String?) -> Bool {
         id == owner || id == flight?.from || id == flight?.to
     }
 
-    /// A card's frame in the window, or `.null` once it no longer takes part.
+    /// A row's frame in the window, or `.null` once it no longer takes part.
     func report(_ id: String, frame: CGRect) {
         let frame: CGRect? = frame.isNull ? nil : frame
         if frames[id] != frame { frames[id] = frame }
     }
 
-    /// Flies from the card with the selection to the one tapped, or from where the pill is if one is on its way (so
-    /// nothing jumps). Nothing flies when the first card's place isn't known (it isn't on screen): the new card
-    /// simply takes the fill.
+    /// Flies from the row with the selection to the one tapped, or from where the pill is if one is on its way (so
+    /// nothing jumps). Nothing flies when the first row's place isn't known (it isn't on screen): the new row
+    /// simply takes the box.
     func fly(from: String, to: String) {
         let start = flight.flatMap(place)
         end()
@@ -47,14 +47,14 @@ final class SelectionGlide {
         startedAt = .now
         let flight = Flight(from: from, to: to, start: start)
         self.flight = flight
-        // Should the pill never land (the list gone meanwhile), the card still gets its fill.
+        // Should the pill never land (the list gone meanwhile), the row still gets its box.
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(Motion.seconds(EnterTiming.glide + 400)))
             self?.land(flight)
         }
     }
 
-    /// The pill has arrived: the card takes over with its own fill.
+    /// The pill has arrived: the row takes over with its own box.
     func land(_ flight: Flight) {
         guard self.flight == flight else { return }
         withAnimation(Motion.standard(EnterTiming.handOff)) { self.flight = nil }
@@ -72,7 +72,7 @@ final class SelectionGlide {
         interval = nil
     }
 
-    /// Where a flight's pill is now: the soft curve at the time flown, between where it left and the card it flies
+    /// Where a flight's pill is now: the soft curve at the time flown, between where it left and the row it flies
     /// to (as the pill draws it).
     private func place(of flight: Flight) -> CGRect? {
         guard let startedAt, let from = flight.start ?? frames[flight.from] else { return nil }
@@ -112,7 +112,7 @@ struct SelectionGlideOverlay: View {
         GeometryReader { proxy in
             if let flight = glide.flight, let from = flight.start ?? glide.frames[flight.from] {
                 let origin = proxy.frame(in: .global).origin
-                // Until the card it flies to has reported its place (a layout pass later), it holds still.
+                // Until the row it flies to has reported its place (a layout pass later), it holds still.
                 let to = glide.frames[flight.to] ?? from
                 let start = from.offsetBy(dx: -origin.x, dy: -origin.y)
                 GlidePill(from: start, to: to.offsetBy(dx: -origin.x, dy: -origin.y)) {
@@ -132,7 +132,7 @@ struct SelectionGlideOverlay: View {
     }
 }
 
-/// The selection's violet wash and hairline, from one card to the other on the soft spring.
+/// The selection's box, from one row to the other on the soft spring: the very box a selected row wears.
 private struct GlidePill: View {
     let from: CGRect
     let to: CGRect
@@ -140,38 +140,30 @@ private struct GlidePill: View {
     @State private var progress = 0.0
 
     var body: some View {
-        let shape = GlideShape(from: from, to: to, progress: progress)
-        ZStack {
-            shape.fill(Aurora.violet.opacity(0.12))
-            shape.strokeBorder(Aurora.violet.opacity(0.55), lineWidth: 1)
-        }
-        .onAppear {
-            withAnimation(Motion.soft(EnterTiming.glide)) { progress = 1 } completion: { landed() }
-        }
+        GlideBox(from: from, to: to, progress: progress)
+            .onAppear {
+                withAnimation(Motion.soft(EnterTiming.glide)) { progress = 1 } completion: { landed() }
+            }
     }
 }
 
-/// A card's rounded rectangle part way between two cards (past the second on the spring's overshoot).
-private struct GlideShape: InsettableShape {
-    let from: CGRect
-    let to: CGRect
+/// The selection's box at the rect part way between two rows (past the second on the spring's overshoot). Drawn as
+/// a box of that size, so its wash spans it as it spans a row.
+private struct GlideBox: View, Animatable {
+    var from: CGRect
+    var to: CGRect
     var progress: Double
-    var inset: CGFloat = 0
 
-    var animatableData: Double {
+    // A plain value only: SwiftUI interpolates it off the view's actor.
+    nonisolated var animatableData: Double {
         get { progress }
         set { progress = newValue }
     }
 
-    func path(in _: CGRect) -> Path {
+    var body: some View {
         let rect = interpolate(from, to, progress)
-        return RoundedRectangle(cornerRadius: max(Aurora.radiusLarge - inset, 0), style: .continuous)
-            .path(in: rect.insetBy(dx: inset, dy: inset))
-    }
-
-    func inset(by amount: CGFloat) -> GlideShape {
-        var shape = self
-        shape.inset += amount
-        return shape
+        SelectionBox()
+            .frame(width: max(rect.width, 0), height: max(rect.height, 0))
+            .position(x: rect.midX, y: rect.midY)
     }
 }
