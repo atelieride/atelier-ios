@@ -39,6 +39,13 @@ overrides). The archive and its logs stay in `build/TestFlight/<build>-<commit>/
   development certificate and profiles already on this Mac (those `try-local.sh --device` made), and stops if one is
   missing. The full run passes `-allowProvisioningUpdates`, so Xcode can make what distribution needs on the account:
   the App Store profiles of the app and its two extensions, and a cloud-managed distribution certificate.
+- **Signing in** (2026-11-24): the full run signs in with the team's App Store Connect API key, which never expires
+  until revoked, rather than Xcode's Apple Account session, which does (the upload then stops with "Failed to Use
+  Accounts"). The key is shared by every app of the team in `Config/Local.xcconfig`: an Admin team key (App Manager
+  uploads but can't renew certificates and profiles) whose `.p8` lives in
+  `~/.appstoreconnect/private_keys/AuthKey_<key id>.p8` (mode 600, never in a repository), with
+  `~/.appstoreconnect/api-key.env` holding `ASC_KEY_ID` and `ASC_ISSUER_ID` (the environment wins over the file).
+  Without them the script falls back to Xcode's session; it says which one it uses.
 - **Set up once** (done 2026-11-23): the App Store Connect app "Atelier Dev" with the bundle id `dev.useatelier.ios`,
   and its internal testing group "Atelier Dev Team". The App IDs (`dev.useatelier.ios`,
   `dev.useatelier.ios.notifications`) with push, and the App Group `group.dev.useatelier.ios`, were registered by the

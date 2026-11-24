@@ -19,6 +19,9 @@
 #                                          only the checks, on an archive made earlier
 #   ATELIER_BUILD_NUMBER   default: the commit count of HEAD (each upload needs a new, higher one)
 #   ATELIER_ALLOW_DIRTY=1  build with uncommitted changes (refused otherwise: a build must match a commit)
+#   ASC_KEY_ID, ASC_ISSUER_ID  the team's App Store Connect API key (Admin), read from ~/.appstoreconnect/api-key.env
+#                          unless set; the key itself is ~/.appstoreconnect/private_keys/AuthKey_<key id>.p8. The full
+#                          run signs in with it instead of Xcode's Apple Account session, which expires.
 # The archive and its logs stay in build/TestFlight/<build number>-<commit>/ (git-ignored).
 set -euo pipefail
 
@@ -166,7 +169,24 @@ say "Atelier Dev, build $build, commit $commit$note, team $team."
 # --archive-only asks the account for nothing: without -allowProvisioningUpdates, xcodebuild signs with what this
 # Mac has and fails rather than create a certificate or a profile.
 provisioning=()
-[[ $mode == upload ]] && provisioning=(-allowProvisioningUpdates)
+if [[ $mode == upload ]]; then
+  provisioning=(-allowProvisioningUpdates)
+  # The team's App Store Connect API key (shared with the team's other apps): it never expires until revoked, unlike
+  # Xcode's Apple Account session. A variable already set wins over the file, so a one-off run can use another key.
+  asc_env="$HOME/.appstoreconnect/api-key.env"
+  asc_value() { [[ -f "$asc_env" ]] && sed -n "s/^$1=//p" "$asc_env" | tail -1 || true; }
+  ASC_KEY_ID="${ASC_KEY_ID:-$(asc_value ASC_KEY_ID)}"
+  ASC_ISSUER_ID="${ASC_ISSUER_ID:-$(asc_value ASC_ISSUER_ID)}"
+  if [[ -n "$ASC_KEY_ID" && -n "$ASC_ISSUER_ID" ]]; then
+    key_path="$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8"
+    [[ -f "$key_path" ]] || fail "No API key at $key_path."
+    provisioning+=(-authenticationKeyPath "$key_path" -authenticationKeyID "$ASC_KEY_ID"
+      -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+    say "Signing in with the API key $ASC_KEY_ID."
+  else
+    say "Signing in with Xcode's Apple Account (no API key: README \"TestFlight\")."
+  fi
+fi
 
 say "Archiving (Release; log: $out/archive.log)…"
 if ! xcodebuild archive -project Atelier.xcodeproj -scheme Atelier -configuration Release \
@@ -205,7 +225,7 @@ PLIST
 
 say "Uploading to App Store Connect (log: $out/upload.log)…"
 xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$out/ExportOptions.plist" \
-  -exportPath "$out/export" -allowProvisioningUpdates >"$out/upload.log" 2>&1 \
+  -exportPath "$out/export" "${provisioning[@]}" >"$out/upload.log" 2>&1 \
   || { grep -E 'error' "$out/upload.log" | tail -15 >&2 || true; fail "The upload failed (log: $out/upload.log)."; }
 
 say "Atelier Dev build $build uploaded. It shows in App Store Connect › TestFlight once Apple has processed it."

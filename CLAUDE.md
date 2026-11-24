@@ -31,9 +31,10 @@ copy of the relay's: change it there first, then here and in Atelier. Why things
 - **Builds and their names:** Debug installs as "Atelier Local" (`AppIconLocal`), Release as "Atelier Dev"
   (`AppIconDev`), the TestFlight app; `AppIcon` waits for the App Store app, a separate app later. Same bundle id: on a
   phone one replaces the other. `scripts/icon-badge.py` draws the variants.
-- **Uploads are the owner's:** `scripts/testflight.sh` uploads to App Store Connect, which writes to the owner's Apple
-  account, so the owner runs it (`! scripts/testflight.sh` in the session); `--archive-only` asks nothing of the
-  account.
+- **Uploads only when the owner asks:** `scripts/testflight.sh` uploads to App Store Connect. With the team's API key
+  (`~/.appstoreconnect/`, README "TestFlight", since 2026-11-24) Claude runs it itself; without the key it needs the
+  owner's Apple Account session in Xcode, so the owner runs it (`! scripts/testflight.sh` in the session).
+  `--archive-only` asks nothing of the account.
 
 ## Layout
 
