@@ -67,7 +67,7 @@ struct NewSessionSheet: View {
                                         .font(AuroraFont.ui(16, .medium, relativeTo: .body))
                                         .foregroundStyle(Aurora.text)
                                     if !item.open {
-                                        Text("window closed")
+                                        Text("opens its window")
                                             .font(AuroraFont.ui(13, relativeTo: .caption))
                                             .foregroundStyle(Aurora.text4)
                                     }

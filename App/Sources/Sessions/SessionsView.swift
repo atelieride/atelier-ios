@@ -157,11 +157,30 @@ struct SessionsView: View {
     @State private var closing: Session?
     @State private var naming: PlaceNaming?
     @State private var moving: MoveRequest?
+    @State private var closingWindow: Project?
+    @State private var closingPlace: PlaceCloseRequest?
+    /// A window opened from here: the list scrolls to it once the computer lists it open.
+    @State private var revealing: String?
     @State private var toast: Toast?
 
     private var online: Bool { connection.status == .online }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            list
+                .onChange(of: openProjects.map(\.id)) { _, open in
+                    guard let id = revealing, open.contains(id) else { return }
+                    revealing = nil
+                    Task {
+                        // Once its rows are laid out.
+                        try? await Task.sleep(for: .milliseconds(120))
+                        withAnimation(Aurora.slow) { proxy.scrollTo("project-\(id)", anchor: .top) }
+                    }
+                }
+        }
+    }
+
+    private var list: some View {
         List {
             Group {
                 ComputerHeader(connection: connection) { current in router.sheet = .usage(current) }
@@ -191,21 +210,26 @@ struct SessionsView: View {
                 .accessibilityIdentifier("open-settings")
             }
             ToolbarItem(placement: .topBarTrailing) {
-                // The same choices as a project's "+", the project picked in the sheet (or, for a workspace, here).
+                // The same choices as a project's "+", the project picked in the sheet (or, for a workspace, here);
+                // then the windows the computer knows but hasn't open, to open there.
                 Menu {
                     Button("New Session", systemImage: "sparkle") { router.sheet = .newSession(NewSessionTarget()) }
                     Button("New Terminal", systemImage: "terminal") {
                         router.sheet = .newSession(NewSessionTarget(kind: .terminal))
                     }
-                    let projects = projectsOpenFirst
-                    if projects.count == 1, let project = projects.first {
+                    let open = openProjects
+                    if open.count == 1, let project = open.first {
                         Button("New Workspace…", systemImage: "square.on.square") { newWorkspace(in: project) }
-                    } else {
+                    } else if !open.isEmpty {
                         Menu("New Workspace", systemImage: "square.on.square") {
-                            ForEach(projects) { project in
+                            ForEach(open) { project in
                                 Button(project.name) { newWorkspace(in: project) }
                             }
                         }
+                    }
+                    if !closedProjects.isEmpty {
+                        Divider()
+                        OpenWindowMenu(projects: closedProjects, running: running) { openWindow($0) }
                     }
                 } label: {
                     Image(systemName: "plus")
@@ -275,9 +299,153 @@ struct SessionsView: View {
         .sensoryFeedback(.success, trigger: answers.values.filter { if case .answered = $0 { true } else { false } }.count)
     }
 
-    /// Projects with an open window first, in the host's order otherwise (as the new session sheet lists them).
-    private var projectsOpenFirst: [Project] {
-        connection.projects.filter(\.open) + connection.projects.filter { !$0.open }
+    /// A place head's swipe: Close (unless it is the project's last workspace), Rename.
+    @ViewBuilder
+    private func placeSwipe(_ place: AtelierCore.Layout.Place, project: Project,
+                            _ request: PlaceCloseRequest?) -> some View {
+        if online {
+            if let request {
+                Button { closingPlace = request } label: { Label("Close", systemImage: "xmark") }
+                    .tint(Aurora.error)
+                    .accessibilityIdentifier("swipe-close-place-\(place.id)")
+            }
+            Button { naming = PlaceNaming(project: project, purpose: .rename(place)) } label: {
+                Label("Rename", systemImage: "pencil")
+            }
+            .tint(Aurora.violet)
+            .accessibilityIdentifier("swipe-rename-place-\(place.id)")
+        }
+    }
+
+    // MARK: Windows
+
+    /// Closing a window's question, beside its head.
+    private func windowCloseDialog(_ project: Project) -> CloseDialog<Project> {
+        let busy = busyRows(project)
+        let computer = connection.computer.name
+        let message = busy.sessions + busy.terminals > 0
+            ? "\(Self.busyText(busy)) in it on \(computer). Keep them running with the window closed, or stop them: Claude sessions can be resumed."
+            : "It closes on \(computer), as closing it there does. Open it again from +."
+        let choices: [CloseDialog<Project>.Choice] = busy.sessions + busy.terminals > 0
+            ? [.init(title: "Keep Them Running", id: "close-window-keep") { closeWindow($0, sessions: .keep) },
+               .init(title: "Stop Them", id: "close-window-stop", destructive: true) { closeWindow($0, sessions: .stop) }]
+            : [.init(title: "Close Window", id: "close-window-confirm", destructive: true) { closeWindow($0, sessions: nil) }]
+        return CloseDialog(title: "Close the “\(project.name)” window?", message: message, choices: choices,
+                           item: Binding(get: { closingWindow?.id == project.id ? closingWindow : nil },
+                                         set: { if $0 == nil { closingWindow = nil } }))
+    }
+
+    /// What closing a project's window would ask about: its Claude sessions working or waiting, its terminals running
+    /// a command.
+    private func busyRows(_ project: Project) -> (sessions: Int, terminals: Int) {
+        let busy = connection.sessions.filter { $0.project == project.id && $0.isBusy }
+        return (busy.filter(\.claude).count, busy.filter { !$0.claude }.count)
+    }
+
+    static func busyText(_ busy: (sessions: Int, terminals: Int)) -> String {
+        let sessions = busy.sessions == 1 ? "1 session" : "\(busy.sessions) sessions"
+        let terminals = busy.terminals == 1 ? "1 terminal" : "\(busy.terminals) terminals"
+        switch (busy.sessions, busy.terminals) {
+        case (0, let n): return "\(terminals) \(n == 1 ? "is" : "are") still running a command"
+        case (let n, 0): return "\(sessions) \(n == 1 ? "is" : "are") still working"
+        default: return "\(sessions) and \(terminals) are still busy"
+        }
+    }
+
+    private func closeWindow(_ project: Project, sessions: WindowClosing?) {
+        perform("Couldn't close the window") {
+            try await connection.closeWindow(project.id, sessions: sessions)
+            show(Toast(symbol: "macwindow", tint: Aurora.projectColor(project.color),
+                       text: "Closed \(project.name) on \(connection.computer.name)"))
+        }
+    }
+
+    /// Opens the window on the computer; the list shows it, unfolded, once the computer's state says it is open.
+    private func openWindow(_ project: Project) {
+        router.folds["\(connection.id.uuidString)/\(project.id)"] = false
+        revealing = project.id
+        perform("Couldn't open the window") {
+            try await connection.openWindow(project.id)
+            show(Toast(symbol: "macwindow", tint: Aurora.projectColor(project.color),
+                       text: "Opened \(project.name) on \(connection.computer.name)"))
+        }
+    }
+
+    // MARK: Closing places
+
+    /// Closing a workspace's or an activity's question, beside its head.
+    private func placeCloseDialog(_ place: AtelierCore.Layout.Place) -> CloseDialog<PlaceCloseRequest> {
+        let request = closingPlace?.id == place.id ? closingPlace : nil
+        let choices: [CloseDialog<PlaceCloseRequest>.Choice]
+        if let request, request.sessions + request.terminals > 0 {
+            choices = [.init(title: "Move Them to \(request.close.target.name)", id: "close-place-move") {
+                           closePlace($0, sessions: .move)
+                       },
+                       .init(title: "Stop Them, Resume Later", id: "close-place-stop", destructive: true) {
+                           closePlace($0, sessions: .stop)
+                       }]
+        } else {
+            choices = [.init(title: request?.close.isActivity == true ? "Close Activity" : "Close Workspace",
+                             id: "close-place-confirm", destructive: true) { closePlace($0, sessions: .move) }]
+        }
+        return CloseDialog(title: "Close “\(place.name)”?", message: request.map(Self.placeCloseText) ?? "",
+                           choices: choices,
+                           item: Binding(get: { request }, set: { if $0 == nil { closingPlace = nil } }))
+    }
+
+    /// The question for closing a group's place, or nil for the project's last workspace (it stays).
+    private func closeRequest(_ group: SidebarGroup, project: Project) -> PlaceCloseRequest? {
+        guard let close = connection.layouts[project.id]?.closing(group.id) else { return nil }
+        let rows = ([group] + group.activities).flatMap(\.allSessions)
+        return PlaceCloseRequest(project: project, close: close, sessions: rows.filter(\.claude).count,
+                                 terminals: rows.filter { !$0.claude }.count,
+                                 activities: close.isActivity ? 0 : group.activities.count)
+    }
+
+    static func placeCloseText(_ request: PlaceCloseRequest) -> String {
+        let sessions = request.sessions == 1 ? "1 session" : "\(request.sessions) sessions"
+        let terminals = request.terminals == 1 ? "1 terminal" : "\(request.terminals) terminals"
+        let count = request.sessions + request.terminals
+        let inside = switch (request.sessions, request.terminals) {
+        case (0, 0): "Nothing is running in it."
+        case (_, 0): "\(sessions) \(count == 1 ? "is" : "are") in it."
+        case (0, _): "\(terminals) \(count == 1 ? "is" : "are") in it."
+        default: "\(sessions) and \(terminals) are in it."
+        }
+        guard request.activities > 0 else { return inside }
+        let activities = request.activities == 1 ? "its activity" : "its \(request.activities) activities"
+        return "\(inside) Moving them takes \(activities) to \(request.close.target.name) as they are."
+    }
+
+    private func closePlace(_ request: PlaceCloseRequest, sessions: PlaceClosing) {
+        let project = request.project
+        perform("Couldn't close it") {
+            try await connection.closePlace(request.close.place.id, in: project.id, sessions: sessions)
+            // Where its rows went opens, so they are seen there.
+            if sessions == .move, request.sessions + request.terminals > 0 {
+                unfold(request.close.target.id, in: project)
+            }
+            show(Toast(symbol: "xmark.circle.fill", tint: Aurora.projectColor(request.close.place.color),
+                       text: "Closed \(request.close.place.name)"))
+        }
+    }
+
+    /// The projects whose window is open on the computer: the list shows them, as the computer does.
+    private var openProjects: [Project] { connection.projects.filter(\.open) }
+
+    /// The windows the computer knows but hasn't open (recent projects, and closed ones still running something):
+    /// offered to open.
+    private var closedProjects: [Project] { connection.projects.filter { !$0.open } }
+
+    /// What still runs in a project: its sessions and terminals.
+    private func running(_ project: Project) -> Int {
+        connection.sessions.filter { $0.project == project.id }.count
+    }
+
+    /// Sessions waiting for the user in the windows the list shows.
+    private var waitingCount: Int {
+        let open = Set(openProjects.map(\.id))
+        return connection.sessions.filter { $0.state == .waiting && open.contains($0.project) }.count
     }
 
     @ViewBuilder
@@ -291,9 +459,14 @@ struct SessionsView: View {
                         message: "Open a project in Atelier on \(connection.computer.name) and it shows up here.")
                 .frame(maxWidth: .infinity)
                 .padding(.top, 40)
+        } else if openProjects.isEmpty {
+            NoWindows(computer: connection.computer.name, projects: closedProjects, running: running,
+                      online: online) { openWindow($0) }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 40)
         } else {
-            if connection.waitingCount > 0 {
-                WaitingBanner(count: connection.waitingCount)
+            if waitingCount > 0 {
+                WaitingBanner(count: waitingCount)
                     .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
             }
             let items = SidebarItems(connection: connection, folds: router.folds)
@@ -303,32 +476,35 @@ struct SessionsView: View {
                                               bottom: item.spacing.bottom, trailing: item.band == nil ? 16 : 20))
                     .listRowBackground(ItemBackground(item: item))
             }
-            if !items.others.isEmpty {
-                OtherProjects(projects: items.others, online: online) { project in
-                    router.sheet = .newSession(NewSessionTarget(project: project.id))
-                } newTerminal: { project in
-                    router.sheet = .newSession(NewSessionTarget(project: project.id, kind: .terminal))
-                } newWorkspace: { project in
-                    newWorkspace(in: project)
-                }
-                .listRowInsets(EdgeInsets(top: 22, leading: 16, bottom: 8, trailing: 16))
-            }
         }
     }
 
     @ViewBuilder
     private func row(_ item: SidebarItem) -> some View {
         switch item.content {
-        case .projectHead(let project):
-            ProjectHeadRow(project: project, canCreate: online) {
+        case .projectHead(let project, let dot, let folded):
+            ProjectHeadRow(project: project, dot: dot, folded: folded, canCreate: online) {
+                toggle(item.foldKey, folded: folded)
+            } newSession: {
                 router.sheet = .newSession(NewSessionTarget(project: project.id))
             } newTerminal: {
                 router.sheet = .newSession(NewSessionTarget(project: project.id, kind: .terminal))
             } newWorkspace: {
                 newWorkspace(in: project)
+            } closeWindow: {
+                closingWindow = project
             }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                if online {
+                    Button { closingWindow = project } label: { Label("Close", systemImage: "xmark") }
+                        .tint(Aurora.error)
+                        .accessibilityIdentifier("swipe-close-project-\(project.id)")
+                }
+            }
+            .modifier(windowCloseDialog(project))
         case .workspaceHead(let group, let place, let project, let folded):
-            WorkspaceHeadRow(group: group, place: place, folded: folded, canCreate: online) {
+            let request = closeRequest(group, project: project)
+            WorkspaceHeadRow(group: group, place: place, folded: folded, canCreate: online, canClose: request != nil) {
                 toggle(item.foldKey, folded: folded)
             } newSession: {
                 router.sheet = .newSession(NewSessionTarget(project: project.id, place: place.id))
@@ -338,8 +514,13 @@ struct SessionsView: View {
                 naming = PlaceNaming(project: project, purpose: .newActivity(workspace: place))
             } rename: {
                 naming = PlaceNaming(project: project, purpose: .rename(place))
+            } close: {
+                if let request { closingPlace = request }
             }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) { placeSwipe(place, project: project, request) }
+            .modifier(placeCloseDialog(place))
         case .activityHead(let group, let place, let project, let folded):
+            let request = closeRequest(group, project: project)
             ActivityHeadRow(group: group, place: place, folded: folded, canCreate: online) {
                 toggle(item.foldKey, folded: folded)
             } newSession: {
@@ -348,7 +529,11 @@ struct SessionsView: View {
                 router.sheet = .newSession(NewSessionTarget(project: project.id, place: place.id, kind: .terminal))
             } rename: {
                 naming = PlaceNaming(project: project, purpose: .rename(place))
+            } close: {
+                if let request { closingPlace = request }
             }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) { placeSwipe(place, project: project, request) }
+            .modifier(placeCloseDialog(place))
         case .sectionLabel(let kind, let count):
             SectionLabelRow(kind: kind, count: count)
         case .emptyPlace:
@@ -607,6 +792,7 @@ struct SessionsView: View {
     }
 
     static func message(_ error: any Error) -> String {
+        if (error as? RequestError)?.needsNewerHost == true { return "update Atelier on the computer for this." }
         if case RequestError.host(_, let message) = error, !message.isEmpty { return message }
         return "the computer didn't answer."
     }
@@ -620,24 +806,26 @@ struct SessionsView: View {
     }
 }
 
-/// The list's rows, flattened from each project's arrangement, with what decides their look: indent under a
-/// workspace, an activity's band.
+/// The list's rows, flattened from each open window's arrangement, with what decides their look: indent under a
+/// workspace, an activity's band. A folded project shows its head alone.
 struct SidebarItems {
     let items: [SidebarItem]
-    /// Projects with nothing in them, listed at the end to start something.
-    let others: [Project]
 
     @MainActor
     init(connection: ComputerConnection, folds: [String: Bool]) {
         var items: [SidebarItem] = []
-        var others: [Project] = []
-        for project in connection.projects {
+        for project in connection.projects where project.open {
             let arrangement = connection.arrangement(for: project)
+            let projectKey = "\(connection.id.uuidString)/\(project.id)"
+            let projectFolded = folds[projectKey] ?? false
+            items.append(SidebarItem(id: "project-\(project.id)",
+                                     content: .projectHead(project, dot: arrangement.dot, folded: projectFolded),
+                                     foldKey: projectKey, spacing: (10, 2)))
+            guard !projectFolded else { continue }
             if arrangement.isBare {
-                others.append(project)
+                items.append(SidebarItem(id: "empty-\(project.id)", content: .emptyPlace))
                 continue
             }
-            items.append(SidebarItem(id: "project-\(project.id)", content: .projectHead(project)))
             for group in arrangement.groups {
                 let key = "\(connection.id.uuidString)/\(project.id)/\(group.id)"
                 switch group.head {
@@ -662,7 +850,6 @@ struct SidebarItems {
             }
         }
         self.items = items
-        self.others = others
     }
 
     private static func sections(_ group: SidebarGroup, project: Project, indent: CGFloat,
@@ -709,7 +896,7 @@ struct SidebarItems {
 
 struct SidebarItem: Identifiable {
     enum Content {
-        case projectHead(Project)
+        case projectHead(Project, dot: GroupDot?, folded: Bool)
         case workspaceHead(SidebarGroup, AtelierCore.Layout.Place, Project, folded: Bool)
         case activityHead(SidebarGroup, AtelierCore.Layout.Place, Project, folded: Bool)
         case sectionLabel(SidebarSection.Kind, count: Int)
@@ -892,49 +1079,93 @@ private struct WaitingBanner: View {
     }
 }
 
-/// Projects with nothing in them yet: a tap offers what a project's "+" does.
-private struct OtherProjects: View {
+/// The windows the computer knows but hasn't open, to open there: each with what still runs in it.
+private struct OpenWindowMenu: View {
     let projects: [Project]
-    let online: Bool
-    let newSession: (Project) -> Void
-    let newTerminal: (Project) -> Void
-    let newWorkspace: (Project) -> Void
+    let running: (Project) -> Int
+    let open: (Project) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Other projects").sectionLabelStyle().padding(.leading, 4)
-            VStack(spacing: 0) {
-                ForEach(Array(projects.enumerated()), id: \.element.id) { index, project in
-                    if index > 0 { Divider().overlay(Aurora.lineSoft).padding(.leading, 40) }
-                    Menu {
-                        NewItems(newSession: { newSession(project) }, newTerminal: { newTerminal(project) },
-                                 newPlace: ("New Workspace…", "square.on.square", { newWorkspace(project) }))
-                    } label: {
-                        HStack(spacing: 12) {
-                            ProjectDot(color: project.color)
-                                .frame(width: 16)
-                            Text(project.name)
-                                .font(AuroraFont.ui(16, .medium, relativeTo: .body))
-                                .foregroundStyle(Aurora.text2)
-                            Spacer()
-                            Image(systemName: "plus.circle")
-                                .foregroundStyle(Aurora.text4)
-                        }
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 48)
-                        .contentShape(Rectangle())
-                    }
-                    .menuStyle(.button)
-                    .buttonStyle(RowButtonStyle())
-                    .disabled(!online)
-                    .accessibilityLabel("New in \(project.name)")
-                    .accessibilityIdentifier("other-project-\(project.id)")
+        Menu("Open Window", systemImage: "macwindow") {
+            ForEach(projects) { project in
+                Button { open(project) } label: {
+                    Text(project.name)
+                    let n = running(project)
+                    if n > 0 { Text("\(n) still running") }
                 }
+                .accessibilityIdentifier("open-window-\(project.id)")
             }
-            .background(RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous).fill(Aurora.bg2))
-            .overlay(RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous)
-                .strokeBorder(Aurora.line, lineWidth: 1))
-            .clipShape(RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous))
+        }
+        .accessibilityIdentifier("open-window")
+    }
+}
+
+/// No window open on the computer: the ones it knows, to open there.
+private struct NoWindows: View {
+    let computer: String
+    let projects: [Project]
+    let running: (Project) -> Int
+    let online: Bool
+    let open: (Project) -> Void
+
+    var body: some View {
+        MessageView(symbol: "macwindow", title: "No windows open",
+                    message: "Open one here, or in Atelier on \(computer), and it shows up.") {
+            Menu {
+                ForEach(projects) { project in
+                    Button { open(project) } label: {
+                        Text(project.name)
+                        let n = running(project)
+                        if n > 0 { Text("\(n) still running") }
+                    }
+                    .accessibilityIdentifier("open-window-\(project.id)")
+                }
+            } label: {
+                Label("Open a Window", systemImage: "macwindow")
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .disabled(!online || projects.isEmpty)
+            .accessibilityIdentifier("open-a-window")
+        }
+        .accessibilityIdentifier("no-windows")
+    }
+}
+
+/// A workspace or an activity the user asked to close, with what its question says.
+struct PlaceCloseRequest: Identifiable {
+    let project: Project
+    let close: PlaceClose
+    /// The Claude sessions and the terminals in it (its activities' too, for a workspace).
+    let sessions: Int
+    let terminals: Int
+    /// A workspace's activities, which a move takes along.
+    let activities: Int
+    var id: String { close.place.id }
+}
+
+/// A close's question, presented from the row it is about (a popover pointing at it where there is room).
+struct CloseDialog<Item>: ViewModifier {
+    struct Choice {
+        let title: String
+        let id: String
+        var destructive = false
+        let action: (Item) -> Void
+    }
+
+    let title: String
+    let message: String
+    let choices: [Choice]
+    @Binding var item: Item?
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(title, isPresented: Binding(get: { item != nil }, set: { if !$0 { item = nil } }),
+                                   titleVisibility: .visible, presenting: item) { item in
+            ForEach(choices, id: \.id) { choice in
+                Button(choice.title, role: choice.destructive ? .destructive : nil) { choice.action(item) }
+                    .accessibilityIdentifier(choice.id)
+            }
+        } message: { _ in
+            Text(message)
         }
     }
 }

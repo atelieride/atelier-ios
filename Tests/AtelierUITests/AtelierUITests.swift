@@ -59,12 +59,25 @@ final class AtelierUITests: XCTestCase {
                           line: UInt = #line) -> XCUIElement {
         let target = element(id)
         let list = container ?? app.collectionViews.firstMatch
+        // A row the list hasn't laid out yet (or one gliding in) has no frame: asking whether it can be hit then
+        // fails the test instead of answering no.
+        let window = app.windows.firstMatch.frame
+        let inView = {
+            guard target.exists else { return false }
+            let frame = target.frame
+            return !frame.isEmpty && window.contains(CGPoint(x: frame.midX, y: frame.midY)) && target.isHittable
+        }
         var swipes = 0
-        while !(target.exists && target.isHittable), swipes < 14 {
+        while !inView(), swipes < 14 {
+            // Laid out but still moving (the list scrolling to a window it opened): wait for it rather than swipe.
+            if target.exists, target.frame.isEmpty {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+                if !target.frame.isEmpty { continue }
+            }
             list.swipeUp(velocity: .slow)
             swipes += 1
         }
-        XCTAssertTrue(target.exists && target.isHittable, "\(id) never came into view", file: file, line: line)
+        XCTAssertTrue(inView(), "\(id) never came into view", file: file, line: line)
         // The list may still be gliding: a tap now would land on whatever moves under it.
         var frame = target.frame
         for _ in 0..<20 {
@@ -88,6 +101,19 @@ final class AtelierUITests: XCTestCase {
         // A folded iPhone Duo: the trailing safe area holds the system's status column, and the toolbar's actions
         // sit in it.
         hasActionRail = element("open-settings").frame.minX > app.windows.firstMatch.frame.maxX - 110
+    }
+
+    /// Swipes a row left until its swipe action shows (a swipe made while the list settles can be lost).
+    @discardableResult
+    private func swipeOpen(_ row: XCUIElement, action id: String, file: StaticString = #filePath,
+                           line: UInt = #line) -> XCUIElement {
+        let action = element(id)
+        for _ in 0..<3 where !action.exists {
+            row.swipeLeft()
+            _ = action.waitForExistence(timeout: 2)
+        }
+        waitFor(action, file: file, line: line)
+        return action
     }
 
     /// The text field of the alert on screen.
@@ -244,8 +270,162 @@ final class AtelierUITests: XCTestCase {
         shot("10-sessions-relay")
         scrollTo("session-s-migrate")
         scrollTo("session-s-zsh")
-        scrollTo("other-project-p-notes")
         shot("11-sessions-end")
+        // Only the windows open on the computer: design-system's is closed (its Storybook still runs), notes is a
+        // recent project.
+        XCTAssertFalse(element("project-head-p-design").exists)
+        XCTAssertFalse(element("session-s-storybook").exists)
+        XCTAssertFalse(element("project-head-p-notes").exists)
+    }
+
+    /// A window folds on the phone: its head alone, with the dot of what is most pressing in it.
+    func testFoldingAWindow() {
+        openSessions()
+        let fold = element("fold-p-aurora")
+        XCTAssertEqual(fold.value as? String, "open")
+        fold.tap()
+        waitUntil({ !self.element("session-s-polish").exists }, "aurora-web didn't fold")
+        XCTAssertEqual(fold.value as? String, "folded")
+        XCTAssertTrue(fold.label.contains("1 waiting"), fold.label)
+        XCTAssertFalse(element("workspace-w-main").exists)
+        // relay comes up under it.
+        waitFor(element("project-head-p-relay"))
+        shot("12b-window-folded")
+        fold.tap()
+        waitFor(element("session-s-polish"))
+        XCTAssertEqual(fold.value as? String, "open")
+    }
+
+    /// Swiped away, a window with work going on asks first; kept running, it leaves the list and waits under + ›
+    /// Open Window, saying what still runs in it; opened again, it is back.
+    func testClosingAWindowAndOpeningItAgain() {
+        openSessions()
+        // The head's fold button: the container's own frame can't always be hit.
+        let head = scrollTo("fold-p-relay")
+        let swipe = swipeOpen(head, action: "swipe-close-project-p-relay")
+        shot("50-window-swipe")
+        swipe.tap()
+        let keep = element("close-window-keep")
+        waitFor(keep)
+        XCTAssertTrue(element("close-window-stop").exists)
+        let busy = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '2 sessions and 1 terminal are still busy'"))
+        XCTAssertTrue(busy.firstMatch.exists, "the question doesn't say what is busy")
+        shot("51-window-close-confirm")
+        keep.tap()
+        waitFor(element("toast"))
+        XCTAssertTrue(element("toast").label.contains("Closed relay"), element("toast").label)
+        waitUntil({ !self.element("project-head-p-relay").exists }, "relay's window stayed in the list")
+        XCTAssertFalse(element("session-s-limits").exists)
+
+        scrollToTop()
+        element("new-session").tap()
+        waitFor(app.buttons["Open Window"])
+        app.buttons["Open Window"].tap()
+        let relay = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'relay'")).firstMatch
+        waitFor(relay)
+        XCTAssertTrue(relay.label.contains("4 still running") || app.staticTexts["4 still running"].exists, relay.label)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'notes'")).firstMatch.exists)
+        shot("52-open-window-menu")
+        relay.tap()
+        // The list brings the window it opened into view.
+        waitFor(element("project-head-p-relay"))
+        scrollTo("session-s-limits")
+    }
+
+    /// A window with nothing busy closes on one question; from + › Open Window, a closed one comes back with what kept
+    /// running in it.
+    func testOpeningAClosedWindowWithSomethingRunning() {
+        openSessions()
+        element("new-session").tap()
+        waitFor(app.buttons["Open Window"])
+        app.buttons["Open Window"].tap()
+        let design = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'design-system'")).firstMatch
+        waitFor(design)
+        XCTAssertTrue(design.label.contains("1 still running") || app.staticTexts["1 still running"].exists,
+                      design.label)
+        design.tap()
+        waitFor(element("toast"))
+        XCTAssertTrue(element("toast").label.contains("Opened design-system"), element("toast").label)
+        // The list brings the window it opened into view, with what kept running in it.
+        waitFor(element("project-head-p-design"))
+        let storybook = scrollTo("session-s-storybook")
+        XCTAssertTrue(storybook.label.contains("port 6006"))
+        shot("53a-window-opened")
+
+        // notes, opened: nothing in it yet. Closing it asks once, without anything to keep.
+        scrollToTop()
+        element("new-session").tap()
+        waitFor(app.buttons["Open Window"])
+        app.buttons["Open Window"].tap()
+        let notes = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'notes'")).firstMatch
+        waitFor(notes)
+        notes.tap()
+        waitFor(element("project-head-p-notes"))
+        let head = scrollTo("fold-p-notes")
+        waitFor(element("empty-p-notes"))
+        shot("53-empty-window")
+        swipeOpen(head, action: "swipe-close-project-p-notes").tap()
+        let confirm = element("close-window-confirm")
+        waitFor(confirm)
+        XCTAssertFalse(element("close-window-keep").exists)
+        confirm.tap()
+        waitUntil({ !self.element("project-head-p-notes").exists }, "notes stayed")
+    }
+
+    /// Closing a workspace asks where its rows go: moved, they land in the workspace above, its activity along.
+    func testClosingAWorkspaceMovesItsRows() {
+        openSessions()
+        let sidebar = scrollTo("workspace-w-sidebar")
+        let swipe = swipeOpen(sidebar, action: "swipe-close-place-w-sidebar")
+        XCTAssertTrue(element("swipe-rename-place-w-sidebar").exists)
+        shot("54-workspace-swipe")
+        swipe.tap()
+        let move = element("close-place-move")
+        waitFor(move)
+        XCTAssertTrue(move.label.contains("Move Them to Main"), move.label)
+        XCTAssertTrue(element("close-place-stop").exists)
+        shot("55-workspace-close-confirm")
+        move.tap()
+        waitFor(element("toast"))
+        XCTAssertTrue(element("toast").label.contains("Closed Sidebar v2"), element("toast").label)
+        waitUntil({ !self.element("workspace-w-sidebar").exists }, "Sidebar v2 stayed")
+        // Its session and its activity are in Main now, which opened to show them.
+        let refactor = scrollTo("session-s-refactor")
+        XCTAssertTrue(refactor.exists)
+        XCTAssertTrue(element("activity-a-review").exists)
+        shot("56-workspace-closed")
+    }
+
+    /// An activity closed from its menu, its rows stopped: its session waits under Resume.
+    func testClosingAnActivityStopsItsRows() {
+        openSessions()
+        let review = scrollTo("activity-a-review")
+        review.press(forDuration: 1.2)
+        waitFor(app.buttons["Close Activity…"])
+        app.buttons["Close Activity…"].tap()
+        let stop = element("close-place-stop")
+        waitFor(stop)
+        XCTAssertTrue(element("close-place-move").label.contains("Move Them to Sidebar v2"))
+        stop.tap()
+        waitUntil({ !self.element("activity-a-review").exists }, "Review stayed")
+        waitUntil({ !self.element("session-s-tests").exists }, "its session didn't stop")
+        scrollTo("resume-s-tests")
+    }
+
+    /// The last workspace stays: its head offers no Close.
+    func testTheLastWorkspaceStays() {
+        openSessions()
+        for place in ["w-docs", "w-sidebar"] {
+            let head = scrollTo("workspace-\(place)")
+            swipeOpen(head, action: "swipe-close-place-\(place)").tap()
+            waitUntil({ self.element("close-place-move").exists || self.element("close-place-confirm").exists },
+                      "no question for \(place)")
+            (element("close-place-move").exists ? element("close-place-move") : element("close-place-confirm")).tap()
+            waitUntil({ !self.element("workspace-\(place)").exists }, "\(place) stayed")
+        }
+        scrollToTop()
+        swipeOpen(element("workspace-w-main"), action: "swipe-rename-place-w-main")
+        XCTAssertFalse(element("swipe-close-place-w-main").exists)
     }
 
     func testFoldingAWorkspace() {
@@ -526,23 +706,22 @@ final class AtelierUITests: XCTestCase {
         shot("43b-workspace-created-end")
     }
 
-    /// From the bar's "+" (the rail's on a folded Duo): a workspace in a project with nothing in it yet. The project
-    /// leaves "Other projects" to show its workspaces.
+    /// From the bar's "+" (the rail's on a folded Duo): a workspace in one of the open windows, picked there (the
+    /// closed ones aren't offered).
     func testNewWorkspaceFromTheBar() {
         openSessions()
         element("new-session").tap()
         waitFor(app.buttons["New Workspace"])
         app.buttons["New Workspace"].tap()
-        waitFor(app.buttons["design-system"])
-        app.buttons["design-system"].tap()
+        waitFor(app.buttons["mobile"])
+        XCTAssertFalse(app.buttons["design-system"].exists)
+        app.buttons["mobile"].tap()
         waitFor(placeName)
         placeName.tap()
         placeName.typeText("Tokens")
         element("place-name-confirm").tap()
         let created = scrollTo("workspace-w-new-102")
         XCTAssertTrue(created.label.contains("Tokens"))
-        XCTAssertTrue(element("project-head-p-design").exists)
-        XCTAssertFalse(element("other-project-p-design").exists)
     }
 
     /// A new activity in a workspace, named; renamed from its head's menu; then a session swiped into it.

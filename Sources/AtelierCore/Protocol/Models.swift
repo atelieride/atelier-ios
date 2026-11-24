@@ -351,6 +351,12 @@ public struct Session: Codable, Sendable, Hashable, Identifiable {
         guard state == .waiting, waitingFor == .permission, let wait else { return nil }
         return wait
     }
+
+    /// Busy as closing its window asks about it: a Claude session working or waiting for its user, a terminal running
+    /// a command.
+    public var isBusy: Bool {
+        claude ? state == .running || state == .waiting : state == .running
+    }
 }
 
 /// A Claude session Atelier offers to resume (protocol §6.1 `resumables`).

@@ -39,7 +39,7 @@ struct FakeHostTests {
         let connection = try #require(model.selectedConnection)
         #expect(connection.status == .online)
         #expect(await eventually { connection.hasState })
-        #expect(connection.sessions.count == 12)
+        #expect(connection.sessions.count == 13)
         #expect(connection.waitingCount == 3)
     }
 
@@ -200,13 +200,15 @@ struct FakeHostTests {
         #expect(await eventually { connection.layouts["p-relay"]?.workspaces?.places.last?.name == "Backend" })
         #expect(connection.layouts["p-relay"]?.workspaces?.active == named)
 
-        // Mobile's window was closed: it opens to make the change.
-        #expect(connection.projects.first { $0.id == "p-mobile" }?.open == false)
+        // Mobile: what it had besides workspaces stays.
         _ = try await connection.createWorkspace(in: "p-mobile", name: "Release")
-        #expect(await eventually { connection.projects.first { $0.id == "p-mobile" }?.open == true })
         #expect(await eventually { connection.layouts["p-mobile"]?.workspaces?.places.count == 2 })
-        // What it had besides workspaces stays.
         #expect(connection.layouts["p-mobile"]?.groupByState == false)
+
+        // design-system's window was closed: it opens to make the change.
+        #expect(connection.projects.first { $0.id == "p-design" }?.open == false)
+        _ = try await connection.createWorkspace(in: "p-design", name: "Tokens")
+        #expect(await eventually { connection.projects.first { $0.id == "p-design" }?.open == true })
 
         await #expect(throws: RequestError.host(code: .notFound, message: "No such project.")) {
             try await connection.createWorkspace(in: "nope")
@@ -254,6 +256,72 @@ struct FakeHostTests {
         }
         await #expect(throws: RequestError.host(code: .notFound, message: "No such workspace.")) {
             try await connection.createActivity(in: "p-aurora", workspace: "a-review")
+        }
+    }
+
+    @Test("closing a workspace moves its rows to the one above, an activity's to its workspace; the last one stays")
+    func closePlaces() async throws {
+        let (_, connection) = try await Self.online()
+        // Sidebar v2 holds the refactor session and the Review activity (with the tests session): both go to Main.
+        try await connection.closePlace("w-sidebar", in: "p-aurora")
+        #expect(await eventually {
+            connection.layouts["p-aurora"]?.workspaces?.places.map(\.id) == ["w-main", "a-review", "w-docs"]
+        })
+        let workspaces = try #require(connection.layouts["p-aurora"]?.workspaces)
+        #expect(workspaces.members["s-refactor"] == "w-main")
+        #expect(workspaces.places.first { $0.id == "a-review" }?.parent == "w-main")
+        // It was in front: the one its rows went to is now.
+        #expect(workspaces.active == "w-main")
+        #expect(connection.sessions.contains { $0.id == "s-refactor" })
+
+        // Stopping instead: Review's session ends, and waits under Resume in Main.
+        try await connection.closePlace("a-review", in: "p-aurora", sessions: .stop)
+        #expect(await eventually { !connection.sessions.contains { $0.id == "s-tests" } })
+        #expect(connection.resumables.contains { $0.id == "s-tests" && $0.project == "p-aurora" })
+        #expect(await eventually { connection.layouts["p-aurora"]?.workspaces?.members["s-tests"] == "w-main" })
+
+        try await connection.closePlace("w-docs", in: "p-aurora")
+        #expect(await eventually { connection.layouts["p-aurora"]?.workspaces?.places.map(\.id) == ["w-main"] })
+        await #expect(throws: RequestError.host(code: .invalid, message: "A project's last workspace stays.")) {
+            try await connection.closePlace("w-main", in: "p-aurora")
+        }
+        await #expect(throws: RequestError.host(code: .notFound, message: "No such workspace or activity.")) {
+            try await connection.closePlace("w-docs", in: "p-aurora")
+        }
+    }
+
+    @Test("a window opens and closes: closed, its busy rows keep running or stop as asked")
+    func windows() async throws {
+        let (_, connection) = try await Self.online()
+        try await connection.openWindow("p-notes")
+        #expect(await eventually { connection.projects.first { $0.id == "p-notes" }?.open == true })
+
+        // relay has sessions working: asked to keep them, they keep running with the window closed.
+        try await connection.closeWindow("p-relay", sessions: .keep)
+        #expect(await eventually { connection.projects.first { $0.id == "p-relay" }?.open == false })
+        #expect(connection.sessions.contains { $0.id == "s-limits" })
+        // A session resumed there opens the window again, as on the Mac.
+        _ = try await connection.resume("r-storage")
+        #expect(await eventually { connection.projects.first { $0.id == "p-relay" }?.open == true })
+
+        // mobile, asked to stop them: its Claude sessions wait under Resume, its shell ends.
+        try await connection.closeWindow("p-mobile", sessions: .stop)
+        #expect(await eventually { connection.projects.first { $0.id == "p-mobile" }?.open == false })
+        #expect(!connection.sessions.contains { $0.project == "p-mobile" })
+        #expect(connection.resumables.contains { $0.id == "s-pairing" })
+        #expect(!connection.resumables.contains { $0.id == "s-zsh" })
+
+        // Without an answer, the setting (ask) keeps what is busy: aurora's working session goes on.
+        try await connection.closeWindow("p-aurora")
+        #expect(await eventually { connection.projects.first { $0.id == "p-aurora" }?.open == false })
+        #expect(connection.sessions.contains { $0.id == "s-tests" })
+        // Nothing busy in notes: its window closes, and what was idle in it stops.
+        try await connection.closeWindow("p-notes")
+        #expect(await eventually { connection.projects.first { $0.id == "p-notes" }?.open == false })
+        // Already closed: nothing to do.
+        try await connection.closeWindow("p-notes")
+        await #expect(throws: RequestError.host(code: .notFound, message: "No such project.")) {
+            try await connection.openWindow("nope")
         }
     }
 

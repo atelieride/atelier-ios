@@ -9,10 +9,10 @@ import Foundation
 ///   one in bypass mode, a dev server with a port, a session to resume.
 /// - relay: no layout yet (one group): a question, a session on the Work account with a pull request whose checks
 ///   pass, a finished one, a terminal with a port, a session to resume.
-/// - mobile: its window closed, not grouping by state: an error, a permission wait whose row is a step behind the Mac
-///   (answering it says the request changed) and whose prompt has no plain "Yes" (Allow must happen in the session),
-///   a shell.
-/// - design-system and notes: nothing yet.
+/// - mobile: not grouping by state: an error, a permission wait whose row is a step behind the Mac (answering it says
+///   the request changed) and whose prompt has no plain "Yes" (Allow must happen in the session), a shell.
+/// - design-system: its window closed, a Storybook server still running in it.
+/// - notes: a recent project, its window closed, nothing in it.
 struct FakeWorld {
     /// Session colors, as Atelier picks them.
     static let colors = ["#A78BFA", "#5EEAD4", "#F472B6", "#FBBF24", "#60A5FA", "#34D399", "#FB923C", "#C4B5FD"]
@@ -34,7 +34,7 @@ struct FakeWorld {
         projects = [
             Project(id: "p-aurora", name: "aurora-web", color: 1, open: true),
             Project(id: "p-relay", name: "relay", color: 2, open: true),
-            Project(id: "p-mobile", name: "mobile", color: 7, open: false),
+            Project(id: "p-mobile", name: "mobile", color: 7, open: true),
             Project(id: "p-design", name: "design-system", color: 4, open: false),
             Project(id: "p-notes", name: "notes", color: nil, open: false),
         ]
@@ -87,6 +87,10 @@ struct FakeWorld {
                     wait: "w-migrate-1", lastMessageAt: now - minute, model: "Sonnet 5", contextPct: 29),
             Session(id: "s-zsh", project: "p-mobile", title: "zsh", claude: false, state: .idle,
                     createdAt: now - 10 * minute, section: .idle),
+            // design-system, its window closed
+            Session(id: "s-storybook", project: "p-design", title: "storybook", claude: false, state: .running,
+                    createdAt: now - 5 * hour, section: .idle, command: "node",
+                    ports: [ListeningPort(port: 6006, name: "storybook")]),
         ]
         staleWaits = ["s-migrate": "w-migrate-2"]
         noPlainYes = ["s-migrate"]

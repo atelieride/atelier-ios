@@ -304,6 +304,52 @@ struct SidebarArrangementTests {
         #expect(Self.arrange(nil, [busy]).groups[0].dot == GroupDot(kind: .working, count: 1))
     }
 
+    @Test("a folded project's dot: the most pressing of every group and activity in it")
+    func projectDot() {
+        #expect(Self.arrange(nil, [Self.claude("s", .idle)]).dot == nil)
+        #expect(Self.arrange(nil, [Self.claude("s", .idle)], [Self.resumable("r1", ended: 1)]).dot
+                == GroupDot(kind: .resume, count: 1))
+        let arrangement = Self.arrange(Self.workspaces(members: ["s1": "a1", "s2": "w1", "s3": "w2", "s4": "a2"]),
+                                       [Self.claude("s1", .needs), Self.claude("s2", .working),
+                                        Self.claude("s3", .needs), Self.claude("s4", .review)])
+        #expect(arrangement.dot == GroupDot(kind: .waiting, count: 2))
+        let working = Self.arrange(Self.workspaces(members: ["s1": "a1", "s2": "w1"]),
+                                   [Self.claude("s1", .working), Self.claude("s2", .working)])
+        #expect(working.dot == GroupDot(kind: .working, count: 2))
+    }
+
+    // MARK: Closing a place
+
+    @Test("a closing workspace's rows go to the one above, the first's to the one below; an activity's to its workspace")
+    func closingTargets() {
+        let layout = Self.workspaces(members: [:])
+        #expect(layout.closing("w2") == PlaceClose(place: Self.places[2], target: Self.places[0], isActivity: false))
+        #expect(layout.closing("w1") == PlaceClose(place: Self.places[0], target: Self.places[2], isActivity: false))
+        #expect(layout.closing("a2") == PlaceClose(place: Self.places[3], target: Self.places[2], isActivity: true))
+        #expect(layout.closing("missing") == nil)
+        // A project's last workspace stays: there is nowhere for its rows to go.
+        let one = Layout(workspaces: Layout.Workspaces(active: "w1", activities: true, places: [Self.places[0]]))
+        #expect(one.closing("w1") == nil)
+        #expect(Layout().closing("w1") == nil)
+        // An activity Atelier doesn't show (activities off) isn't offered.
+        #expect(Self.workspaces(activities: false, members: [:]).closing("a1") == nil)
+    }
+
+    @Test("busy, as a window's close asks about it: Claude working or waiting, a terminal running a command")
+    func busy() {
+        #expect(Self.claude("s1", .working).isBusy)
+        #expect(Self.claude("s2", .needs).isBusy)
+        #expect(!Self.claude("s3", .review).isBusy)
+        #expect(!Self.claude("s4", .idle).isBusy)
+        var failed = Self.claude("s5", .needs)
+        failed.state = .error
+        #expect(!failed.isBusy)
+        #expect(Self.terminal("t1").isBusy)
+        var shell = Self.terminal("t2")
+        shell.state = .idle
+        #expect(!shell.isBusy)
+    }
+
     // MARK: Places to choose from
 
     @Test("the places to choose: each workspace, then its activities while Atelier shows them")

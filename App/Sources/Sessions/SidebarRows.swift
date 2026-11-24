@@ -6,37 +6,74 @@ import SwiftUI
 
 // MARK: Heads
 
+/// A project's head, one per window open on the computer: chevron, its color, name, its dot while folded, its "+".
+/// Folding is this device's own.
 struct ProjectHeadRow: View {
     let project: Project
+    let dot: GroupDot?
+    let folded: Bool
     let canCreate: Bool
+    let toggle: () -> Void
     let newSession: () -> Void
     let newTerminal: () -> Void
     let newWorkspace: () -> Void
+    let closeWindow: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
-            ProjectDot(color: project.color, size: 10)
-                .shadow(color: Aurora.projectColor(project.color).opacity(0.6), radius: 4)
-            Text(project.name)
-                .font(AuroraFont.ui(17, .semibold, relativeTo: .headline))
-                .foregroundStyle(Aurora.text)
-                .lineLimit(1)
-            if !project.open {
-                Text("window closed")
-                    .font(AuroraFont.ui(12.5, relativeTo: .caption))
-                    .foregroundStyle(Aurora.text4)
-                    .lineLimit(1)
+            Button(action: toggle) {
+                HStack(spacing: 10) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(Aurora.text4)
+                        .rotationEffect(.degrees(folded ? 0 : 90))
+                        .frame(width: 14)
+                    ProjectDot(color: project.color, size: 10)
+                        .shadow(color: Aurora.projectColor(project.color).opacity(0.6), radius: 4)
+                    Text(project.name)
+                        .font(AuroraFont.ui(17, .semibold, relativeTo: .headline))
+                        .foregroundStyle(Aurora.text)
+                        .lineLimit(1)
+                    if folded, let dot {
+                        GroupDotView(dot: dot)
+                            .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                    }
+                    Spacer(minLength: 0)
+                }
+                .frame(minHeight: 36)
+                .contentShape(Rectangle())
             }
-            Spacer(minLength: 4)
-            PlusMenu(label: "New in \(project.name)", id: "plus-\(project.id)") {
-                NewItems(newSession: newSession, newTerminal: newTerminal,
-                         newPlace: ("New Workspace…", "square.on.square", newWorkspace))
+            .buttonStyle(HeadButtonStyle())
+            .accessibilityLabel(accessibilityLabel)
+            .accessibilityValue(folded ? "folded" : "open")
+            .accessibilityHint(folded ? "Shows its sessions" : "Hides its sessions")
+            .accessibilityIdentifier("fold-\(project.id)")
+            .accessibilityActions {
+                if canCreate { Button("Close Window", action: closeWindow) }
             }
-            .disabled(!canCreate)
+            PlusMenu(label: "New in \(project.name)", id: "plus-\(project.id)") { items }
+                .disabled(!canCreate)
         }
-        .padding(.top, 14)
+        .padding(.top, 10)
+        .contextMenu {
+            items.disabled(!canCreate)
+            Divider()
+            Button("Close Window…", systemImage: "xmark", role: .destructive, action: closeWindow)
+                .disabled(!canCreate)
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("project-head-\(project.id)")
+    }
+
+    private var items: NewItems {
+        NewItems(newSession: newSession, newTerminal: newTerminal,
+                 newPlace: ("New Workspace…", "square.on.square", newWorkspace))
+    }
+
+    private var accessibilityLabel: String {
+        var parts = ["Window \(project.name)"]
+        if folded, let dot { parts.append(GroupDotView.label(dot)) }
+        return parts.joined(separator: ", ")
     }
 }
 
@@ -46,11 +83,14 @@ struct WorkspaceHeadRow: View {
     let place: AtelierCore.Layout.Place
     let folded: Bool
     let canCreate: Bool
+    /// False for the project's last workspace, which stays.
+    let canClose: Bool
     let toggle: () -> Void
     let newSession: () -> Void
     let newTerminal: () -> Void
     let newActivity: () -> Void
     let rename: () -> Void
+    let close: () -> Void
 
     var body: some View {
         let color = Aurora.projectColor(place.color)
@@ -90,6 +130,7 @@ struct WorkspaceHeadRow: View {
             .accessibilityIdentifier("workspace-\(place.id)")
             .accessibilityActions {
                 if canCreate { Button("Rename", action: rename) }
+                if canCreate, canClose { Button("Close Workspace", action: close) }
             }
             PlusMenu(label: "New in \(place.name)", id: "plus-\(place.id)") { items }
                 .disabled(!canCreate)
@@ -99,6 +140,11 @@ struct WorkspaceHeadRow: View {
                 .disabled(!canCreate)
             Divider()
             items.disabled(!canCreate)
+            if canClose {
+                Divider()
+                Button("Close Workspace…", systemImage: "xmark", role: .destructive, action: close)
+                    .disabled(!canCreate)
+            }
         }
     }
 
@@ -125,6 +171,7 @@ struct ActivityHeadRow: View {
     let newSession: () -> Void
     let newTerminal: () -> Void
     let rename: () -> Void
+    let close: () -> Void
 
     var body: some View {
         let color = Aurora.projectColor(place.color)
@@ -154,7 +201,10 @@ struct ActivityHeadRow: View {
             .accessibilityValue(folded ? "folded" : "open")
             .accessibilityIdentifier("activity-\(place.id)")
             .accessibilityActions {
-                if canCreate { Button("Rename", action: rename) }
+                if canCreate {
+                    Button("Rename", action: rename)
+                    Button("Close Activity", action: close)
+                }
             }
             PlusMenu(label: "New in \(place.name)", id: "plus-\(place.id)", size: 28) { items }
                 .disabled(!canCreate)
@@ -165,6 +215,9 @@ struct ActivityHeadRow: View {
                 .disabled(!canCreate)
             Divider()
             items.disabled(!canCreate)
+            Divider()
+            Button("Close Activity…", systemImage: "xmark", role: .destructive, action: close)
+                .disabled(!canCreate)
         }
     }
 

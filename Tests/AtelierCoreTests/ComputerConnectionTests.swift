@@ -349,6 +349,32 @@ struct ComputerConnectionTests {
         await #expect(throws: RequestError.unexpectedReply) { try await odd.value }
     }
 
+    @Test("closing a place, opening and closing a window answer ok; an older computer's refusal says to update it")
+    func windows() async throws {
+        let (connection, link) = try await Self.online()
+        let place = Task { try await connection.closePlace("w2", in: "p1", sessions: .stop) }
+        #expect(await eventually { link.sent.count == 1 })
+        guard case .closePlace(let rid, "p1", "w2", .stop)? = link.sent.last else { Issue.record("no closePlace"); return }
+        link.host(.ok(rid: rid))
+        try await place.value
+
+        let opened = Task { try await connection.openWindow("p2") }
+        #expect(await eventually { link.sent.count == 2 })
+        guard case .openWindow(let rid2, "p2")? = link.sent.last else { Issue.record("no openWindow"); return }
+        link.host(.ok(rid: rid2))
+        try await opened.value
+
+        let closed = Task { try await connection.closeWindow("p1", sessions: .keep) }
+        #expect(await eventually { link.sent.count == 3 })
+        guard case .closeWindow(let rid3, "p1", .keep)? = link.sent.last else { Issue.record("no closeWindow"); return }
+        link.host(.error(rid: rid3, code: .invalid, message: "This message is not one Atelier understands."))
+        await #expect(throws: RequestError.host(code: .invalid, message: "This message is not one Atelier understands.")) {
+            try await closed.value
+        }
+        #expect(RequestError.host(code: .invalid, message: "This message is not one Atelier understands.").needsNewerHost)
+        #expect(!RequestError.host(code: .invalid, message: "It has unsaved files.").needsNewerHost)
+    }
+
     @Test("every time the computer comes online, the app hears of it (to register for push)")
     func onOnline() async throws {
         let factory = ScriptedLinkFactory()

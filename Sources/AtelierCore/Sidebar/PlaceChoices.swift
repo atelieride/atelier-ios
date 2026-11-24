@@ -31,6 +31,36 @@ extension Layout {
     }
 }
 
+/// A workspace or an activity about to close, and where what is in it goes, as Atelier's Close… does.
+public struct PlaceClose: Hashable, Sendable {
+    public var place: Layout.Place
+    /// Where its rows move: the workspace above (below, for the first); an activity's workspace.
+    public var target: Layout.Place
+    public var isActivity: Bool
+
+    public init(place: Layout.Place, target: Layout.Place, isActivity: Bool) {
+        self.place = place
+        self.target = target
+        self.isActivity = isActivity
+    }
+}
+
+extension Layout {
+    /// Closing a shown workspace or activity: where its rows go. nil for a place that isn't shown, and for the
+    /// project's last workspace, which stays (Atelier offers no Close for it).
+    public func closing(_ id: String) -> PlaceClose? {
+        guard let places = SidebarArrangement.Places(workspaces) else { return nil }
+        if let index = places.workspaces.firstIndex(where: { $0.id == id }) {
+            guard places.workspaces.count > 1 else { return nil }
+            let target = places.workspaces[index == 0 ? 1 : index - 1]
+            return PlaceClose(place: places.workspaces[index], target: target, isActivity: false)
+        }
+        guard let activity = places.shownActivities.first(where: { $0.id == id }),
+              let workspace = places.workspaces.first(where: { $0.id == activity.parent }) else { return nil }
+        return PlaceClose(place: activity, target: workspace, isActivity: true)
+    }
+}
+
 /// What Atelier gives a new place: its default name when the device leaves the name out (protocol §6.2), and its
 /// color, by Atelier's own rules (the device shows it before the host answers).
 public enum NewPlace {

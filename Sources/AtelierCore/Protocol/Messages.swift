@@ -144,6 +144,14 @@ public enum DeviceMessage: Sendable, Equatable {
     case renamePlace(rid: Int, project: String, place: String, name: String)
     /// Moves a session, terminal or resumable into a workspace or activity of its own project.
     case move(rid: Int, id: String, place: String)
+    /// Closes a workspace or an activity as its Close… does on the computer: what is in it moves to the workspace
+    /// above (an activity's: to its workspace), or stops.
+    case closePlace(rid: Int, project: String, place: String, sessions: PlaceClosing = .move)
+    /// Opens a listed project's window on the computer (one already open comes to the front).
+    case openWindow(rid: Int, project: String)
+    /// Closes a project's window on the computer. `sessions` answers the computer's question about what is still
+    /// busy in it; nil lets the computer do what its setting says.
+    case closeWindow(rid: Int, project: String, sessions: WindowClosing? = nil)
 
     /// The longest name `rename`, `renamePlace`, `workspace` and `activity` take. Counted in UTF-16 code units, as the
     /// host's JavaScript counts a string's length, so a name the host accepts is never cut there.
@@ -212,8 +220,27 @@ public enum DeviceMessage: Sendable, Equatable {
         case .activity: "activity"
         case .renamePlace: "renamePlace"
         case .move: "move"
+        case .closePlace: "closePlace"
+        case .openWindow: "openWindow"
+        case .closeWindow: "closeWindow"
         }
     }
+}
+
+/// What happens to the rows of a workspace or an activity that closes.
+public enum PlaceClosing: String, Sendable, Hashable, Encodable {
+    /// They go to the workspace above (an activity's: to its workspace). Nothing stops.
+    case move
+    /// Its sessions and terminals stop; its Claude sessions wait under Resume.
+    case stop
+}
+
+/// What happens to what is still busy in a window that closes.
+public enum WindowClosing: String, Sendable, Hashable, Encodable {
+    /// It keeps running on the computer with the window closed.
+    case keep
+    /// It stops; its Claude sessions wait under Resume.
+    case stop
 }
 
 /// What `push` registers (protocol §6.2, §7).
@@ -233,7 +260,8 @@ public struct PushRegistration: Sendable, Hashable {
 
 extension DeviceMessage: Encodable {
     private enum Key: String, CodingKey {
-        case t, rid, id, cols, rows, data, project, kind, place, account, wait, choice, name, token, env, key, workspace
+        case t, rid, id, cols, rows, data, project, kind, place, account, wait, choice, name, token, env, key, workspace,
+             sessions
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -302,6 +330,18 @@ extension DeviceMessage: Encodable {
             try c.encode(rid, forKey: .rid)
             try c.encode(id, forKey: .id)
             try c.encode(place, forKey: .place)
+        case .closePlace(let rid, let project, let place, let sessions):
+            try c.encode(rid, forKey: .rid)
+            try c.encode(project, forKey: .project)
+            try c.encode(place, forKey: .place)
+            try c.encode(sessions, forKey: .sessions)
+        case .openWindow(let rid, let project):
+            try c.encode(rid, forKey: .rid)
+            try c.encode(project, forKey: .project)
+        case .closeWindow(let rid, let project, let sessions):
+            try c.encode(rid, forKey: .rid)
+            try c.encode(project, forKey: .project)
+            try c.encodeIfPresent(sessions, forKey: .sessions)
         }
     }
 }

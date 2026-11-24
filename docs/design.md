@@ -278,3 +278,29 @@ extension, or show Control Center and the Action button for an app). Unchecked u
       app.
 - [ ] A notice updates a widget while the app is closed (the notification extension patches the snapshot).
 - [ ] Shortcuts lists "Start a session" once, and Siri runs it.
+
+## v1.3: the windows the Mac has open
+
+Asked by the product owner after using the TestFlight build: the phone listed every recent project, even one never
+open on the Mac, and nothing could be folded, closed or opened.
+
+### Goals
+
+- **The list shows the windows open on the Mac**, as the Mac does. A window whose sessions were kept running when it
+  closed isn't listed either (the product owner's choice); its notifications still come and open their session.
+- **Each window folds** on the phone (its own fold, like a workspace's), its head keeping the dot of what is most
+  pressing in it.
+- **Swipe left to close** a window, a workspace or an activity, confirmed on the phone with the choices the Mac gives:
+  a window with work going on keeps it running or stops it; a workspace's or an activity's rows move (to the workspace
+  above, or the activity's workspace) or stop, Claude sessions under Resume. The last workspace stays.
+- **+ › Open Window** lists the windows the Mac knows but hasn't open (its recent projects, and closed ones still
+  running something, with how many); choosing one opens it on the Mac. A session started on the phone in a closed
+  project opens its window there too.
+
+### Decisions
+
+- Protocol §6.2 gets `openWindow`, `closeWindow` and `closePlace`. The phone decides when to ask about busy rows from
+  what it sees (Claude working or waiting, a terminal running a command); without the phone's answer the Mac follows
+  its own setting, keeping things running where it would have asked.
+- An Atelier older than these messages answers `invalid` "This message is not one Atelier understands.": the phone
+  says to update Atelier on the computer.

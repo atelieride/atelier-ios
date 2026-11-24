@@ -169,6 +169,23 @@ struct MessageCodingTests {
                 == String(repeating: "w", count: 60))
     }
 
+    @Test("windows and places closing, a window opening, as §6.2")
+    func windowMessages() throws {
+        #expect(try Self.object(.closePlace(rid: 1, project: "p1", place: "w2"))
+                == ["t": "closePlace", "rid": 1, "project": "p1", "place": "w2", "sessions": "move"] as NSDictionary)
+        #expect(try Self.object(.closePlace(rid: 2, project: "p1", place: "a1", sessions: .stop))
+                == ["t": "closePlace", "rid": 2, "project": "p1", "place": "a1", "sessions": "stop"] as NSDictionary)
+        #expect(try Self.object(.openWindow(rid: 3, project: "p2"))
+                == ["t": "openWindow", "rid": 3, "project": "p2"] as NSDictionary)
+        // No answer of the user's: the computer follows its setting.
+        #expect(try Self.object(.closeWindow(rid: 4, project: "p1"))
+                == ["t": "closeWindow", "rid": 4, "project": "p1"] as NSDictionary)
+        #expect(try Self.object(.closeWindow(rid: 5, project: "p1", sessions: .keep))
+                == ["t": "closeWindow", "rid": 5, "project": "p1", "sessions": "keep"] as NSDictionary)
+        #expect(try Self.object(.closeWindow(rid: 6, project: "p1", sessions: .stop))
+                == ["t": "closeWindow", "rid": 6, "project": "p1", "sessions": "stop"] as NSDictionary)
+    }
+
     @Test("a rename is cut to 60 UTF-16 units, never inside a character")
     func renameLimit() throws {
         let long = String(repeating: "é", count: 55) + "👩‍💻👩‍💻"

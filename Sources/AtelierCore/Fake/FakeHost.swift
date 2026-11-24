@@ -237,6 +237,21 @@ public final class FakeHost {
         case "move":
             guard let rid else { return }
             move(id, to: message["place"] as? String, rid: rid, link: link)
+        case "closePlace":
+            guard let rid else { return }
+            closePlace(message, rid: rid, link: link)
+        case "openWindow", "closeWindow":
+            guard let rid else { return }
+            guard let project = message["project"] as? String,
+                  let index = projects.firstIndex(where: { $0.id == project }) else {
+                return refuse(rid, "not-found", "No such project.", link)
+            }
+            if type == "closeWindow" {
+                closeWindow(project, sessions: message["sessions"] as? String)
+            }
+            projects[index].open = type == "openWindow"
+            link.deliver(Self.json(["t": "ok", "rid": rid]))
+            broadcastState()
         default:
             break
         }
@@ -362,6 +377,8 @@ public final class FakeHost {
             starting: true, detail: "Starting…", account: resumable.account)
         sessions.append(session)
         terminals[session.id] = FakeTerminal(session: session, projectName: projectName(resumable.project))
+        // As on the Mac, a closed window opens for it.
+        if let index = projects.firstIndex(where: { $0.id == resumable.project }) { projects[index].open = true }
         // The resumed session stays where its resumable was.
         if let place = layouts[resumable.project]?.workspaces?.members[id] {
             join(session.id, place: place, project: resumable.project)
@@ -467,6 +484,76 @@ public final class FakeHost {
         layout.order.sessions.removeAll { $0 == id }
         layout.order.terminals.removeAll { $0 == id }
         changed(project, layout, reply: ["t": "ok", "rid": rid], link: link)
+    }
+
+    /// Close Workspace… / Close Activity…, as Atelier's: what is in it moves to the workspace above (below, for the
+    /// first) or to the activity's workspace, or stops, its Claude sessions waiting there under Resume.
+    private func closePlace(_ message: [String: Any], rid: Int, link: FakeHostLink) {
+        guard let project = message["project"] as? String, var layout = layouts[project],
+              var workspaces = layout.workspaces, let place = message["place"] as? String,
+              workspaces.places.contains(where: { $0.id == place }) else {
+            return refuse(rid, "not-found", "No such workspace or activity.", link)
+        }
+        guard let closing = layout.closing(place) else {
+            return refuse(rid, "invalid", "A project's last workspace stays.", link)
+        }
+        let target = closing.target.id
+        let stops = message["sessions"] as? String == "stop"
+        // Stopping a workspace takes its activities with it; moving it, they go along to the target as they are.
+        let activities = closing.isActivity ? [] : workspaces.places.filter { $0.parent == place }.map(\.id)
+        let removed = Set([place] + (stops ? activities : []))
+        if stops {
+            let inside = Set(workspaces.members.filter { removed.contains($0.value) }.map(\.key))
+            stop(sessions.filter { inside.contains($0.id) }.map(\.id), into: target, of: &workspaces)
+        } else {
+            for index in workspaces.places.indices where workspaces.places[index].parent == place {
+                workspaces.places[index].parent = target
+            }
+        }
+        for (id, home) in workspaces.members where removed.contains(home) { workspaces.members[id] = target }
+        workspaces.places.removeAll { removed.contains($0.id) }
+        if removed.contains(workspaces.active) { workspaces.active = target }
+        layout.workspaces = workspaces
+        changed(project, layout, reply: ["t": "ok", "rid": rid], link: link)
+        // Its stopped rows: gone from the sessions, Claude's under Resume.
+        if stops { broadcastState() }
+    }
+
+    /// Rows that stop, as closing their place or window stops them: a Claude session waits under Resume (in `place`,
+    /// with workspaces), a terminal ends.
+    private func stop(_ ids: [String], into place: String?, of workspaces: inout Layout.Workspaces) {
+        let now = Date().timeIntervalSince1970 * 1000
+        for id in ids {
+            guard let session = sessions.first(where: { $0.id == id }) else { continue }
+            sessions.removeAll { $0.id == id }
+            terminals[id] = nil
+            for entry in links where entry.link?.attached.contains(id) == true {
+                entry.link?.deliver(Self.json(["t": "exit", "id": id]))
+            }
+            if session.claude {
+                resumables.insert(Resumable(id: id, project: session.project, title: session.title,
+                                            color: session.color, endedAt: now, lastMessageAt: session.lastMessageAt,
+                                            account: session.account), at: 0)
+                if let place { workspaces.members[id] = place }
+            } else {
+                workspaces.members[id] = nil
+            }
+        }
+    }
+
+    /// A window closing, as Atelier's setting "ask" has it: told to keep or stop, it does; not told, it keeps what is
+    /// busy, and stops the rest when nothing is.
+    private func closeWindow(_ project: String, sessions answer: String?) {
+        guard projects.first(where: { $0.id == project })?.open == true else { return }
+        let mine = sessions.filter { $0.project == project }
+        let stops = answer == "stop" || (answer == nil && !mine.contains(where: \.isBusy))
+        guard stops else { return }
+        var workspaces = layouts[project]?.workspaces ?? Layout.Workspaces(active: "", activities: false, places: [])
+        stop(mine.map(\.id), into: nil, of: &workspaces)
+        if layouts[project]?.workspaces != nil {
+            layouts[project]?.workspaces = workspaces
+            broadcastLayout(project)
+        }
     }
 
     /// The change is made in the project's window, opened when it was closed: the answer goes first, the new layout a

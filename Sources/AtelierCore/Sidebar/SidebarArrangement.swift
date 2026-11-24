@@ -142,6 +142,12 @@ public struct ProjectArrangement: Hashable, Sendable {
     public var isBare: Bool {
         isEmpty && groups.count + groups.reduce(0) { $0 + $1.activities.count } <= 1
     }
+
+    /// What the project's head shows while folded: the most pressing of all its rows, as a group's dot.
+    public var dot: GroupDot? {
+        let all = groups.flatMap { [$0] + $0.activities }
+        return SidebarArrangement.dot(all.flatMap(\.allSessions), resumables: all.reduce(0) { $0 + $1.resumableCount })
+    }
 }
 
 /// The grouping of protocol §6.5, from `layout`, `sessions` and `resumables`. Pure: the views only draw it.
@@ -251,7 +257,7 @@ public enum SidebarArrangement {
             return SidebarGroup(
                 id: id, head: head, sections: sections, activities: activities, isActive: isActive,
                 startsOpen: startsOpen, rowCount: ownCount + activities.reduce(0) { $0 + $1.rowCount },
-                dot: Self.dot(tree, resumables: treeResumables))
+                dot: SidebarArrangement.dot(tree, resumables: treeResumables))
         }
 
         private static func kind(_ section: SessionSection) -> SidebarSection.Kind {
@@ -319,20 +325,21 @@ public enum SidebarArrangement {
             a.createdAt != b.createdAt ? a.createdAt < b.createdAt : a.id < b.id
         }
 
-        /// The first that applies of waiting, working, done, something to resume.
-        private static func dot(_ sessions: [Session], resumables: Int) -> GroupDot? {
-            let counts = Dictionary(grouping: sessions, by: \.section).mapValues(\.count)
-            if let n = counts[.needs] { return GroupDot(kind: .waiting, count: n) }
-            if let n = counts[.working] { return GroupDot(kind: .working, count: n) }
-            if let n = counts[.review] { return GroupDot(kind: .done, count: n) }
-            return resumables > 0 ? GroupDot(kind: .resume, count: resumables) : nil
-        }
+    }
+
+    /// A folded group's dot: the first that applies of waiting, working, done, something to resume.
+    static func dot(_ sessions: [Session], resumables: Int) -> GroupDot? {
+        let counts = Dictionary(grouping: sessions, by: \.section).mapValues(\.count)
+        if let n = counts[.needs] { return GroupDot(kind: .waiting, count: n) }
+        if let n = counts[.working] { return GroupDot(kind: .working, count: n) }
+        if let n = counts[.review] { return GroupDot(kind: .done, count: n) }
+        return resumables > 0 ? GroupDot(kind: .resume, count: resumables) : nil
     }
 }
 
 extension SidebarGroup {
-    /// Every session in its own sections.
-    var allSessions: [Session] {
+    /// Every session and terminal in its own sections (not its activities').
+    public var allSessions: [Session] {
         sections.flatMap(\.rows).compactMap { if case .session(let session, _) = $0 { session } else { nil } }
     }
 

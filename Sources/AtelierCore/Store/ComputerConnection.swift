@@ -7,6 +7,12 @@ public enum RequestError: Error, Equatable, Sendable {
     case timedOut
     case host(code: HostMessage.ErrorCode, message: String)
     case unexpectedReply
+
+    /// The computer's Atelier predates the request (protocol §6.2): it needs an update for it.
+    public var needsNewerHost: Bool {
+        if case .host(.invalid, let message) = self { return message == "This message is not one Atelier understands." }
+        return false
+    }
 }
 
 /// One paired computer, live: the connection's status, the projects and sessions it lists, its open terminals, and
@@ -448,6 +454,25 @@ public final class ComputerConnection: Identifiable {
     /// there in Atelier does.
     public func move(_ id: String, to place: String) async throws {
         try await expectOK { .move(rid: $0, id: id, place: place) }
+    }
+
+    /// Closes a workspace or an activity as its Close… does on the computer: what is in it moves to the workspace above
+    /// (an activity's: to its workspace) or stops. The project's next `layout` no longer has it.
+    public func closePlace(_ place: String, in project: String, sessions: PlaceClosing = .move) async throws {
+        try await expectOK { .closePlace(rid: $0, project: project, place: place, sessions: sessions) }
+    }
+
+    // MARK: Windows
+
+    /// Opens a listed project's window on the computer, as opening a recent project there does.
+    public func openWindow(_ project: String) async throws {
+        try await expectOK { .openWindow(rid: $0, project: project) }
+    }
+
+    /// Closes a project's window on the computer. `sessions` is the user's answer about what is still busy in it; nil
+    /// lets the computer do what its setting says.
+    public func closeWindow(_ project: String, sessions: WindowClosing? = nil) async throws {
+        try await expectOK { .closeWindow(rid: $0, project: project, sessions: sessions) }
     }
 
     private func expectOK(_ build: (Int) -> DeviceMessage) async throws {
