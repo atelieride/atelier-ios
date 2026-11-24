@@ -10,8 +10,10 @@ enum LaunchLayer: Hashable {
 }
 
 /// What a surface looks like, so a plate landing on it can take its paint: the corner radius (`.infinity` for a
-/// capsule), the fills from bottom to top, and its hairline.
+/// capsule), the fills from bottom to top (`maxFills` at most: a fill and a tint over it), and its hairline.
 struct LaunchSurfaceLook {
+    static let maxFills = 2
+
     var radius: CGFloat
     var fills: [Color]
     var stroke: Color?
@@ -73,24 +75,28 @@ final class LaunchCoordinator {
     @ObservationIgnored private var isReady = false
     /// Milliseconds of the timeline (slowed by `Motion.scale`) at the first ready moment.
     @ObservationIgnored private var readyAt: Int?
-    @ObservationIgnored private var readySince: ContinuousClock.Instant?
     @ObservationIgnored private var locked = false
     @ObservationIgnored private var started: ContinuousClock.Instant?
     @ObservationIgnored private var markDone = false
     @ObservationIgnored private var reduced = false
-    @ObservationIgnored private var settling = false
+    /// Ready, but what the plates land on isn't laid out yet: waiting for it to register (or `layoutWait`).
+    @ObservationIgnored private var awaitingLayout = false
+    @ObservationIgnored private var layoutWaited = false
+    @ObservationIgnored private var layoutCheck = false
+    /// Milliseconds of the timeline when the plates left the mark.
+    @ObservationIgnored private var openedAt = 0
     /// The app layer waits for the lock to open: the plates landed on the lock screen.
     @ObservationIgnored private var appWaitsForUnlock = false
     @ObservationIgnored private var signpost: OSSignpostIntervalState?
     @ObservationIgnored private var timers: [Task<Void, Never>] = []
 
-    /// Registrations that land within this time of the screen becoming ready (a list's cells laying out) are
-    /// waited for before the plates choose where to go.
-    private static let settle: Duration = .milliseconds(60)
+    /// Debug only (`-LaunchPlacementLag`): how late every part hears of the landing, to prove none waits forever.
+    @ObservationIgnored let placementLag: Duration
 
     /// `plays`: whether the launch plays at all in this process; without it everything is shown at once.
-    init(plays: Bool) {
+    init(plays: Bool, placementLag: Duration = .zero) {
         phase = plays ? .mark : .done
+        self.placementLag = placementLag
         if !plays { reveals = [.app: false, .lock: false] }
     }
 
@@ -120,7 +126,6 @@ final class LaunchCoordinator {
         if ready != isReady {
             isReady = ready
             readyAt = ready ? elapsed : nil
-            readySince = ready ? .now : nil
         }
         if !locked { lockOpened() }
         advance()
@@ -131,12 +136,17 @@ final class LaunchCoordinator {
         update(destination: destination, ready: true, locked: locked)
     }
 
-    /// The lock opened: the app's parts rise if the launch left them waiting under the lock screen.
+    /// The lock opened: the app's parts rise if the launch left them waiting under the lock screen, then the layer
+    /// shows plainly.
     func lockOpened() {
         locked = false
         guard appWaitsForUnlock else { return }
         appWaitsForUnlock = false
         reveals[.app] = true
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(Motion.seconds(Double(LaunchTimeline.rising))))
+            self?.reveals[.app] = false
+        }
     }
 
     /// Whether surfaces and marks still matter: the plates haven't chosen where to go yet.
@@ -144,9 +154,26 @@ final class LaunchCoordinator {
         (phase == .mark || phase == .hold) && !reduced
     }
 
+    /// Whether a surface's frame is still wanted: while the plates choose, and while they fly to it.
+    func tracks(_ id: String) -> Bool {
+        isCollecting || (phase == .open && landedOn.contains(id))
+    }
+
     func registerSurface(_ id: String, frame: CGRect, look: LaunchSurfaceLook) {
+        if phase == .open { return retarget(id, frame: frame) }
         guard isCollecting else { return }
         surfaces[id] = Surface(id: id, frame: frame, look: look)
+        if awaitingLayout { checkLayout() }
+    }
+
+    /// A surface the plates are flying to moved: they go to where it is now, still landing on time.
+    private func retarget(_ id: String, frame: CGRect) {
+        guard case .plates(var targets) = ending, targets.contains(where: { $0.id == id && $0.frame != frame }) else {
+            return
+        }
+        for i in targets.indices where targets[i].id == id { targets[i].frame = frame }
+        let left = max(LaunchTimeline.opening - (elapsed - openedAt), 0)
+        withAnimation(Motion.standard(Double(left))) { ending = .plates(targets) }
     }
 
     func unregisterSurface(_ id: String) {
@@ -156,6 +183,18 @@ final class LaunchCoordinator {
     func registerMark(_ kind: MarkKind, frame: CGRect) {
         guard isCollecting else { return }
         marks[kind] = frame
+        if awaitingLayout { checkLayout() }
+    }
+
+    /// Something registered while the plates wait for the screen to lay out: once the rest of this layout pass has
+    /// registered too, they choose.
+    private func checkLayout() {
+        guard !layoutCheck else { return }
+        layoutCheck = true
+        Task { @MainActor [weak self] in
+            self?.layoutCheck = false
+            self?.advance()
+        }
     }
 
     /// A tap on the overlay: the app as it is, at once.
@@ -216,16 +255,18 @@ final class LaunchCoordinator {
     /// Leaves the mark when the timeline says so: open once the mark is done and the screen is ready, or fade at
     /// the cap.
     private func advance() {
-        guard phase == .hold, markDone, !settling else { return }
+        guard phase == .hold, markDone else { return }
         switch LaunchTimeline.exit(readyAt: isReady ? readyAt : nil) {
         case .open(let at) where elapsed >= at:
-            if let readySince, ContinuousClock.now - readySince < Self.settle {
-                // Let the screen that just became ready lay out and register its surfaces first.
-                settling = true
-                Task { @MainActor [weak self] in
-                    try? await Task.sleep(for: Self.settle)
-                    self?.settling = false
-                    self?.advance()
+            if !reduced, landing() == nil, !layoutWaited {
+                // Ready, but nothing to land on is laid out yet: a list lays out its rows the frame after its state
+                // arrives. The plates go as soon as it registers, or after `layoutWait` (then they fade).
+                if !awaitingLayout {
+                    awaitingLayout = true
+                    after(LaunchTimeline.layoutWait) { [weak self] in
+                        self?.layoutWaited = true
+                        self?.advance()
+                    }
                 }
                 return
             }
@@ -241,8 +282,9 @@ final class LaunchCoordinator {
         guard !reduced, let ending = landing() else { return fade() }
         self.ending = ending
         if case .plates(let targets) = ending { landedOn = Set(targets.map(\.id)) }
+        openedAt = elapsed
         phase = .open
-        after(LaunchTimeline.open + 2 * LaunchTimeline.openStagger) { [weak self] in self?.land() }
+        after(LaunchTimeline.opening) { [weak self] in self?.land() }
     }
 
     /// Where the plates go: the mark of the Welcome or lock screen, or the three topmost surfaces in the window.
@@ -270,8 +312,7 @@ final class LaunchCoordinator {
         } else {
             reveals = [.app: true, .lock: reveals[.lock] ?? false]
         }
-        let rise = LaunchTimeline.riseDelay(step: LaunchTimeline.riseLastStep) + LaunchTimeline.rise
-        after(rise) { [weak self] in self?.finish() }
+        after(LaunchTimeline.rising) { [weak self] in self?.finish() }
     }
 
     private func fade() {
@@ -287,9 +328,13 @@ final class LaunchCoordinator {
         if reveals[.lock] == nil { reveals[.lock] = false }
     }
 
+    /// Every turn has passed: the layers show plainly (no part counts time any more), but the app waiting under
+    /// the lock screen.
     private func finish() {
         guard phase != .done else { return }
-        reveal()
+        var plain: [LaunchLayer: Bool] = [.lock: false]
+        if !appWaitsForUnlock { plain[.app] = false }
+        reveals = plain
         phase = .done
         stop()
     }

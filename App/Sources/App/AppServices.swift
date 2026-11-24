@@ -39,6 +39,8 @@ import UIKit
 ///   -ForceSplit YES             lay out as on a wide screen, whatever the window is
 ///   -FakeHostConnectDelay <ms>  with the fake host: its first answer comes that much later, so the app stays on
 ///                               "Connecting…" that long
+///   -LaunchPlacementLag <ms>    every part of the screen hears of the launch's landing that much later (UI tests:
+///                               a part told after its turn still comes into place)
 /// Release builds ignore them: the fake host isn't compiled in.
 struct LaunchOptions {
     var useFakeHost = false
@@ -68,6 +70,8 @@ struct LaunchOptions {
     var forceSplit = false
     /// Extra milliseconds before the fake host's first answer.
     var connectDelay: Int?
+    /// Milliseconds by which every part hears of the launch's landing late.
+    var launchPlacementLag = 0
     /// Hosting the unit tests: no UI, no connection.
     var isUnitTestHost = false
 
@@ -110,6 +114,7 @@ struct LaunchOptions {
         options.exposeMotion = defaults.bool(forKey: "ExposeMotion")
         options.forceSplit = defaults.bool(forKey: "ForceSplit")
         options.connectDelay = defaults.string(forKey: "FakeHostConnectDelay").flatMap(Int.init)
+        options.launchPlacementLag = defaults.string(forKey: "LaunchPlacementLag").flatMap(Int.init) ?? 0
         #endif
         options.isUnitTestHost = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
             && !options.useFakeHost

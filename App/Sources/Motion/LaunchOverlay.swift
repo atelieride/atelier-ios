@@ -27,8 +27,6 @@ struct LaunchOverlay: View {
 
     /// The mark's side, centered in the window.
     private static let markSide: CGFloat = 96
-    /// The Λ's stroke on the mark's 72-point grid.
-    private static let lambdaWidth: CGFloat = 3.6 / 72
 
     var body: some View {
         GeometryReader { proxy in
@@ -99,27 +97,27 @@ struct LaunchOverlay: View {
 
     // MARK: Drawing
 
-    /// One plate: the brand paint spanning the mark (clamped beyond it), clipped to the plate's rounded rect; on
-    /// its way to a surface, the paint fades into the surface's own fill and hairline.
+    /// One plate: the brand paint spanning the mark, on the plate's rounded rect; on its way to a surface, the
+    /// paint fades into the surface's own fills and hairline. Every layer is the plate's size.
     @ViewBuilder
     private func plate(_ i: Int, mark: CGRect, origin: CGPoint) -> some View {
         let place = place(i, mark: mark, origin: origin)
         let radius = place.look?.radius(for: place.rect) ?? place.rect.width * MarkGeometry.roundness
         let shape = PlateShape(rect: place.rect, radius: radius)
+        let look = place.look
         ZStack {
-            BrandPaint(mark: place.paintMark)
+            PlatePaint(rect: place.rect, radius: radius, mark: place.paintMark)
                 .opacity(stages[i] == .hidden || painted[i] ? 0 : MarkGeometry.opacities[i])
-            if let look = place.look {
-                ZStack {
-                    ForEach(look.fills.indices, id: \.self) { look.fills[$0] }
-                    if let stroke = look.stroke {
-                        shape.strokeBorder(stroke, style: StrokeStyle(lineWidth: 1, dash: look.dash))
-                    }
+            // Always there (clear until the plate has a surface), so they fly with the plate from where it is
+            // instead of appearing at the target.
+            ZStack {
+                ForEach(0..<LaunchSurfaceLook.maxFills, id: \.self) { k in
+                    shape.fill(look.flatMap { k < $0.fills.count ? $0.fills[k] : nil } ?? .clear)
                 }
-                .opacity(painted[i] ? 1 : 0)
+                shape.strokeBorder(look?.stroke ?? .clear, style: StrokeStyle(lineWidth: 1, dash: look?.dash ?? []))
             }
+            .opacity(painted[i] ? 1 : 0)
         }
-        .clipShape(shape)
     }
 
     /// Where plate `i` is: its rect, the mark its paint spans, and the surface whose look it takes on landing.
@@ -153,8 +151,7 @@ struct LaunchOverlay: View {
             lambdaMark = target.offsetBy(dx: -origin.x, dy: -origin.y)
         }
         return LambdaShape(mark: lambdaMark, drawn: drawn ? 1 : 0)
-            .stroke(.white, style: StrokeStyle(lineWidth: lambdaMark.width * Self.lambdaWidth, lineCap: .round,
-                                               lineJoin: .round))
+            .fill(.white)
             .opacity(lambdaGone ? 0 : 1)
     }
 
@@ -175,7 +172,7 @@ struct LaunchOverlay: View {
         }
         for (order, i) in [2, 1, 0].enumerated() {
             withAnimation(Motion.soft(Double(LaunchTimeline.leaf))
-                .delay(Motion.seconds(Double(order * LaunchTimeline.leafStagger)))) {
+                .delay(Motion.seconds(Double(LaunchTimeline.leafDelay(order: order))))) {
                 stages[i] = .home
             }
         }
@@ -192,34 +189,52 @@ struct LaunchOverlay: View {
             withAnimation(Motion.standard(Double(LaunchTimeline.fade))) { faded = true }
             return
         }
-        let open = Double(LaunchTimeline.open)
         for i in 0..<3 {
-            let delay = Motion.seconds(Double(i * LaunchTimeline.openStagger))
-            withAnimation(Motion.inOut(open).delay(delay)) { stages[i] = .landed }
+            let delay = Motion.seconds(Double(LaunchTimeline.openDelay(plate: i)))
+            withAnimation(Motion.inOut(Double(LaunchTimeline.open)).delay(delay)) { stages[i] = .landed }
         }
         if case .plates = ending {
-            withAnimation(Motion.standard(160)) { lambdaGone = true }
+            withAnimation(Motion.standard(Double(LaunchTimeline.lambdaFade))) { lambdaGone = true }
             for i in 0..<3 {
-                let delay = Motion.seconds(Double(120 + i * LaunchTimeline.openStagger))
-                withAnimation(Motion.standard(360).delay(delay)) { painted[i] = true }
+                let delay = Motion.seconds(Double(LaunchTimeline.paintDelay(plate: i)))
+                withAnimation(Motion.standard(Double(LaunchTimeline.paint)).delay(delay)) { painted[i] = true }
             }
         }
     }
 }
 
-/// The brand gradient, violet to pink at 135°, spanning `mark` and holding its end colours beyond it: drawn far
-/// larger than the mark so a plate shows the paint wherever it is clipped.
-private struct BrandPaint: View {
-    let mark: CGRect
-    /// How many marks wide the paint is; the gradient runs only across the middle one.
-    private static let span: CGFloat = 21
+/// The brand gradient (violet to pink at 135°) spanning `mark` and holding its end colours beyond it, painted on
+/// one plate: sized to the plate, its ends placed where the mark's corners are. Animatable, so the ends follow the
+/// plate and the mark frame by frame as they move.
+private struct PlatePaint: View, Animatable {
+    var rect: CGRect
+    var radius: CGFloat
+    var mark: CGRect
+
+    // Plain values only: SwiftUI interpolates them off the view's actor.
+    nonisolated var animatableData: AnimatablePair<AnimatablePair<CGRect.AnimatableData, CGFloat>,
+                                                   CGRect.AnimatableData> {
+        get { AnimatablePair(AnimatablePair(rect.animatableData, radius), mark.animatableData) }
+        set {
+            rect.animatableData = newValue.first.first
+            radius = newValue.first.second
+            mark.animatableData = newValue.second
+        }
+    }
 
     var body: some View {
-        let half = (Self.span - 1) / 2 / Self.span
-        LinearGradient(stops: [.init(color: Aurora.violet, location: half), .init(color: Aurora.pink, location: 1 - half)],
-                       startPoint: .topLeading, endPoint: .bottomTrailing)
-            .frame(width: mark.width * Self.span, height: mark.height * Self.span)
-            .position(x: mark.midX, y: mark.midY)
+        LinearGradient(colors: [Aurora.violet, Aurora.pink], startPoint: unit(x: mark.minX, y: mark.minY),
+                       endPoint: unit(x: mark.maxX, y: mark.maxY))
+            .clipShape(RoundedRectangle(cornerRadius: max(0, min(radius, min(rect.width, rect.height) / 2)),
+                                        style: .continuous))
+            .frame(width: max(rect.width, 0), height: max(rect.height, 0))
+            .position(x: rect.midX, y: rect.midY)
+    }
+
+    /// A point of the window as a unit point of the plate (outside 0…1 when it lies beyond the plate).
+    private func unit(x: CGFloat, y: CGFloat) -> UnitPoint {
+        UnitPoint(x: rect.width > 0 ? (x - rect.minX) / rect.width : 0,
+                  y: rect.height > 0 ? (y - rect.minY) / rect.height : 0)
     }
 }
 
@@ -251,11 +266,14 @@ struct PlateShape: InsettableShape {
     }
 }
 
-/// The Λ's one stroke through the mark's three points (left foot, apex, right foot), drawn up to `drawn`.
+/// The Λ's one stroke through the mark's three points (left foot, apex, right foot), drawn up to `drawn`: the
+/// outline of a round-capped stroke whose width follows the mark's size (3.6 on its 72-point grid), to be filled.
 struct LambdaShape: Shape {
     var mark: CGRect
     /// How much of the stroke is drawn, 0 to 1. Nothing at all at 0: a round cap would leave a dot.
     var drawn: CGFloat
+
+    private static let width: CGFloat = 3.6 / 72
 
     var animatableData: AnimatablePair<CGRect.AnimatableData, CGFloat> {
         get { AnimatablePair(mark.animatableData, drawn) }
@@ -269,6 +287,7 @@ struct LambdaShape: Shape {
         guard drawn > 0 else { return Path() }
         var path = Path()
         path.addLines(MarkGeometry.lambda(in: mark))
-        return drawn < 1 ? path.trimmedPath(from: 0, to: drawn) : path
+        let line = drawn < 1 ? path.trimmedPath(from: 0, to: drawn) : path
+        return line.strokedPath(StrokeStyle(lineWidth: mark.width * Self.width, lineCap: .round, lineJoin: .round))
     }
 }

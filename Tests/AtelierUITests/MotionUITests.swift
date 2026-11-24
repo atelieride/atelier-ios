@@ -77,8 +77,9 @@ final class MotionUITests: AtelierUITestCase {
         let targets = (0..<3).map { element("motion-launch-target-\($0)").frame }
         waitUntil(timeout: 12, { !self.element("motion-launch").exists }, "the launch never left")
         // Back plate to front: the usage pill, the waiting banner, the first card. The banner's and the card's
-        // elements are their whole list rows: each sits inside by its row's insets (the card is indented 14 pt
-        // under its workspace).
+        // elements are their whole list rows, and nothing exposes the surfaces inside them, so these follow
+        // SessionsView's `listRowInsets`: the banner's 4/16, a row's 16 + its indent (14 under a workspace) and the
+        // fake world's spacing (4 above and below a card).
         let surfaces: [(String, UIEdgeInsets)] = [
             ("usage-summary", .zero),
             ("waiting-banner", UIEdgeInsets(top: 4, left: 16, bottom: 4, right: 16)),
@@ -96,17 +97,37 @@ final class MotionUITests: AtelierUITestCase {
     /// Nothing of the app shows while the plates travel: the toolbar's buttons (glass included) stay under the
     /// overlay until it goes.
     func testTheAppStaysCoveredUntilTheLanding() {
-        launchAnimated(extra: ["-MotionScale", "8"])
-        waitFor(element("motion-launch-opening"), timeout: 12)
-        // Most of the way through the opening (480 ms + 80 ms of stagger, eight times slower).
-        RunLoop.current.run(until: Date().addingTimeInterval(3))
+        // Sixteen times slower: the opening lasts 9 s; the shot comes 4 s in, half way, far from both ends.
+        launchAnimated(extra: ["-MotionScale", "16"])
+        waitFor(element("motion-launch-opening"), timeout: 20)
+        RunLoop.current.run(until: Date().addingTimeInterval(4))
         let opening = XCUIScreen.main.screenshot()
         XCTAssertTrue(element("motion-launch-opening").exists, "the shot came too late")
-        waitUntil(timeout: 12, { !self.element("motion-launch").exists }, "the launch never left")
+        // The first card's far end, which its plate (still near the mark) hasn't reached: nothing of the card's
+        // paint may show there before the plate arrives.
+        let card = element("motion-launch-target-2").frame
+        let farEnd = CGRect(x: card.maxX - 24, y: card.minY, width: 24, height: card.height)
+        XCTAssertLessThan(brightest(opening, in: farEnd), 50, "the card's paint showed before its plate got there")
+        waitUntil(timeout: 20, { !self.element("motion-launch").exists }, "the launch never left")
         let settings = element("open-settings").frame
         let (r, g, b) = pixel(opening, at: CGPoint(x: settings.midX, y: settings.midY))
         // The backdrop is Aurora's bg0, (8, 8, 15); the toolbar's glass circle reads about (35, 35, 44).
         XCTAssertLessThan(r + g + b, 60, "the toolbar showed through during the opening: \((r, g, b))")
+    }
+
+    /// A part that hears of the landing only after its turn (a cell prefetched during the rise and shown later, an
+    /// update slower than the step's delay) still comes into place instead of staying hidden.
+    func testNoPartStaysHiddenPastItsTurn() {
+        // Every part hears of the landing a second late, after every turn (the last comes 0.75 s after it).
+        launchAnimated(extra: ["-MotionScale", "4", "-LaunchPlacementLag", "1000"])
+        waitFor(element("motion-launch"), timeout: 2)
+        waitUntil(timeout: 12, { !self.element("motion-launch").exists }, "the launch never left")
+        RunLoop.current.run(until: Date().addingTimeInterval(2))
+        let shot = XCUIScreen.main.screenshot()
+        // Shown, the computer's name and the first card's title are near white; hidden, only bg0 and the card show.
+        for id in ["computer-name", "session-s-polish"] {
+            XCTAssertGreaterThan(brightest(shot, in: element(id).frame), 300, "\(id) stayed hidden")
+        }
     }
 
     /// Rows the list lays out once the rise has begun (scrolled in) wait for their turn like the others, rather
@@ -175,10 +196,11 @@ final class MotionUITests: AtelierUITestCase {
     }
 
     func testATapSkipsTheLaunch() {
-        launchAnimated(extra: ["-MotionScale", "8"])
+        // Twenty times slower, the launch would last over 30 s: gone within 3 s of the tap, the tap ended it.
+        launchAnimated(extra: ["-MotionScale", "20"])
         waitFor(element("motion-launch"), timeout: 2)
         app.tap()
-        waitUntil(timeout: 1, { !self.element("motion-launch").exists }, "the tap didn't skip it")
+        waitUntil(timeout: 3, { !self.element("motion-launch").exists }, "the tap didn't skip it")
         XCTAssertTrue(element("session-s-polish").isHittable)
     }
 
@@ -208,11 +230,12 @@ final class MotionUITests: AtelierUITestCase {
     }
 
     func testNavigationDuringTheLaunchEndsIt() {
-        launchAnimated(extra: ["-MotionScale", "8"])
+        // Twenty times slower, the launch would last over 30 s: gone within 3 s of the link, the link ended it.
+        launchAnimated(extra: ["-MotionScale", "20"])
         waitFor(element("motion-launch"), timeout: 2)
         // A damaged pairing link: the app answers with an alert.
         app.open(URL(string: "atelier://pair?broken")!)
-        waitUntil(timeout: 1, { !self.element("motion-launch").exists }, "the link didn't end the launch")
+        waitUntil(timeout: 3, { !self.element("motion-launch").exists }, "the link didn't end the launch")
         waitFor(app.alerts.firstMatch)
     }
 
@@ -249,6 +272,8 @@ final class MotionUITests: AtelierUITestCase {
         launchAnimated(extra: ["-ReduceMotion", "YES", "-MotionScale", "8"])
         waitFor(element("motion-launch-still"), timeout: 2)
         XCTAssertFalse(element("motion-launch").exists)
+        // The mark complete and still: the reference frame for the plates' paint and the Λ.
+        shot("motion-09-still")
         waitUntil(timeout: 8, { !self.element("motion-launch-still").exists }, "the still mark never left")
         XCTAssertFalse(element("motion-launch").exists)
         XCTAssertTrue(element("session-s-polish").isHittable)

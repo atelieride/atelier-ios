@@ -42,11 +42,25 @@ private struct LaunchRise: ViewModifier {
     /// Waits for the part's turn, then rises; skipped or cut while waiting, it shows at once.
     private func wait() {
         guard let launch, !still else { return }
+        guard launch.placementLag > .zero else { return settle(launch) }
+        Task { @MainActor in
+            try? await Task.sleep(for: launch.placementLag)
+            settle(launch)
+        }
+    }
+
+    private func settle(_ launch: LaunchCoordinator) {
         if place == .waiting, launch.reveals[layer] == false {
             place = .placed
             return
         }
-        guard place == .unknown, let left = launch.untilRise(layer, step: turn) else { return }
+        guard place == .unknown, launch.reveals[layer] == true else { return }
+        guard let left = launch.untilRise(layer, step: turn) else {
+            // Its turn has passed already (it was laid out, or heard of the landing, late): it comes into place now,
+            // rising if it was drawn hidden, so no part stays hidden on a clock nothing watches.
+            withAnimation(launch.riseAnimation) { place = .placed }
+            return
+        }
         place = .waiting
         Task { @MainActor in
             try? await Task.sleep(for: left)
@@ -65,10 +79,13 @@ private struct LaunchSurface: ViewModifier {
     @Environment(LaunchCoordinator.self) private var launch: LaunchCoordinator?
 
     func body(content: Content) -> some View {
+        let tracks = launch?.tracks(id) ?? false
         content
             .modifier(LaunchRise(step: step, still: launch?.landedOn.contains(id) ?? false))
-            // Measured outside its own rise: the frame where it rests, not where it waits 6 pt low.
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            // Measured outside its own rise: the frame where it rests, not where it waits 6 pt low. Only while the
+            // plates need it: afterwards the transform is a constant and nothing runs as the list scrolls.
+            .onGeometryChange(for: CGRect.self) { tracks ? $0.frame(in: .global) : .null } action: { frame in
+                guard !frame.isNull else { return }
                 launch?.registerSurface(id, frame: frame, look: look)
             }
             .onDisappear { launch?.unregisterSurface(id) }
@@ -81,8 +98,10 @@ private struct LaunchMark: ViewModifier {
     @Environment(LaunchCoordinator.self) private var launch: LaunchCoordinator?
 
     func body(content: Content) -> some View {
+        let tracks = launch?.isCollecting ?? false
         content
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            .onGeometryChange(for: CGRect.self) { tracks ? $0.frame(in: .global) : .null } action: { frame in
+                guard !frame.isNull else { return }
                 launch?.registerMark(kind, frame: frame)
             }
             .modifier(LaunchRise(step: 0, still: true))

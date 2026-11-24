@@ -25,7 +25,8 @@ struct AtelierApp: App {
         // never while hosting the unit tests or showing the widget gallery (no app beneath to land on).
         let plays = !options.isUnitTestHost && !options.widgetGallery
             && (options.launchAnimation ?? LaunchAnimationSetting.isOn(in: .standard))
-        _launch = State(initialValue: LaunchCoordinator(plays: plays))
+        _launch = State(initialValue: LaunchCoordinator(plays: plays,
+                                                        placementLag: .milliseconds(options.launchPlacementLag)))
     }
 
     var body: some Scene {
