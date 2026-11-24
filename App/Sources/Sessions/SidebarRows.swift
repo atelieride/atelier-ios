@@ -29,7 +29,6 @@ struct ProjectHeadRow: View {
                         .rotationEffect(.degrees(folded ? 0 : 90))
                         .frame(width: 14)
                     ProjectDot(color: project.color, size: 10)
-                        .shadow(color: Aurora.projectColor(project.color).opacity(0.6), radius: 4)
                     Text(project.name)
                         .font(AuroraFont.ui(17, .semibold, relativeTo: .headline))
                         .foregroundStyle(Aurora.text)
@@ -103,17 +102,17 @@ struct WorkspaceHeadRow: View {
                         .rotationEffect(.degrees(folded ? 0 : 90))
                         .frame(width: 14)
                     WorkspaceGlyph(color: color, size: 19)
-                        .opacity(group.containsActive ? 1 : 0.65)
+                        .opacity(group.containsActive ? 1 : 0.6)
                     Text(place.name.isEmpty ? "Workspace" : place.name)
                         .font(AuroraFont.ui(15.5, .semibold, relativeTo: .subheadline))
                         .foregroundStyle(group.containsActive ? Aurora.text : Aurora.text2)
                         .lineLimit(1)
                     if let folder = place.folder {
-                        Chip(tint: Aurora.text4) {
-                            Image(systemName: "folder").font(.system(size: 9, weight: .semibold))
-                            Text(folder)
-                        }
-                        .layoutPriority(-1)
+                        Text(folder)
+                            .font(AuroraFont.ui(12.5, relativeTo: .footnote))
+                            .foregroundStyle(Aurora.text4)
+                            .lineLimit(1)
+                            .layoutPriority(-1)
                     }
                     if folded, let dot = group.dot {
                         GroupDotView(dot: dot)
@@ -226,27 +225,31 @@ struct ActivityHeadRow: View {
     }
 }
 
-/// "NEEDS YOU · 2"
+/// "● NEEDS YOU", as the desktop's section heads: a dot in the section's color, its name, and a hairline above every
+/// section but its group's first.
 struct SectionLabelRow: View {
     let kind: SidebarSection.Kind
-    let count: Int
+    let first: Bool
 
     var body: some View {
-        HStack(spacing: 7) {
-            if let color = Self.color(kind) {
-                Circle().fill(color).frame(width: 6, height: 6)
-                    .shadow(color: color.opacity(0.7), radius: 3)
+        VStack(alignment: .leading, spacing: 0) {
+            if !first {
+                Rectangle().fill(Aurora.lineSoft).frame(height: 1)
+                    .padding(.bottom, 10)
             }
-            Text(Self.title(kind))
-                .sectionLabelStyle()
-            Text("\(count)")
-                .font(AuroraFont.mono(11, .medium, relativeTo: .caption2))
-                .foregroundStyle(Aurora.text4)
+            HStack(spacing: 7) {
+                if let color = Self.color(kind) {
+                    Circle().fill(color).frame(width: 6, height: 6)
+                }
+                Text(Self.title(kind))
+                    .sectionLabelStyle()
+            }
+            .padding(.leading, 10)
         }
-        .padding(.top, 8)
-        .padding(.leading, 2)
+        .padding(.top, first ? 6 : 4)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("section-\(kind.rawValue)")
     }
 
     static func title(_ kind: SidebarSection.Kind) -> String {
@@ -266,6 +269,7 @@ struct SectionLabelRow: View {
         case .needs: Aurora.waiting
         case .review: Aurora.done
         case .working: Aurora.working
+        case .idle: Aurora.text4
         default: nil
         }
     }
@@ -285,8 +289,9 @@ enum AnswerFeedback: Equatable {
     }
 }
 
-/// A Claude session: avatar with its state ring, title, what it's doing, and its chips. Waiting for a permission, it
-/// offers Deny and Allow right there.
+/// A Claude session, as Atelier's sidebar row: its avatar (ringed only while it waits or failed), then three lines —
+/// its name; what it is doing with the live chips; who and where it runs, only when that isn't the default. Waiting
+/// for a permission, it offers Deny and Allow right there.
 struct SessionRowView: View {
     let session: Session
     let account: Account?
@@ -296,14 +301,13 @@ struct SessionRowView: View {
     let open: () -> Void
     let answer: (PermissionChoice) -> Void
 
+    /// Waiting amber, failed rose; every other state shows by its section, as on the desktop.
     private var ring: Color? {
         if session.starting { return nil }
         switch session.state {
         case .waiting: return Aurora.waiting
         case .error: return Aurora.error
-        case .running: return Aurora.working
-        case .done: return session.unread ? Aurora.done : nil
-        case .idle, .unknown: return nil
+        default: return nil
         }
     }
 
@@ -332,34 +336,24 @@ struct SessionRowView: View {
             Button(action: open) {
                 HStack(alignment: .top, spacing: 12) {
                     SessionAvatar(title: session.title, color: Aurora.sessionColor(session.color), state: session.state,
-                                  ring: ring, pinned: pinned, dim: session.starting)
+                                  ring: ring, pinned: pinned, dim: session.starting, size: RowMetrics.avatar,
+                                  quiet: true)
                         .padding(.top, 1)
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(session.title)
-                                .font(AuroraFont.ui(16.5, strong ? .semibold : .medium, relativeTo: .body))
-                                .foregroundStyle(strong ? Aurora.text : Aurora.text2)
-                                .lineLimit(1)
-                            Spacer(minLength: 4)
-                            if let last = session.lastMessageAt, detail == nil || session.state == .done {
-                                AgoText(at: last)
-                            }
-                        }
-                        if let detail {
-                            Text(detail)
-                                .font(AuroraFont.ui(14, session.state == .waiting ? .medium : .regular, relativeTo: .subheadline))
-                                .foregroundStyle(detailColor)
-                                .lineLimit(2)
-                        }
-                        SessionChips(session: session, account: account)
-                            .padding(.top, 3)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(session.title)
+                            .font(AuroraFont.ui(16, strong ? .semibold : .medium, relativeTo: .body))
+                            .foregroundStyle(strong ? Aurora.text : Aurora.text2)
+                            .lineLimit(1)
+                        LiveLine(session: session, detail: detail, detailColor: detailColor)
+                        WhoLine(session: session, account: account)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(12)
+                .padding(.vertical, 9)
+                .padding(.horizontal, 10)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(CardButtonStyle())
+            .buttonStyle(SidebarRowButtonStyle())
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibilityLabel)
             .accessibilityHint("Opens its terminal")
@@ -367,12 +361,13 @@ struct SessionRowView: View {
 
             if session.answerableWait != nil || feedback != nil {
                 PermissionBar(session: session, feedback: feedback, answer: answer)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 12)
+                    .padding(.leading, RowMetrics.textInset)
+                    .padding(.trailing, 10)
+                    .padding(.bottom, 10)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .background { CardBackground(state: session.state, selected: selected) }
+        .background { RowBackground(selected: selected) }
         .animation(Aurora.medium, value: feedback)
         .animation(Aurora.medium, value: session.answerableWait)
     }
@@ -382,47 +377,150 @@ struct SessionRowView: View {
         if pinned { parts.append("pinned") }
         parts.append(Aurora.label(session.state))
         if let detail { parts.append(detail) }
-        if let model = session.model { parts.append(model) }
-        if let pct = session.contextPct { parts.append("\(Int(pct.rounded())) percent of context used") }
-        if let account { parts.append("account \(account.name)") }
         if let mode = session.mode { parts.append(mode == .plan ? "plan mode" : "bypassing permissions") }
-        if let agents = session.agents { parts.append(agents == 1 ? "1 agent" : "\(agents) agents") }
+        if let work = RowLook.work(session) { parts.append(RowLook.workFull(work)) }
+        if let scheduled = session.scheduled {
+            if let time = RowLook.wakeTime(session, now: Date()) {
+                parts.append("wakes at \(time)")
+            } else {
+                parts.append(scheduled == 1 ? "a wake-up set" : "\(scheduled) wake-ups set")
+            }
+        }
         for port in session.ports { parts.append("port \(port.port)") }
-        if let pr = session.pr { parts.append("pull request \(pr.number)") }
+        if let account { parts.append("account \(account.name)") }
+        if let folder = session.folder { parts.append(session.worktree ? "worktree \(folder)" : "in \(folder)") }
+        if let profile = session.profile { parts.append("profile \(profile)") }
         if let last = session.lastMessageAt, detail == nil { parts.append(AgoText.text(last, now: Date())) }
         return parts.joined(separator: ", ")
     }
 }
 
-/// Model and context, account, mode, subagents, ports, pull request: what Atelier's row shows, wrapping as needed.
-struct SessionChips: View {
+/// The sizes a sidebar row shares with its neighbours, so their columns line up.
+enum RowMetrics {
+    /// The avatar or tile.
+    static let avatar: CGFloat = 30
+    /// Where the lines of text start: the row's padding, the avatar and the gap after it.
+    static let textInset: CGFloat = 10 + avatar + 12
+}
+
+/// The second line, as Atelier's: what the session is doing (or, with nothing going on, when its last message was),
+/// then the live chips — its mode, its background work, its next wake-up — and its ports at the end. Always one line,
+/// so a row never changes height while a turn runs: the text gives way first, then the chips compact.
+struct LiveLine: View {
+    let session: Session
+    let detail: String?
+    let detailColor: Color
+
+    var body: some View {
+        let work = RowLook.work(session)
+        let chips = session.mode != nil || work != nil || session.scheduled != nil
+        HStack(spacing: 6) {
+            text
+                // The reason a session waits or failed keeps more room, as on the desktop.
+                .frame(minWidth: session.state == .waiting || session.state == .error ? 84 : 40, alignment: .leading)
+            if chips {
+                ViewThatFits(in: .horizontal) {
+                    LiveChips(session: session, work: work, form: .full)
+                    LiveChips(session: session, work: work, form: .compact)
+                    LiveChips(session: session, work: work, form: .total)
+                }
+                .layoutPriority(1)
+            }
+            Spacer(minLength: 0)
+                .layoutPriority(-1)
+            if let first = session.ports.first {
+                RowPorts(first: first, more: session.ports.count - 1)
+                    .layoutPriority(2)
+            }
+        }
+        .frame(minHeight: 20)
+    }
+
+    @ViewBuilder
+    private var text: some View {
+        if let detail {
+            Text(detail)
+                .font(AuroraFont.ui(14, session.state == .waiting ? .medium : .regular, relativeTo: .subheadline))
+                .foregroundStyle(detailColor)
+                .lineLimit(1)
+        } else if let last = session.lastMessageAt {
+            AgoText(at: last)
+        } else {
+            Text(" ").font(AuroraFont.ui(14, relativeTo: .subheadline))
+        }
+    }
+}
+
+/// The live chips of a row's second line in one of the desktop's three forms: words, glyphs with counts, totals.
+private struct LiveChips: View {
+    let session: Session
+    let work: WorkCounts?
+    let form: WorkChip.Form
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if let mode = session.mode { RowModeBadge(mode: mode, short: form == .total) }
+            if let work { WorkChip(work: work, form: form) }
+            if session.scheduled != nil {
+                WakeChip(time: form == .full ? RowLook.wakeTime(session, now: Date()) : nil)
+            }
+        }
+        .fixedSize()
+    }
+}
+
+/// The third line: who and where the session runs when that isn't the default — its account, its folder or worktree,
+/// its profile — as glyphs and text, no pills, as on the desktop. Nothing at all otherwise.
+struct WhoLine: View {
     let session: Session
     let account: Account?
 
-    var hasAny: Bool {
-        session.model != nil || session.contextPct != nil || account != nil || session.mode != nil
-            || session.agents != nil || !session.ports.isEmpty || session.pr != nil || session.folder != nil
+    var body: some View {
+        if account != nil || session.folder != nil || session.profile != nil {
+            HStack(spacing: 12) {
+                if let account {
+                    let color = Aurora.personColor(account.color)
+                    item("person.fill", glyph: color) {
+                        Text(account.name).foregroundStyle(color.mix(with: Aurora.text, by: 0.45))
+                    }
+                }
+                if let folder = session.folder {
+                    if session.worktree {
+                        item("arrow.triangle.branch", glyph: Aurora.worktree) {
+                            Text(folder).font(AuroraFont.mono(12, relativeTo: .caption)).foregroundStyle(Aurora.worktreeText)
+                        }
+                        .layoutPriority(-1)
+                    } else {
+                        item("folder", glyph: Aurora.text4) {
+                            Text(folder).font(AuroraFont.mono(12, relativeTo: .caption)).foregroundStyle(Aurora.text3)
+                        }
+                        .layoutPriority(-1)
+                    }
+                }
+                if let profile = session.profile {
+                    // Not the "terminal" symbol: a symbol image carries its name as its identifier, and "terminal" is
+                    // the terminal screen's.
+                    item("apple.terminal", glyph: Aurora.violetSoft) {
+                        Text(profile).foregroundStyle(Aurora.text3)
+                    }
+                    .layoutPriority(-1)
+                }
+            }
+            .font(AuroraFont.ui(13, relativeTo: .footnote))
+            .lineLimit(1)
+            .frame(minHeight: 18)
+            .padding(.top, 1)
+        }
     }
 
-    var body: some View {
-        if hasAny {
-            FlowLayout(spacing: 5, lineSpacing: 5) {
-                if session.model != nil || session.contextPct != nil {
-                    ModelChip(model: session.model, contextPct: session.contextPct)
-                }
-                if let account { AccountChip(account: account) }
-                if let mode = session.mode { ModeBadge(mode: mode) }
-                if let agents = session.agents { AgentsChip(count: agents) }
-                if let folder = session.folder {
-                    Chip(tint: Aurora.text4) {
-                        Image(systemName: "arrow.triangle.branch").font(.system(size: 9, weight: .semibold))
-                        Text(folder)
-                    }
-                    .accessibilityLabel("In \(folder)")
-                }
-                ForEach(session.ports, id: \.port) { PortChip(port: $0) }
-                if let pr = session.pr { PRChip(pr: pr) }
-            }
+    private func item<Label: View>(_ symbol: String, glyph: Color, @ViewBuilder label: () -> Label) -> some View {
+        HStack(spacing: 5) {
+            // Decorative: the row's label says what each part is ("profile bash").
+            Image(systemName: symbol)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(glyph)
+                .accessibilityHidden(true)
+            label()
         }
     }
 }
@@ -516,7 +614,8 @@ struct PermissionBar: View {
 
 // MARK: Resumables and terminals
 
-/// A Claude session left without a process, resumed under the same name and color.
+/// A Claude session left without a process, resumed under the same name and color: its avatar dimmed, when it ended
+/// and as which account, Resume and dismiss.
 struct ResumeRowView: View {
     let resumable: Resumable
     let account: Account?
@@ -537,18 +636,26 @@ struct ResumeRowView: View {
     var body: some View {
         HStack(spacing: 12) {
             SessionAvatar(title: resumable.title, color: Aurora.sessionColor(resumable.color), pinned: pinned,
-                          dim: true)
-            VStack(alignment: .leading, spacing: 4) {
+                          dim: true, size: RowMetrics.avatar, quiet: true)
+            VStack(alignment: .leading, spacing: 3) {
                 Text(resumable.title)
                     .font(AuroraFont.ui(16, .medium, relativeTo: .body))
                     .foregroundStyle(Aurora.text2)
                     .lineLimit(1)
-                HStack(spacing: 6) {
+                HStack(spacing: 10) {
                     Text("Ended \(AgoText.text(resumable.endedAt, now: Date()))")
-                        .font(AuroraFont.ui(13, relativeTo: .footnote))
+                        .font(AuroraFont.ui(14, relativeTo: .subheadline))
                         .foregroundStyle(Aurora.text4)
                         .lineLimit(1)
-                    if let account { AccountChip(account: account) }
+                    if let account {
+                        let color = Aurora.personColor(account.color)
+                        HStack(spacing: 5) {
+                            Image(systemName: "person.fill").font(.system(size: 10, weight: .semibold)).foregroundStyle(color)
+                            Text(account.name).foregroundStyle(color.mix(with: Aurora.text, by: 0.45))
+                        }
+                        .font(AuroraFont.ui(13, relativeTo: .footnote))
+                        .lineLimit(1)
+                    }
                 }
             }
             .layoutPriority(1)
@@ -580,17 +687,14 @@ struct ResumeRowView: View {
             .accessibilityLabel("Dismiss \(resumable.title)")
             .accessibilityIdentifier("dismiss-\(resumable.id)")
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background {
-            RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous)
-                .strokeBorder(Aurora.lineStrong, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-        }
+        .padding(.leading, 10)
+        .padding(.trailing, 4)
+        .padding(.vertical, 9)
         .accessibilityElement(children: .contain)
     }
 }
 
-/// A plain terminal: its program and the ports it listens on.
+/// A plain terminal, as Atelier's row: its tile, its name, then the program in front and the ports it listens on.
 struct TerminalRowView: View {
     let session: Session
     let pinned: Bool
@@ -599,50 +703,54 @@ struct TerminalRowView: View {
 
     var body: some View {
         Button(action: open) {
-            HStack(spacing: 12) {
-                TerminalTile(running: session.command != nil)
+            HStack(alignment: .top, spacing: 12) {
+                TerminalTile(running: session.command != nil, size: RowMetrics.avatar)
                     .overlay(alignment: .topTrailing) {
                         if pinned {
                             Image(systemName: "pin.fill")
-                                .font(.system(size: 8, weight: .bold))
+                                .font(.system(size: 7, weight: .bold))
                                 .foregroundStyle(.white)
                                 .rotationEffect(.degrees(40))
-                                .frame(width: 15, height: 15)
+                                .frame(width: 14, height: 14)
                                 .background(Circle().fill(Aurora.violet))
-                                .offset(x: 7, y: -7)
+                                .overlay(Circle().strokeBorder(Aurora.bg0, lineWidth: 1.5))
+                                .offset(x: 5, y: -5)
                         }
                     }
-                VStack(alignment: .leading, spacing: 5) {
+                    .padding(.top, 1)
+                VStack(alignment: .leading, spacing: 3) {
                     Text(session.title)
-                        .font(AuroraFont.ui(16, .medium, relativeTo: .body))
+                        .font(AuroraFont.ui(16, selected ? .semibold : .medium, relativeTo: .body))
                         .foregroundStyle(selected ? Aurora.text : Aurora.text2)
                         .lineLimit(1)
-                    if session.command != nil || !session.ports.isEmpty {
-                        FlowLayout(spacing: 5, lineSpacing: 5) {
-                            if let command = session.command {
-                                Chip(tint: Aurora.violetLight) {
-                                    Image(systemName: "chevron.forward.2").font(.system(size: 8, weight: .heavy))
-                                    Text(command)
-                                }
-                            }
-                            ForEach(session.ports, id: \.port) { PortChip(port: $0) }
+                    HStack(spacing: 6) {
+                        if let command = session.command {
+                            Text(command)
+                                .font(AuroraFont.mono(12.5, relativeTo: .footnote))
+                                .foregroundStyle(Aurora.text3)
+                                .lineLimit(1)
+                        } else if let detail = session.detail {
+                            Text(detail)
+                                .font(AuroraFont.ui(14, relativeTo: .subheadline))
+                                .foregroundStyle(Aurora.text4)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                        if let first = session.ports.first {
+                            RowPorts(first: first, more: session.ports.count - 1)
+                                .layoutPriority(1)
                         }
                     }
+                    .frame(minHeight: 20)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if let detail = session.detail {
-                    Text(detail)
-                        .font(AuroraFont.ui(12.5, relativeTo: .caption))
-                        .foregroundStyle(Aurora.text4)
-                        .lineLimit(1)
-                }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
+            .padding(.vertical, 9)
+            .padding(.horizontal, 10)
             .contentShape(Rectangle())
         }
-        .buttonStyle(CardButtonStyle())
-        .background { CardBackground(state: .idle, selected: selected, quiet: true) }
+        .buttonStyle(SidebarRowButtonStyle())
+        .background { RowBackground(selected: selected) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityHint("Opens the terminal")
@@ -660,39 +768,28 @@ struct TerminalRowView: View {
 
 // MARK: Shared styling
 
-/// A row's card: indigo with a hairline; amber while it waits for you, rose on an error, the selection's violet in
-/// a split view.
-struct CardBackground: View {
-    let state: SessionState
-    var selected = false
-    var quiet = false
-
-    private var tint: Color? {
-        if selected { return Aurora.violet }
-        switch state {
-        case .waiting: return Aurora.waiting
-        case .error: return Aurora.error
-        default: return nil
-        }
-    }
+/// Behind a row: nothing, as on the desktop, but for the selection in a split view: the violet-to-pink wash and its
+/// hairline, the one box in the list.
+struct RowBackground: View {
+    let selected: Bool
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous)
-        shape
-            .fill(quiet ? Aurora.bg1 : Aurora.bg2)
-            .overlay { if let tint { shape.fill(tint.opacity(selected ? 0.12 : 0.07)) } }
-            .overlay { shape.strokeBorder(tint.map { $0.opacity(selected ? 0.55 : 0.42) } ?? Aurora.line, lineWidth: 1) }
-            .shadow(color: (tint ?? .clear).opacity(0.16), radius: 12, y: 4)
+        if selected {
+            let shape = RoundedRectangle(cornerRadius: Aurora.radius, style: .continuous)
+            shape
+                .fill(Aurora.selection)
+                .overlay(shape.strokeBorder(Aurora.violetSoft.opacity(0.28), lineWidth: 1))
+        }
     }
 }
 
-/// The card lifts a step while pressed.
-struct CardButtonStyle: ButtonStyle {
+/// A row tints a step while pressed, as the desktop's rows do under the pointer.
+struct SidebarRowButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background {
-                RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous)
-                    .fill(Aurora.violet.opacity(configuration.isPressed ? 0.09 : 0))
+                RoundedRectangle(cornerRadius: Aurora.radius, style: .continuous)
+                    .fill(Aurora.violet.opacity(configuration.isPressed ? 0.07 : 0))
             }
             .animation(Aurora.fast, value: configuration.isPressed)
     }

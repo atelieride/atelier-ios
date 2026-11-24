@@ -234,14 +234,26 @@ final class AtelierUITests: XCTestCase {
     func testSessionsMirrorTheSidebar() {
         openSessions()
         XCTAssertTrue(element("waiting-banner").exists)
+        // The header: the state is the dot on the computer's icon, read with its name; its words show only when it
+        // isn't online; the usage bars sit under the name, the account named (two are configured).
+        XCTAssertEqual(element("connection-status").label, "Studio Mac, Online")
+        XCTAssertFalse(element("connection-words").exists)
+        XCTAssertTrue(element("usage-summary").label.hasPrefix("Usage of Personal"))
         XCTAssertTrue(element("usage-summary").label.contains("5 hours: 34 percent"))
+        shot("08b-header")
         XCTAssertTrue(element("project-head-p-aurora").exists)
         XCTAssertTrue(element("workspace-w-main").exists)
+        // Section labels as the desktop's: the name alone, no count.
+        XCTAssertEqual(element("section-idle").label, "Idle")
         // Main's rows: a pinned idle session in bypass mode, a session to resume, a dev server with its port.
         let polish = element("session-s-polish")
         XCTAssertTrue(polish.label.contains("pinned"))
         XCTAssertTrue(polish.label.contains("bypassing permissions"))
         XCTAssertTrue(polish.label.contains("3h ago"))
+        XCTAssertTrue(polish.label.contains("profile bash"))
+        // As on the desktop, the rows leave the model and its context to the session's own screen.
+        XCTAssertFalse(polish.label.contains("Opus"))
+        XCTAssertFalse(polish.label.contains("context"))
         XCTAssertTrue(element("resume-r-auth").exists)
         XCTAssertTrue(element("session-s-dev").label.contains("port 5173"))
         shot("08-sessions")
@@ -251,11 +263,13 @@ final class AtelierUITests: XCTestCase {
         XCTAssertTrue(refactor.exists)
         XCTAssertTrue(element("session-s-refactor").label.contains("Needs permission: Bash npm test"))
         XCTAssertTrue(element("session-s-refactor").label.contains("account Work"))
-        XCTAssertTrue(element("session-s-refactor").label.contains("pull request 128"))
+        XCTAssertTrue(element("session-s-refactor").label.contains("worktree sidebar-v2"))
+        XCTAssertFalse(element("session-s-refactor").label.contains("pull request"))
         XCTAssertTrue(element("activity-a-review").exists)
         let tests = scrollTo("session-s-tests")
         XCTAssertTrue(tests.label.contains("plan mode"))
-        XCTAssertTrue(tests.label.contains("2 agents"))
+        XCTAssertTrue(tests.label.contains("2 agents · 1 shell"))
+        XCTAssertTrue(tests.label.contains("wakes at "))
         shot("09-sessions-workspaces")
 
         // Docs starts folded, its dot says one is done.
@@ -542,6 +556,34 @@ final class AtelierUITests: XCTestCase {
         XCTAssertFalse(element("resume-r-auth").exists)
         scrollTo("dismiss-r-storage").tap()
         waitUntil({ !self.element("resume-r-storage").exists }, "not dismissed")
+    }
+
+    /// Large text: a row's second line stays one line (the activity gives way, the chips compact) and its third
+    /// shows only when there is something to say.
+    func testRowsAtLargeText() {
+        launch(paired: true, arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
+        waitFor(element("session-s-polish"), timeout: 10)
+        let tests = scrollTo("session-s-tests")
+        XCTAssertTrue(tests.label.contains("2 agents · 1 shell"))
+        XCTAssertLessThan(tests.frame.height, 150, "the row grew past its three lines")
+        shot("13-rows-large-text")
+    }
+
+    /// Not online yet: the dot says so, the state's words show under the computer's name, and the list waits as a
+    /// skeleton.
+    func testNotOnlineSaysSoUnderTheName() {
+        launch(paired: true, arguments: ["-FakeHostUnreachable", "YES"])
+        let words = element("connection-words")
+        waitFor(words, timeout: 10)
+        // Connecting, waiting for the computer or counting down to the next attempt: words, never "Online".
+        // (A countdown changes every second: each label is read once.)
+        let said = words.label
+        XCTAssertFalse(said.isEmpty)
+        XCTAssertNotEqual(said, "Online")
+        let status = element("connection-status").label
+        XCTAssertTrue(status.hasPrefix("Studio Mac, ") && status != "Studio Mac, Online", status)
+        XCTAssertTrue(element("loading-sessions").exists)
+        shot("08c-connecting")
     }
 
     func testUsageOfEveryAccount() {

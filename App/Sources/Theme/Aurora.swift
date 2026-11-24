@@ -68,6 +68,34 @@ enum Aurora {
         pct >= 95 ? error : pct >= 80 ? waiting : violetSoft
     }
 
+    /// A linked git worktree: its glyph (`--worktree`) and its name (`--worktree-text`).
+    static let worktree = Color(hex: 0x4FC3D9)
+    static let worktreeText = Color(hex: 0xBFEFF7)
+
+    /// The selected row's wash (`--bg-sel`): violet at 18% to pink at 6%.
+    static let selection = LinearGradient(colors: [violet.opacity(0.18), pink.opacity(0.06)], startPoint: .leading,
+                                          endPoint: .trailing)
+
+    /// The dot of a connection's state: green online, amber on the way, rose a problem, grey paused.
+    static func connection(_ tone: ConnectionTone) -> Color {
+        switch tone {
+        case .online: done
+        case .busy: waiting
+        case .problem: error
+        case .paused: text4
+        }
+    }
+
+    /// The words of a connection's state, in its tone (rose text in its lighter tint).
+    static func connectionText(_ tone: ConnectionTone) -> Color {
+        switch tone {
+        case .online: done
+        case .busy: waiting
+        case .problem: textError
+        case .paused: text3
+        }
+    }
+
     /// The context ring: violet, amber from 80%.
     static func contextTone(_ pct: Double) -> Color {
         pct >= 80 ? waiting : violetSoft

@@ -534,8 +534,8 @@ struct SessionsView: View {
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) { placeSwipe(place, project: project, request) }
             .modifier(placeCloseDialog(place))
-        case .sectionLabel(let kind, let count):
-            SectionLabelRow(kind: kind, count: count)
+        case .sectionLabel(let kind, let first):
+            SectionLabelRow(kind: kind, first: first)
         case .emptyPlace:
             Text("Nothing here yet")
                 .font(AuroraFont.ui(13.5, relativeTo: .footnote))
@@ -855,9 +855,9 @@ struct SidebarItems {
     private static func sections(_ group: SidebarGroup, project: Project, indent: CGFloat,
                                  band: SidebarItem.Band? = nil) -> [SidebarItem] {
         var items: [SidebarItem] = []
-        for section in group.sections {
+        for (index, section) in group.sections.enumerated() {
             items.append(SidebarItem(id: "label-\(project.id)-\(group.id)-\(section.kind.rawValue)",
-                                     content: .sectionLabel(section.kind, count: section.rows.count),
+                                     content: .sectionLabel(section.kind, first: index == 0),
                                      indent: indent, band: band, spacing: (4, 2)))
             for row in section.rows {
                 items.append(SidebarItem(id: "row-\(row.id)", content: .row(row), indent: indent, band: band))
@@ -899,7 +899,7 @@ struct SidebarItem: Identifiable {
         case projectHead(Project, dot: GroupDot?, folded: Bool)
         case workspaceHead(SidebarGroup, AtelierCore.Layout.Place, Project, folded: Bool)
         case activityHead(SidebarGroup, AtelierCore.Layout.Place, Project, folded: Bool)
-        case sectionLabel(SidebarSection.Kind, count: Int)
+        case sectionLabel(SidebarSection.Kind, first: Bool)
         case row(SidebarRow)
         case emptyPlace
     }
@@ -932,12 +932,13 @@ private struct ItemBackground: View {
                     .padding(.leading, 16 + 7)
             }
             if let band = item.band {
-                let radius: CGFloat = 14
+                // The desktop's band: the activity's color at 8%, a 10 pt radius, no edge.
+                let radius = Aurora.radius
                 let top = band.edge == .top || band.edge == .single ? radius : 0
                 let bottom = band.edge == .bottom || band.edge == .single ? radius : 0
                 UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom,
                                        bottomTrailingRadius: bottom, topTrailingRadius: top, style: .continuous)
-                    .fill(Aurora.projectColor(band.color).opacity(0.09))
+                    .fill(Aurora.projectColor(band.color).opacity(0.08))
                     .padding(.leading, 16 + 14 - 6)
                     .padding(.trailing, 12)
                     .padding(.top, band.edge == .top || band.edge == .single ? 2 : 0)
@@ -949,112 +950,163 @@ private struct ItemBackground: View {
 
 // MARK: Header
 
+/// The computer: its icon carries the connection's state as a dot, its name, and while it isn't online the state's
+/// words under the name; then the usage bars.
 private struct ComputerHeader: View {
     let connection: ComputerConnection
     let showUsage: (String?) -> Void
     @Environment(AppModel.self) private var model
+    /// When the status last changed: the moment of a reconnect shows its words only once it lasts.
+    @State private var since = Date()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 10) {
-                if model.computers.count > 1 {
-                    Menu {
-                        ForEach(model.computers) { computer in
-                            Button {
-                                model.select(computer.id)
-                            } label: {
-                                if computer.id == connection.id {
-                                    Label(computer.name, systemImage: "checkmark")
-                                } else {
-                                    Text(computer.name)
-                                }
+            HStack(alignment: .center, spacing: 12) {
+                // Only the icon and the words follow the clock (a countdown changes every second), never the name: with
+                // more than one computer it is a menu, which must not be rebuilt while open.
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    ComputerIcon(platform: connection.computer.platform, name: connection.computer.name,
+                                 look: ConnectionLook.of(connection.status, now: context.date))
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    title
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        let look = ConnectionLook.of(connection.status, now: context.date)
+                        let shows = ConnectionLook.showsWords(connection.status, since: since, now: context.date)
+                        Group {
+                            if shows {
+                                Text(look.words)
+                                    .font(AuroraFont.ui(13, .medium, relativeTo: .footnote))
+                                    .foregroundStyle(Aurora.connectionText(look.tone))
+                                    .lineLimit(1)
+                                    .contentTransition(.numericText())
+                                    .accessibilityIdentifier("connection-words")
+                                    .transition(.opacity)
                             }
                         }
-                    } label: {
-                        HStack(spacing: 6) {
-                            name
-                            Image(systemName: "chevron.up.chevron.down")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(Aurora.text4)
-                        }
+                        .animation(Aurora.medium, value: shows)
+                        .animation(Aurora.medium, value: look.words)
                     }
-                } else {
-                    name
                 }
                 Spacer(minLength: 0)
             }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    ConnectionPill(connection: connection)
-                    usage
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    ConnectionPill(connection: connection)
-                    usage
-                }
-            }
+            usage
         }
         .padding(.top, 4)
+        .onChange(of: connection.status) { since = Date() }
+    }
+
+    /// The computer's name; with more than one paired, a menu that switches between them.
+    @ViewBuilder
+    private var title: some View {
+        if model.computers.count > 1 {
+            Menu {
+                ForEach(model.computers) { computer in
+                    Button {
+                        model.select(computer.id)
+                    } label: {
+                        if computer.id == connection.id {
+                            Label(computer.name, systemImage: "checkmark")
+                        } else {
+                            Text(computer.name)
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    name
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Aurora.text4)
+                }
+            }
+        } else {
+            name
+        }
     }
 
     @ViewBuilder
     private var usage: some View {
         let now = Date().timeIntervalSince1970 * 1000
-        if let account = UsageFormat.relevant(connection.accounts, now: now) {
-            UsageSummary(account: account, named: connection.accounts.count > 1) { showUsage(nil) }
+        if let account = UsageFormat.relevant(connection.accounts, now: now), !account.liveWindows(now: now).isEmpty {
+            UsageBars(account: account, others: connection.accounts.count - 1) { showUsage(nil) }
         }
     }
 
     private var name: some View {
-        HStack(spacing: 10) {
-            Image(systemName: connection.computer.platform == "win32" ? "pc" : "laptopcomputer")
-                .font(.system(size: 20, weight: .medium))
-                .foregroundStyle(Aurora.violetLight)
-            Text(connection.computer.name)
-                .font(AuroraFont.ui(27, .semibold, relativeTo: .largeTitle))
-                .foregroundStyle(Aurora.text)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .accessibilityIdentifier("computer-name")
-        }
+        Text(connection.computer.name)
+            .font(AuroraFont.ui(27, .semibold, relativeTo: .largeTitle))
+            .foregroundStyle(Aurora.text)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .accessibilityIdentifier("computer-name")
     }
 }
 
-/// The connection's state in a word or two, with its dot.
+/// The computer's icon with the connection's state as a dot on its corner: it breathes three times when the app starts
+/// trying, then rests (motion stays finite, however long the computer is away). VoiceOver reads the computer's name and
+/// the state.
+private struct ComputerIcon: View {
+    let platform: String?
+    let name: String
+    let look: ConnectionLook
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Each step plays the breaths once.
+    @State private var breaths = 0
+    private static let breath: [Double] = [1, 0.35, 1, 0.35, 1, 0.35, 1]
+
+    var body: some View {
+        Image(systemName: platform == "win32" ? "pc" : "laptopcomputer")
+            .font(.system(size: 24, weight: .medium))
+            .foregroundStyle(look.tone == .paused ? Aurora.text3 : Aurora.violetLight)
+            .frame(width: 40, height: 40)
+            .overlay(alignment: .bottomTrailing) {
+                Circle()
+                    .fill(Aurora.connection(look.tone))
+                    .phaseAnimator(Self.breath, trigger: breaths) { dot, opacity in
+                        dot.opacity(opacity)
+                    } animation: { _ in
+                        .easeInOut(duration: 0.6)
+                    }
+                    .frame(width: 10, height: 10)
+                    // A cutout in the page's color parts the dot from the glyph.
+                    .background(Circle().fill(Aurora.bg0).padding(-2.5))
+                    .offset(x: -1, y: -8)
+            }
+            .onAppear(perform: breathe)
+            .onChange(of: look.breathing) { breathe() }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(name), \(look.words)")
+            .accessibilityIdentifier("connection-status")
+    }
+
+    private func breathe() {
+        guard look.breathing, !reduceMotion else { return }
+        breaths += 1
+    }
+}
+
+/// The connection's state in a word or two, with its dot: over a terminal while it isn't online.
 struct ConnectionPill: View {
     let connection: ComputerConnection
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
-            let (text, tint, busy) = describe(at: context.date)
+            let look = ConnectionLook.of(connection.status, now: context.date)
+            let tint = Aurora.connection(look.tone)
             Pill(tint: tint) {
-                if busy {
+                if look.breathing {
                     BrandSpinner(size: 11, lineWidth: 1.8)
                 } else {
                     Circle().fill(tint).frame(width: 7, height: 7).shadow(color: tint.opacity(0.8), radius: 4)
                 }
-                Text(text)
+                Text(look.words)
                     .contentTransition(.numericText())
             }
-            .animation(Aurora.medium, value: text)
+            .animation(Aurora.medium, value: look.words)
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("connection-status")
-    }
-
-    private func describe(at now: Date) -> (String, Color, Bool) {
-        switch connection.status {
-        case .online: return ("Online", Aurora.done, false)
-        case .idle, .connecting: return ("Connecting…", Aurora.working, true)
-        case .waitingForComputer: return ("Computer offline · waiting", Aurora.waiting, true)
-        case .retrying(let at):
-            let seconds = max(Int(at.timeIntervalSince(now).rounded(.up)), 0)
-            return (seconds > 0 ? "Reconnecting in \(seconds) s" : "Reconnecting…", Aurora.waiting, seconds == 0)
-        case .paused: return ("Paused", Aurora.text3, false)
-        case .stopped(.removed): return ("No longer paired", Aurora.error, false)
-        case .stopped(.identityChanged): return ("Identity changed", Aurora.error, false)
-        case .stopped(.remoteAccessOff): return ("Remote access off", Aurora.waiting, false)
-        }
     }
 }
 
@@ -1170,23 +1222,40 @@ struct CloseDialog<Item>: ViewModifier {
     }
 }
 
+/// Until the first state arrives: a head and a few rows in the shape of the real ones (a tile, a name, a second
+/// line), pulsing gently; still under Reduce Motion.
 private struct LoadingRows: View {
     @State private var shimmer = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            RoundedRectangle(cornerRadius: 4).fill(Aurora.bg3).frame(width: 120, height: 12).padding(.leading, 4)
-            ForEach(0..<4, id: \.self) { _ in
-                RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous)
-                    .fill(Aurora.bg2)
-                    .frame(height: 64)
-                    .overlay(RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous)
-                        .strokeBorder(Aurora.line, lineWidth: 1))
+        VStack(alignment: .leading, spacing: 4) {
+            RoundedRectangle(cornerRadius: 4).fill(Aurora.bg3).frame(width: 120, height: 12)
+                .padding(.vertical, 12)
+            ForEach([0.62, 0.48, 0.7], id: \.self) { width in
+                HStack(alignment: .top, spacing: 12) {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Aurora.bg3)
+                        .frame(width: RowMetrics.avatar, height: RowMetrics.avatar)
+                    VStack(alignment: .leading, spacing: 9) {
+                        Capsule().fill(Aurora.bg3).frame(height: 11)
+                            .containerRelativeFrame(.horizontal) { length, _ in length * width }
+                        Capsule().fill(Aurora.bg2).frame(width: 110, height: 9)
+                    }
+                    .padding(.top, 4)
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, 9)
+                .padding(.horizontal, 10)
             }
         }
         .opacity(shimmer ? 0.5 : 1)
-        .onAppear { withAnimation(.easeInOut(duration: 0.9).repeatForever()) { shimmer = true } }
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 0.9).repeatForever()) { shimmer = true }
+        }
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading sessions")
+        .accessibilityIdentifier("loading-sessions")
     }
 }
 

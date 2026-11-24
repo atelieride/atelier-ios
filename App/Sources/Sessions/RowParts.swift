@@ -17,6 +17,8 @@ struct SessionAvatar: View {
     var pinned = false
     var dim = false
     var size: CGFloat = 36
+    /// The sidebar row's ring: a hairline on the tile's edge, no glow, as the desktop's rows draw it.
+    var quiet = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var breathe = false
 
@@ -37,7 +39,11 @@ struct SessionAvatar: View {
                     .minimumScaleFactor(0.5)
             }
             .overlay {
-                if let ring {
+                if let ring, quiet {
+                    RoundedRectangle(cornerRadius: radius + 1.5, style: .continuous)
+                        .strokeBorder(ring.opacity(breathe ? 0.35 : 1), lineWidth: 1.5)
+                        .padding(-1.5)
+                } else if let ring {
                     RoundedRectangle(cornerRadius: radius + 3, style: .continuous)
                         .strokeBorder(ring.opacity(breathe ? 0.35 : 1), lineWidth: 2)
                         .padding(-3.5)
@@ -53,7 +59,7 @@ struct SessionAvatar: View {
                         .rotationEffect(.degrees(40))
                         .frame(width: size * 0.42, height: size * 0.42)
                         .background(Circle().fill(Aurora.violet))
-                        .overlay(Circle().strokeBorder(Aurora.bg2, lineWidth: 1.5))
+                        .overlay(Circle().strokeBorder(quiet ? Aurora.bg0 : Aurora.bg2, lineWidth: 1.5))
                         .offset(x: size * 0.2, y: -size * 0.2)
                 }
             }
@@ -348,6 +354,120 @@ struct PRChip: View {
     }
 }
 
+// MARK: The second line's chips, as the desktop row draws them
+
+/// Background work as Atelier's chip shows it: the working dot (grey when only capped items remain), then the kinds in
+/// words ("2 agents · 1 shell"), as glyphs with counts, or the total alone.
+struct WorkChip: View {
+    enum Form { case full, compact, total }
+    let work: WorkCounts
+    let form: Form
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Circle().fill(work.idle ? Aurora.text4 : Aurora.working).frame(width: 5, height: 5)
+            switch form {
+            case .full:
+                Text(RowLook.workFull(work))
+            case .compact:
+                HStack(spacing: 6) {
+                    part("sparkle", work.agents)
+                    part("apple.terminal", work.shells)
+                    part("waveform.path.ecg", work.monitors)
+                    part("circle.dashed", work.tasks)
+                }
+            case .total:
+                Text("\(work.agents + work.shells + work.monitors + work.tasks)")
+            }
+        }
+        .font(AuroraFont.ui(12, .medium, relativeTo: .caption))
+        .monospacedDigit()
+        .foregroundStyle(work.idle ? Aurora.text3 : Aurora.text2)
+        .lineLimit(1)
+        .padding(.leading, 6)
+        .padding(.trailing, 7)
+        .frame(minHeight: 19)
+        .overlay(Capsule().strokeBorder(Aurora.lineStrong, lineWidth: 1))
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private func part(_ symbol: String, _ count: Int) -> some View {
+        if count > 0 {
+            HStack(spacing: 2) {
+                Image(systemName: symbol).font(.system(size: 9, weight: .semibold)).opacity(0.85)
+                Text("\(count)")
+            }
+        }
+    }
+}
+
+/// A wake-up set: a clock, and the next one's time when it has one (the narrow forms keep the clock alone).
+struct WakeChip: View {
+    let time: String?
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "clock").font(.system(size: 10, weight: .semibold))
+            if let time {
+                Text(time).font(AuroraFont.mono(11.5, relativeTo: .caption2))
+            }
+        }
+        .foregroundStyle(Aurora.text3)
+        .padding(.horizontal, time == nil ? 4 : 6)
+        .frame(minHeight: 19)
+        .overlay(Capsule().strokeBorder(Aurora.lineStrong, lineWidth: 1))
+        .accessibilityHidden(true)
+    }
+}
+
+/// Plan mode as the desktop row's outlined "PLAN" ("P" when short); bypassing permissions as a rose "!" ring.
+struct RowModeBadge: View {
+    let mode: PermissionMode
+    var short = false
+
+    var body: some View {
+        if mode == .bypass {
+            Text("!")
+                .font(AuroraFont.ui(11, .bold, relativeTo: .caption2))
+                .foregroundStyle(Aurora.textError)
+                .frame(width: 19, height: 19)
+                .overlay(Circle().strokeBorder(Aurora.error.opacity(0.55), lineWidth: 1))
+                .accessibilityHidden(true)
+        } else {
+            Text(short ? "P" : "PLAN")
+                .font(AuroraFont.ui(10.5, .semibold, relativeTo: .caption2))
+                .tracking(short ? 0 : 0.6)
+                .foregroundStyle(Aurora.text2)
+                .padding(.horizontal, short ? 0 : 6)
+                .frame(minWidth: 19, minHeight: 19)
+                .overlay(Capsule().strokeBorder(Aurora.lineStrong, lineWidth: 1))
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// The ports at the end of a row's second line: the first one with its live dot, and how many more.
+struct RowPorts: View {
+    let first: ListeningPort
+    let more: Int
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Circle().fill(Aurora.done).frame(width: 5, height: 5)
+            Text(verbatim: ":\(first.port)")
+            if more > 0 { Text("+\(more)").foregroundStyle(Aurora.text4) }
+        }
+        .font(AuroraFont.mono(11.5, relativeTo: .caption2))
+        .foregroundStyle(Aurora.text3)
+        .padding(.horizontal, 6)
+        .frame(minHeight: 19)
+        .overlay(Capsule().strokeBorder(Aurora.lineStrong, lineWidth: 1))
+        .fixedSize()
+        .accessibilityHidden(true)
+    }
+}
+
 /// "28m ago", kept current.
 struct AgoText: View {
     /// Milliseconds since 1970.
@@ -356,7 +476,7 @@ struct AgoText: View {
     var body: some View {
         TimelineView(.everyMinute) { context in
             Text(Self.text(at, now: context.date))
-                .font(AuroraFont.mono(11.5, relativeTo: .caption2))
+                .font(AuroraFont.mono(12.5, relativeTo: .footnote))
                 .foregroundStyle(Aurora.text4)
                 .lineLimit(1)
         }

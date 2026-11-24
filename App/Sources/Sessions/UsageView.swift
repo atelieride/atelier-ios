@@ -1,91 +1,103 @@
 import AtelierCore
 import SwiftUI
 
-/// The 5-hour and 7-day limits of one Claude account: a ring per window, how much is used and when it resets. A tap
-/// shows every account.
-struct UsageSummary: View {
+/// The usage limits of one Claude account under the computer's name, as Atelier's usage popover draws them: a bar per
+/// window (5 hours, 7 days), how much is used and when it resets; with more than one account, its name above them. A
+/// tap shows every account.
+struct UsageBars: View {
     let account: Account
-    /// Name the account: more than one is configured.
-    let named: Bool
+    /// The other accounts configured: the shown one is named when there are any.
+    let others: Int
     let showAll: () -> Void
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             let now = context.date.timeIntervalSince1970 * 1000
+            let windows = account.liveWindows(now: now)
             Button(action: showAll) {
-                // Narrow windows drop the times to reset, then the account's name; the sheet has them all.
-                ViewThatFits(in: .horizontal) {
-                    summary(now: now, named: named, resets: true)
-                    summary(now: now, named: false, resets: true)
-                    summary(now: now, named: false, resets: false)
+                VStack(alignment: .leading, spacing: 7) {
+                    if others > 0 { name }
+                    // Narrow screens and large text drop the times to reset first; the sheet has them all.
+                    ViewThatFits(in: .horizontal) {
+                        bars(windows, now: now, resets: true)
+                        bars(windows, now: now, resets: false)
+                    }
                 }
-                .padding(.horizontal, 12)
-                .frame(minHeight: 34)
-                .background(Capsule().fill(Aurora.bg2))
-                .overlay(Capsule().strokeBorder(Aurora.line, lineWidth: 1))
-                .contentShape(Capsule())
+                .padding(.horizontal, 14)
+                .padding(.vertical, others > 0 ? 9 : 0)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Aurora.bg2))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Aurora.line, lineWidth: 1))
+                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             .buttonStyle(HeadButtonStyle())
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(accessibilityLabel(now: now))
+            .accessibilityLabel(accessibilityLabel(windows, now: now))
             .accessibilityHint("Shows every account's limits")
             .accessibilityIdentifier("usage-summary")
         }
     }
 
-    private func summary(now: Double, named: Bool, resets: Bool) -> some View {
+    private var name: some View {
+        HStack(spacing: 6) {
+            Circle().fill(Aurora.personColor(account.color)).frame(width: 7, height: 7)
+            Text(account.name)
+                .font(AuroraFont.ui(12.5, .semibold, relativeTo: .footnote))
+                .foregroundStyle(Aurora.text2)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Text(others == 1 ? "+1 account" : "+\(others) accounts")
+                .font(AuroraFont.ui(12, .medium, relativeTo: .caption))
+                .foregroundStyle(Aurora.text4)
+        }
+    }
+
+    private func bars(_ windows: [LiveUsage], now: Double, resets: Bool) -> some View {
         HStack(spacing: 12) {
-            if named {
-                HStack(spacing: 6) {
-                    Circle().fill(Aurora.personColor(account.color)).frame(width: 7, height: 7)
-                    Text(account.name)
-                        .font(AuroraFont.ui(13, .semibold, relativeTo: .footnote))
-                        .foregroundStyle(Aurora.text2)
-                        .lineLimit(1)
+            ForEach(Array(windows.enumerated()), id: \.element.label) { index, window in
+                if index > 0 {
+                    Rectangle().fill(Aurora.lineStrong).frame(width: 1, height: 18)
                 }
-                Rectangle().fill(Aurora.lineStrong).frame(width: 1, height: 16)
+                part(window, now: now, reset: resets)
             }
-            if let window = live(account.fiveHour, now) {
-                part("5h", window, now: now, reset: resets)
-            }
-            if let window = live(account.sevenDay, now) {
-                part("7d", window, now: now, reset: resets)
-            }
-            Image(systemName: "chevron.down")
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(Aurora.text4)
         }
-        .fixedSize()
     }
 
-    private func live(_ window: Account.Window?, _ now: Double) -> Account.Window? {
-        window.flatMap { $0.resetsAt > now ? $0 : nil }
-    }
-
-    private func part(_ label: String, _ window: Account.Window, now: Double, reset: Bool) -> some View {
-        HStack(spacing: 5) {
-            Text(label)
-                .font(AuroraFont.ui(11.5, .semibold, relativeTo: .caption2))
+    private func part(_ usage: LiveUsage, now: Double, reset: Bool) -> some View {
+        let pct = usage.window.pct
+        let tone = Aurora.usageTone(pct)
+        return HStack(spacing: 7) {
+            Text(usage.label)
+                .font(AuroraFont.ui(12, .semibold, relativeTo: .caption))
                 .foregroundStyle(Aurora.text4)
-            ProgressRing(pct: window.pct, tint: Aurora.usageTone(window.pct), size: 15, lineWidth: 2.2)
-            Text("\(Int(window.pct.rounded()))%")
-                .font(AuroraFont.mono(12.5, .medium, relativeTo: .footnote))
-                .foregroundStyle(window.pct >= 80 ? Aurora.usageTone(window.pct) : Aurora.text2)
+            // The bar: the brand's gradient while there is headroom, amber from 80%, rose from 95%.
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Aurora.bg3)
+                    Capsule()
+                        .fill(pct >= 80 ? AnyShapeStyle(tone) : AnyShapeStyle(Aurora.brandHorizontal))
+                        .frame(width: max(proxy.size.width * min(pct, 100) / 100, 5))
+                }
+            }
+            .frame(minWidth: 32, maxWidth: .infinity)
+            .frame(height: 5)
+            Text("\(Int(pct.rounded()))%")
+                .font(AuroraFont.mono(13, .medium, relativeTo: .footnote))
+                .foregroundStyle(pct >= 80 ? tone : Aurora.text2)
+                .fixedSize()
             if reset {
-                Text(UsageFormat.untilReset(window.resetsAt, now: now))
-                    .font(AuroraFont.mono(11.5, relativeTo: .caption2))
+                Text(UsageFormat.untilReset(usage.window.resetsAt, now: now))
+                    .font(AuroraFont.mono(12, relativeTo: .caption))
                     .foregroundStyle(Aurora.text4)
+                    .fixedSize()
             }
         }
     }
 
-    private func accessibilityLabel(now: Double) -> String {
-        var parts = ["Usage" + (named ? " of \(account.name)" : "")]
-        if let window = live(account.fiveHour, now) {
-            parts.append("5 hours: \(Int(window.pct.rounded())) percent, resets in \(UsageFormat.untilReset(window.resetsAt, now: now, spoken: true))")
-        }
-        if let window = live(account.sevenDay, now) {
-            parts.append("7 days: \(Int(window.pct.rounded())) percent, resets in \(UsageFormat.untilReset(window.resetsAt, now: now, spoken: true))")
+    private func accessibilityLabel(_ windows: [LiveUsage], now: Double) -> String {
+        var parts = ["Usage" + (others > 0 ? " of \(account.name)" : "")]
+        for usage in windows {
+            parts.append("\(usage.spoken): \(Int(usage.window.pct.rounded())) percent, resets in \(UsageFormat.untilReset(usage.window.resetsAt, now: now, spoken: true))")
         }
         return parts.joined(separator: ". ")
     }

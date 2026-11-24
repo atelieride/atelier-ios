@@ -196,6 +196,48 @@ public struct SessionCost: Codable, Sendable, Hashable {
     }
 }
 
+/// What runs in a session's background, per kind, as Atelier's work chip counts it (protocol §6.1 `work`). `idle`: only
+/// items past their cap remain, the chip's dot goes grey.
+public struct WorkCounts: Codable, Sendable, Hashable {
+    public var agents: Int
+    public var shells: Int
+    public var monitors: Int
+    public var tasks: Int
+    public var idle: Bool
+
+    public init(agents: Int = 0, shells: Int = 0, monitors: Int = 0, tasks: Int = 0, idle: Bool = false) {
+        self.agents = agents
+        self.shells = shells
+        self.monitors = monitors
+        self.tasks = tasks
+        self.idle = idle
+    }
+
+    public var isEmpty: Bool { agents + shells + monitors + tasks == 0 }
+
+    private enum CodingKeys: String, CodingKey { case agents, shells, monitors, tasks, idle }
+
+    /// Each count leniently: absent, negative or of another type reads as none.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func count(_ key: CodingKeys) -> Int { max((try? c.decodeIfPresent(Int.self, forKey: key)) ?? 0, 0) }
+        agents = count(.agents)
+        shells = count(.shells)
+        monitors = count(.monitors)
+        tasks = count(.tasks)
+        idle = (try? c.decodeIfPresent(Bool.self, forKey: .idle)) ?? false
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        if agents > 0 { try c.encode(agents, forKey: .agents) }
+        if shells > 0 { try c.encode(shells, forKey: .shells) }
+        if monitors > 0 { try c.encode(monitors, forKey: .monitors) }
+        if tasks > 0 { try c.encode(tasks, forKey: .tasks) }
+        if idle { try c.encode(true, forKey: .idle) }
+    }
+}
+
 /// A terminal Atelier shows in a listed project (protocol §6.1). Only `id`, `project`, `title` and `state` are
 /// required to read one; everything else may be absent (an older host, or nothing to say) or of a shape this version
 /// doesn't know, and then reads as absent.
@@ -231,10 +273,20 @@ public struct Session: Codable, Sendable, Hashable, Identifiable {
     public var mode: PermissionMode?
     /// Subagents running.
     public var agents: Int?
+    /// Background work per kind; absent from an older host (`agents` stands in).
+    public var work: WorkCounts?
+    /// How many wake-ups are set.
+    public var scheduled: Int?
+    /// Milliseconds since 1970: the soonest wake-up that has a time.
+    public var wakeAt: Double?
+    /// The terminal profile's label when it isn't the default one.
+    public var profile: String?
     /// An `Account` id, only when not the default account.
     public var account: String?
     /// The folder or worktree name when it isn't the project's root.
     public var folder: String?
+    /// `folder` names a linked git worktree.
+    public var worktree: Bool
     /// Plain terminals: the foreground program's name.
     public var command: String?
     public var ports: [ListeningPort]
@@ -245,9 +297,10 @@ public struct Session: Codable, Sendable, Hashable, Identifiable {
                 waitingFor: WaitingFor? = nil, createdAt: Double, section: SessionSection? = nil,
                 color: String? = nil, starting: Bool = false, unread: Bool = false, detail: String? = nil,
                 permission: String? = nil, wait: String? = nil, lastMessageAt: Double? = nil, model: String? = nil,
-                contextPct: Double? = nil, mode: PermissionMode? = nil, agents: Int? = nil, account: String? = nil,
-                folder: String? = nil, command: String? = nil, ports: [ListeningPort] = [], pr: PullRequest? = nil,
-                cost: SessionCost? = nil) {
+                contextPct: Double? = nil, mode: PermissionMode? = nil, agents: Int? = nil, work: WorkCounts? = nil,
+                scheduled: Int? = nil, wakeAt: Double? = nil, profile: String? = nil, account: String? = nil,
+                folder: String? = nil, worktree: Bool = false, command: String? = nil, ports: [ListeningPort] = [],
+                pr: PullRequest? = nil, cost: SessionCost? = nil) {
         self.id = id
         self.project = project
         self.title = title
@@ -267,8 +320,13 @@ public struct Session: Codable, Sendable, Hashable, Identifiable {
         self.contextPct = contextPct
         self.mode = mode
         self.agents = agents
+        self.work = work
+        self.scheduled = scheduled
+        self.wakeAt = wakeAt
+        self.profile = profile
         self.account = account
         self.folder = folder
+        self.worktree = worktree
         self.command = command
         self.ports = ports
         self.pr = pr
@@ -277,8 +335,8 @@ public struct Session: Codable, Sendable, Hashable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, project, title, claude, state, waitingFor, createdAt, section, color, starting, unread, detail,
-             permission, wait, lastMessageAt, model, contextPct, mode, agents, account, folder, command, ports, pr,
-             cost
+             permission, wait, lastMessageAt, model, contextPct, mode, agents, work, scheduled, wakeAt, profile,
+             account, folder, worktree, command, ports, pr, cost
     }
 
     public init(from decoder: any Decoder) throws {
@@ -304,8 +362,13 @@ public struct Session: Codable, Sendable, Hashable, Identifiable {
         contextPct = (try? c.decodeIfPresent(Double.self, forKey: .contextPct)).map { min(max($0, 0), 100) }
         mode = try? c.decodeIfPresent(PermissionMode.self, forKey: .mode)
         agents = (try? c.decodeIfPresent(Int.self, forKey: .agents)).flatMap { $0 > 0 ? $0 : nil }
+        work = (try? c.decodeIfPresent(WorkCounts.self, forKey: .work)).flatMap { $0.isEmpty ? nil : $0 }
+        scheduled = (try? c.decodeIfPresent(Int.self, forKey: .scheduled)).flatMap { $0 > 0 ? $0 : nil }
+        wakeAt = try? c.decodeIfPresent(Double.self, forKey: .wakeAt)
+        profile = Self.text(c, .profile)
         account = Self.text(c, .account)
         folder = Self.text(c, .folder)
+        worktree = (try? c.decodeIfPresent(Bool.self, forKey: .worktree)) ?? false
         command = Self.text(c, .command)
         ports = (try? c.decodeIfPresent(Lossy<ListeningPort>.self, forKey: .ports))?.items ?? []
         pr = try? c.decodeIfPresent(PullRequest.self, forKey: .pr)
@@ -338,8 +401,13 @@ public struct Session: Codable, Sendable, Hashable, Identifiable {
         try c.encodeIfPresent(contextPct, forKey: .contextPct)
         try c.encodeIfPresent(mode, forKey: .mode)
         try c.encodeIfPresent(agents, forKey: .agents)
+        try c.encodeIfPresent(work, forKey: .work)
+        try c.encodeIfPresent(scheduled, forKey: .scheduled)
+        try c.encodeIfPresent(wakeAt, forKey: .wakeAt)
+        try c.encodeIfPresent(profile, forKey: .profile)
         try c.encodeIfPresent(account, forKey: .account)
         try c.encodeIfPresent(folder, forKey: .folder)
+        if worktree { try c.encode(true, forKey: .worktree) }
         try c.encodeIfPresent(command, forKey: .command)
         if !ports.isEmpty { try c.encode(ports, forKey: .ports) }
         try c.encodeIfPresent(pr, forKey: .pr)

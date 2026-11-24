@@ -100,7 +100,8 @@ final class AtelierLiveTests: XCTestCase {
         waitFor(claudeRow, timeout: 30)
         XCTAssertTrue(matching("label BEGINSWITH[c] %@", "Needs you").exists, "no Needs you section")
         XCTAssertTrue(claudeRow.label.contains("Needs permission: Bash npm test"), claudeRow.label)
-        XCTAssertTrue(claudeRow.label.contains("Opus 5.5"), claudeRow.label)
+        // As on the desktop, the row leaves the model and its context to the session's own screen.
+        XCTAssertFalse(claudeRow.label.contains("Opus 5.5"), claudeRow.label)
         let allow = element("allow-\(current.claude)")
         XCTAssertTrue(allow.exists, "no Allow on the waiting row")
         XCTAssertTrue(element("deny-\(current.claude)").exists, "no Deny on the waiting row")

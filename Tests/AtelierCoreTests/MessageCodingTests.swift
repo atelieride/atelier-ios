@@ -204,7 +204,8 @@ struct MessageCodingTests {
            "createdAt":1795400000000,"section":"needs","color":"#A78BFA","unread":true,
            "detail":"Needs permission: Bash npm test","permission":"Bash npm test","wait":"k-1",
            "lastMessageAt":1795400100000,"model":"Opus 5.5","contextPct":42,"mode":"plan","agents":2,
-           "account":"a-work","folder":"auth-fix","ports":[{"port":5173,"name":"vite"},{"port":3000}],
+           "work":{"agents":2,"shells":1,"idle":true},"scheduled":2,"wakeAt":1795410000000,"profile":"bash",
+           "account":"a-work","folder":"auth-fix","worktree":true,"ports":[{"port":5173,"name":"vite"},{"port":3000}],
            "pr":{"number":128,"title":"Auth","state":"draft","checks":"pending"},
            "cost":{"usd":1.25,"added":120,"removed":30}},
           {"id":"t2","project":"p1","title":"zsh","claude":false,"state":"running","createdAt":1,"section":"idle",
@@ -232,6 +233,11 @@ struct MessageCodingTests {
         #expect(s.contextPct == 42)
         #expect(s.mode == .plan)
         #expect(s.agents == 2)
+        #expect(s.work == WorkCounts(agents: 2, shells: 1, idle: true))
+        #expect(s.scheduled == 2)
+        #expect(s.wakeAt == 1795410000000)
+        #expect(s.profile == "bash")
+        #expect(s.worktree)
         #expect(s.account == "a-work")
         #expect(s.folder == "auth-fix")
         #expect(s.ports == [ListeningPort(port: 5173, name: "vite"), ListeningPort(port: 3000)])
@@ -250,9 +256,10 @@ struct MessageCodingTests {
         {"t":"state","projects":[],"sessions":[
           {"id":"t1","project":"p","title":"a","state":"error","color":"violet","contextPct":"lots","mode":"yolo",
            "agents":0,"ports":[{"port":"x"},{"port":8080},5],"pr":{"title":"no number"},"detail":"","section":"later"},
-          {"id":"t2","project":"p","title":"b","state":"done","unread":true},
-          {"id":"t3","project":"p","title":"c","state":"done"},
-          {"id":"t4","project":"p","title":"d","state":"running","contextPct":140}
+          {"id":"t2","project":"p","title":"b","state":"done","unread":true,"work":"x","scheduled":"y",
+           "wakeAt":"soon","profile":"","worktree":"z"},
+          {"id":"t3","project":"p","title":"c","state":"done","work":{"agents":0,"shells":"2"},"scheduled":0},
+          {"id":"t4","project":"p","title":"d","state":"running","contextPct":140,"work":{"shells":-1,"tasks":3}}
         ],"resumables":[{"id":"r1"},{"id":"r2","project":"p","title":"ok","endedAt":5}]}
         """#
         guard case .state(_, let sessions, let resumables) = try Self.decode(json) else {
@@ -271,6 +278,14 @@ struct MessageCodingTests {
         #expect(sessions[2].section == .idle)
         #expect(sessions[3].section == .working)
         #expect(sessions[3].contextPct == 100)
+        #expect(sessions[1].work == nil)
+        #expect(sessions[1].scheduled == nil)
+        #expect(sessions[1].wakeAt == nil)
+        #expect(sessions[1].profile == nil)
+        #expect(!sessions[1].worktree)
+        #expect(sessions[2].work == nil, "counts that are all zero or unreadable: no work")
+        #expect(sessions[2].scheduled == nil, "no wake-ups set reads as none")
+        #expect(sessions[3].work == WorkCounts(tasks: 3), "a negative count reads as none")
         #expect(resumables.map(\.id) == ["r2"], "a resumable that can't be read is left out")
     }
 
