@@ -95,7 +95,11 @@ final class LaunchCoordinator {
     @ObservationIgnored private var appWaitsForUnlock = false
     /// The lock opened after such a landing and the app layer is rising: its own timer ends that rise.
     @ObservationIgnored private var unlockRising = false
-    @ObservationIgnored private var signpost: OSSignpostIntervalState?
+    @ObservationIgnored private var signpost: OSSignpostIntervalState? {
+        didSet { if signing != (signpost != nil) { signing = signpost != nil } }
+    }
+    /// Whether its signpost interval is open, for UI tests (`motion-signpost-launch`).
+    private(set) var signing = false
     @ObservationIgnored private var timers: [Task<Void, Never>] = []
 
     /// Debug only (`-LaunchPlacementLag`): how late every part hears of the landing, to prove none waits forever.
@@ -115,13 +119,15 @@ final class LaunchCoordinator {
         guard phase == .mark, started == nil else { return }
         self.reduced = reduced
         started = .now
-        signpost = MotionSignposts.interval(.launch)
+        startSignpost()
         if reduced { reveals = [.app: false, .lock: false] }
         after(LaunchTimeline.markDone) { [weak self] in
             guard let self else { return }
             markDone = true
             if phase == .mark { phase = .hold }
             advance()
+            // Still waiting for the Mac: the finished mark holds still, and nothing is signed until it goes.
+            if phase == .hold { stopSignpost() }
         }
         after(LaunchTimeline.cap) { [weak self] in self?.advance() }
     }
@@ -323,6 +329,7 @@ final class LaunchCoordinator {
 
     private func open() {
         guard !reduced, let ending = landing() else { return fade() }
+        startSignpost()
         self.ending = ending
         if case .plates(let targets) = ending { landedOn = Set(targets.map(\.id)) }
         openedAt = elapsed
@@ -359,6 +366,7 @@ final class LaunchCoordinator {
     }
 
     private func fade() {
+        startSignpost()
         ending = .fade
         phase = .open
         reveal()
@@ -396,6 +404,16 @@ final class LaunchCoordinator {
     private func stop() {
         timers.forEach { $0.cancel() }
         timers = []
+        stopSignpost()
+    }
+
+    /// The launch's motion is signed (the mark drawing itself, then the plates opening or the mark fading, and the
+    /// parts rising), never the mark holding still while the launch waits for the Mac.
+    private func startSignpost() {
+        if signpost == nil { signpost = MotionSignposts.interval(.launch) }
+    }
+
+    private func stopSignpost() {
         if let signpost { MotionSignposts.end(signpost, .launch) }
         signpost = nil
     }

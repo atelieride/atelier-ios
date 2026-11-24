@@ -275,6 +275,24 @@ final class MotionUITests: AtelierUITestCase {
         return best
     }
 
+    /// The launch's signpost covers its motion alone: open while the mark draws itself, closed while the finished
+    /// mark waits for the Mac (nothing moves), open again from the plates' opening to the last part's rise.
+    func testTheLaunchIsNotSignedWhileTheMarkWaits() {
+        // Eight times slower: the mark is done 4.8 s in, after XCTest hands the app over (about 3 s); the Mac answers
+        // 9 s in, well before the cap (24 s).
+        launchAnimated(extra: ["-MotionScale", "8", "-FakeHostConnectDelay", "9000"])
+        waitFor(element("motion-launch"), timeout: 2)
+        XCTAssertTrue(element("motion-signpost-launch").exists, "the mark drawing itself isn't signed")
+        waitUntil(timeout: 5, { !self.element("motion-signpost-launch").exists },
+                  "the interval stayed open while the finished mark waited for the Mac")
+        XCTAssertTrue(element("motion-launch").exists, "the launch was over")
+        XCTAssertFalse(element("motion-launch-opening").exists, "the plates left before the Mac answered")
+        waitFor(element("motion-launch-opening"), timeout: 12)
+        XCTAssertTrue(element("motion-signpost-launch").exists, "the plates' opening isn't signed")
+        waitUntil(timeout: 20, { !self.element("motion-launch").exists }, "the launch never left")
+        XCTAssertFalse(element("motion-signpost-launch").exists, "the interval outlived the launch")
+    }
+
     func testATapSkipsTheLaunch() {
         // Twenty times slower, the launch would last over 30 s: gone within 3 s of the tap, the tap ended it.
         launchAnimated(extra: ["-MotionScale", "20"])
@@ -729,6 +747,18 @@ final class MotionUITests: AtelierUITestCase {
         // The system's dismissal isn't slowed; the app is back at full size within it, probe gone.
         waitUntil(timeout: 0.5, { !self.element("motion-depth").exists }, "the app stayed receded after Cancel")
         waitUntil(timeout: 1, { abs(row.frame.width - full) < 1 }, "the sessions screen didn't return to full size")
+    }
+
+    /// The sheet's signpost covers its motion alone: it closes once the rows have risen, while the sheet stays up.
+    func testTheSheetIsSignedOnlyWhileItArrives() {
+        launch(paired: true, extra: ["-ExposeMotion", "YES", "-MotionScale", "8"])
+        waitFor(element("session-s-polish"), timeout: 10)
+        openNewSession()
+        XCTAssertTrue(element("motion-signpost-sheet").exists, "the arrival isn't signed")
+        waitUntil(timeout: 10, { !self.element("motion-cascade").exists }, "the rows never settled")
+        waitUntil(timeout: 1, { !self.element("motion-signpost-sheet").exists },
+                  "the interval stayed open with the sheet at rest")
+        XCTAssertTrue(element("new-session-start").exists, "the sheet went")
     }
 
     /// Dragged to full height the sheet no longer recedes the app (iOS does); back to half height it does again.

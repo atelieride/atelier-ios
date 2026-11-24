@@ -69,6 +69,7 @@ struct LaunchOverlay: View {
         .motionProbe("launch", active: !reduced)
         // While the plates open or gather: UI tests time their slow-motion shots from it.
         .motionProbe("launch-opening", active: launch.phase == .open && !isFading)
+        .motionProbe("signpost-launch", active: launch.signing)
         .onAppear(perform: begin)
         .onChange(of: launch.phase) { _, phase in
             if phase == .open { leave() }

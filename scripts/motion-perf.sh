@@ -17,7 +17,9 @@
 #                                    and first the same flows on that ref, side by side, about 5 minutes more: a
 #                                    temporary worktree in .scratch/, removed at the end. A moment the ref has no
 #                                    signpost for is left out there; entering a session also compares through the
-#                                    system's navigation transition (the push), which every build has
+#                                    system's navigation transition (the push), which every build has. The bar's
+#                                    second half: no more than 1 ms/s above the ref ("worse"); the table names the
+#                                    moments it couldn't compare
 #   scripts/motion-perf.sh --simulator [--baseline <ref>]
 #                                    a free shared test simulator instead (claimed through scripts/simulators.sh): it
 #                                    checks the script and the tests, its numbers aren't the bar
@@ -28,10 +30,13 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-REPO="$(pwd)"
+# Physical paths: they are compared with what `git worktree list` prints.
+REPO="$(pwd -P)"
 OUT="$REPO/build/motion-perf"
 MOMENTS=(launch enter newSession state sheet split selector)
 BAR=5
+# Worse than the baseline: today's ratio above the baseline's by more than this (ms/s), beyond the runs' noise.
+WORSE_BY=1
 
 fail() { echo "error: $*" >&2; exit 1; }
 say() { echo "$*" >&2; }
@@ -76,11 +81,11 @@ table() {
     xcrun xcresulttool get test-results tests --path "$bundle" --compact >"$OUT/json/$name-tests.json"
     files+=("$OUT/json/$name-metrics.json" "$OUT/json/$name-tests.json")
   done
-  /usr/bin/python3 -I - "${files[@]}" "$label" "$bar_applies" "$BAR" <<'PY'
+  /usr/bin/python3 -I - "${files[@]}" "$label" "$bar_applies" "$BAR" "$WORSE_BY" <<'PY'
 import json, sys
 
-cur_metrics, cur_tests, base_metrics, base_tests, label, bar_applies, bar = sys.argv[1:8]
-bar = float(bar)
+cur_metrics, cur_tests, base_metrics, base_tests, label, bar_applies, bar, worse_by = sys.argv[1:9]
+bar, worse_by = float(bar), float(worse_by)
 bar_applies = bar_applies == "1"
 
 # (row, test, which metrics: the moment's signpost, or the system's navigation transition)
@@ -159,7 +164,11 @@ def cell(found, outcome, kind):
     if not found:
         result, message = outcome or ("not run", "")
         message = message.removeprefix("Test skipped - ")
-        note = f"{result.lower()}: {message}" if message else result.lower()
+        if result == "Passed":
+            # It ran, with nothing to read for this row (a build without the moment's signpost).
+            note = "no signpost for it" if kind == "signpost" else "no navigation transition"
+        else:
+            note = f"{result.lower()}: {message}" if message else result.lower()
     elif hitches is None:
         # Named, so a new name XCTest gives the ratio shows here.
         note = "no hitch data, only " + ", ".join(sorted({m.get("displayName", "?") for m in found}))
@@ -174,35 +183,45 @@ current, current_outcomes = metrics(load(cur_metrics)), outcomes(load(cur_tests)
 has_base = bool(base_metrics)
 base, base_outcomes = metrics(load(base_metrics)), outcomes(load(base_tests))
 
-head = ["moment", "hitches ms/s", "fps", "duration s", f"< {bar:g} ms/s"]
+head = ["moment", "hitches ms/s", "fps", "duration s"]
 if has_base:
     head += [f"{label} ms/s", f"{label} fps", f"{label} duration s"]
-head.append("note")
-rows, failed = [], False
+head += ["verdict", "note"]
+rows, failed, compared, uncompared = [], False, [], []
 for row, test, kind in ROWS:
     hitches, fps, duration, note = cell(current.get(test, []), current_outcomes.get(test), kind)
-    if hitches is None:
-        verdict = "—"
-    elif hitches < bar:
-        verdict = "pass"
-    else:
-        verdict = "FAIL"
-        failed = True
-    line = [row, number(hitches), number(fps, 0), number(duration, 2), verdict]
+    line = [row, number(hitches), number(fps, 0), number(duration, 2)]
+    # The bar: under `bar` ms/s, and with a baseline no worse than it by more than `worse_by`.
+    verdict = [] if hitches is None or hitches < bar else [f"FAIL (>= {bar:g})"]
     if has_base:
         b_hitches, b_fps, b_duration, b_note = cell(base.get(test, []), base_outcomes.get(test), kind)
         line += [number(b_hitches), number(b_fps, 0), number(b_duration, 2)]
-        if b_note and not note:
-            note = f"{label}: {b_note}"
-    line.append(note[:110])
+        if b_hitches is not None and hitches is not None:
+            compared.append(row)
+            if hitches > b_hitches + worse_by:
+                verdict.append(f"worse (+{hitches - b_hitches:.1f})")
+        else:
+            uncompared.append(row)
+            # No silent gap: why this moment has no comparison.
+            missing = f"{label}: {b_note}" if b_hitches is None and b_note else ""
+            note = "; ".join(n for n in (note, missing or f"not compared with {label}") if n)
+    if hitches is not None and (hitches >= bar or any(v.startswith("worse") for v in verdict)):
+        failed = True
+    if hitches is not None and not verdict:
+        verdict = ["pass"]
+    line += [", ".join(verdict) if verdict else "—", note[:120]]
     rows.append(line)
 
 widths = [max(len(r[i]) for r in [head] + rows) for i in range(len(head))]
 for r in [head] + rows:
-    print("  ".join(c.ljust(widths[i]) if i in (0, len(head) - 1) else c.rjust(widths[i]) for i, c in enumerate(r))
-        .rstrip())
+    print("  ".join(c.ljust(widths[i]) if i in (0, len(head) - 2, len(head) - 1) else c.rjust(widths[i])
+                    for i, c in enumerate(r)).rstrip())
+print(f"\nThe bar: under {bar:g} ms/s of hitches" + (f", and no more than {worse_by:g} ms/s above {label}." if has_base else "."))
+if has_base:
+    print(f"Compared with {label}: {', '.join(compared) or 'none'}.")
+    print(f"No comparison with {label} (no numbers on one side): {', '.join(uncompared) or 'none'}.")
 if not bar_applies:
-    print("\nA simulator: XCTest reports no hitches or frame rate there, only durations; the bar is for a phone.")
+    print("A simulator: XCTest reports no hitches or frame rate there, only durations; the bar is for a phone.")
 sys.exit(1 if failed and bar_applies else 0)
 PY
 }
@@ -276,11 +295,19 @@ fi
 
 mkdir -p "$OUT"
 
+# Whether the baseline's folder is a worktree of this repository. The list is read whole first: `grep -q` quitting at
+# the first match can end git with SIGPIPE, which pipefail reports as a failure.
+is_baseline_worktree() {
+  local list
+  list=$(git worktree list --porcelain)
+  grep -qxF "worktree $base_dir" <<<"$list"
+}
+
 # Whatever happens: the baseline's worktree goes (only if this script made it), the simulator is freed, and the
 # script still ends with its own status.
 cleanup() {
   local status=$?
-  if git worktree list --porcelain | grep -qxF "worktree $base_dir"; then
+  if is_baseline_worktree; then
     git worktree remove --force "$base_dir" || say "warning: couldn't remove the worktree $base_dir"
   fi
   [[ "$simulator" == 1 ]] && release_simulator
@@ -337,8 +364,7 @@ measure_tree() {
 # cooler one, and it is the one left installed.
 if [[ -n "$baseline" ]]; then
   if [[ -e "$base_dir" ]]; then
-    git worktree list --porcelain | grep -qxF "worktree $base_dir" \
-      || fail "$base_dir exists and isn't a worktree this script made: move it away first."
+    is_baseline_worktree || fail "$base_dir exists and isn't a worktree this script made: move it away first."
     git worktree remove --force "$base_dir"
   fi
   say "[$baseline] A temporary worktree at ${base_dir}…"

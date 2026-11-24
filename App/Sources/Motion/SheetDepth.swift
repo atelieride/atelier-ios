@@ -20,17 +20,47 @@ enum SheetTiming {
     static func delay(_ step: Int) -> Double { arrival + Double(step) * stagger }
 }
 
-/// One presented sheet: when it appeared, how many of its rows are still rising, and its signpost interval.
+/// One presented sheet: when it appeared, how many of its rows are still rising, and the signpost interval of its
+/// arrival (the system's presentation, the app receding, the rows rising) until its last row is in. Only that motion is
+/// signed, so the hitch time ratio isn't diluted by the sheet's time at rest. The way back is the system's dismissal,
+/// with the app back to full size at once: nothing of ours moves, nothing is signed.
 @MainActor
 @Observable
 final class SheetArrival {
     @ObservationIgnored let start = ContinuousClock.now
-    @ObservationIgnored var signpost: OSSignpostIntervalState?
     /// Rows that have been given a turn and haven't finished rising.
     private(set) var rising = 0
+    /// Whether the arrival's signpost interval is open, for UI tests (`motion-signpost-sheet`).
+    private(set) var signing = false
+    @ObservationIgnored private var signpost: OSSignpostIntervalState? {
+        didSet { if signing != (signpost != nil) { signing = signpost != nil } }
+    }
 
     func began() { rising += 1 }
-    func ended() { rising = max(0, rising - 1) }
+
+    func ended() {
+        rising = max(0, rising - 1)
+        // The last rising row is in: the arrival is over.
+        if rising == 0 { arrived() }
+    }
+
+    /// The sheet appeared: its arrival starts. With no row to rise (Reduce Motion, a sheet with no cascade) it ends
+    /// with the system's presentation and the recede.
+    func arrive() {
+        arrived()
+        signpost = MotionSignposts.interval(.sheet)
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Motion.seconds(max(SheetTiming.arrival, SheetTiming.recedeDuration))))
+            guard let self, rising == 0 else { return }
+            arrived()
+        }
+    }
+
+    /// The arrival is over, or the sheet has gone before it was.
+    func arrived() {
+        if let signpost { MotionSignposts.end(signpost, .sheet) }
+        signpost = nil
+    }
 }
 
 extension EnvironmentValues {
@@ -72,9 +102,14 @@ private struct SheetDepth: ViewModifier {
                     .allowsHitTesting(false)
                     .motionProbe("cascade", active: arrival.rising > 0)
             }
+            .overlay(alignment: .topTrailing) {
+                Color.clear
+                    .frame(width: 1, height: 1)
+                    .allowsHitTesting(false)
+                    .motionProbe("signpost-sheet", active: arrival.signing)
+            }
             .onAppear {
-                if let state = arrival.signpost { MotionSignposts.end(state, .sheet) }
-                arrival.signpost = MotionSignposts.interval(.sheet)
+                arrival.arrive()
                 router.setReceding(token, receding, animated: true)
             }
             .onChange(of: receding) { _, now in router.setReceding(token, now, animated: now || isPresented) }
@@ -83,8 +118,7 @@ private struct SheetDepth: ViewModifier {
                 if !offered.contains(detent) { detent = offered.first ?? .large }
             }
             .onDisappear {
-                if let state = arrival.signpost { MotionSignposts.end(state, .sheet) }
-                arrival.signpost = nil
+                arrival.arrived()
                 router.setReceding(token, false, animated: false)
             }
     }

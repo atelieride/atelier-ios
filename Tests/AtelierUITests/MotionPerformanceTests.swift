@@ -108,10 +108,10 @@ final class MotionPerformanceTests: XCTestCase {
         measure(metrics: [signpost("sheet")], options: fiveRuns) {
             let item = openPlusMenu()
             startMeasuring()
-            // The interval spans the sheet's whole stay (the app receding, the rows rising, then the way back): it is
-            // closed as soon as its rows have risen, so idle time dilutes the ratio as little as it can.
+            // The arrival is signed (presentation, recede, rows rising) until its last row is in, not the sheet at
+            // rest; it is closed after, each run opening it anew.
             item.tap()
-            play(0, until: "motion-cascade")
+            play(0.7, until: "motion-signpost-sheet")
             app.buttons["Cancel"].tap()
             play(0.5)
             waitUntil({ !self.element("new-session-start").exists }, "the sheet never went")
@@ -170,7 +170,7 @@ final class MotionPerformanceTests: XCTestCase {
     }
 
     private func requireSignpost(_ moment: String) throws {
-        guard signs(moment) else { throw XCTSkip("\(moment): no signpost in this build, nothing to measure it by.") }
+        guard signs(moment) else { throw XCTSkip("No \(moment) signpost in this build.") }
     }
 
     /// The moment's animation interval: XCTest reads its hitches and frame rate.
