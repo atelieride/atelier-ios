@@ -169,12 +169,34 @@ struct AppLockTests {
         #expect(await asks.count == 1)
     }
 
-    @Test("the Face ID that just unlocked the app counts for one answer, automatic or tapped, for a while only")
-    func unlockCountsOnce() async {
+    @Test("a bare unlock confirms nothing: no link claimed it, so the answer asks its own Face ID")
+    func bareUnlockConfirmsNothing() async {
         let asks = Asks()
         let lock = Self.counting(asks)
         await lock.unlock()
         #expect(await asks.count == 1)
+        #expect(await lock.confirm(Self.reason, automatic: true) == .success)
+        #expect(await asks.count == 2, "an unlock nobody claimed confirmed an answer")
+    }
+
+    @Test("an unlock made before the link arrived doesn't count for it")
+    func unlockBeforeTheLinkDoesntCount() async {
+        let asks = Asks()
+        let lock = Self.counting(asks)
+        await lock.unlock()
+        // The link arrives after the unlock: the app was already open.
+        lock.claimUnlockCredit(forLinkArrivedAt: ContinuousClock.now)
+        #expect(await lock.confirm(Self.reason, automatic: true) == .success)
+        #expect(await asks.count == 2, "an earlier unlock confirmed this link's answer")
+    }
+
+    @Test("the unlock made after the link arrived counts for that answer once, automatic or tapped, for a while only")
+    func unlockAfterTheLinkCountsOnce() async {
+        let asks = Asks()
+        let lock = Self.counting(asks)
+        let arrived = ContinuousClock.now
+        await lock.unlock()
+        lock.claimUnlockCredit(forLinkArrivedAt: arrived)
         #expect(await lock.confirm(Self.reason, automatic: true) == .success)
         #expect(await asks.count == 1, "asked again right after the unlock")
         // One Face ID per answer: the next one asks, automatic or tapped.
@@ -184,45 +206,52 @@ struct AppLockTests {
         #expect(await asks.count == 3)
         // A tap right after the unlock uses it up as well.
         let tapped = Self.counting(asks)
+        let tappedArrived = ContinuousClock.now
         await tapped.unlock()
+        tapped.claimUnlockCredit(forLinkArrivedAt: tappedArrived)
         #expect(await tapped.confirm(Self.reason, automatic: false) == .success)
         #expect(await asks.count == 4)
         #expect(await tapped.confirm(Self.reason, automatic: false) == .success)
         #expect(await asks.count == 5)
         // Past the grace: asked again.
         let later = Self.counting(asks, confirmGrace: .zero)
+        let laterArrived = ContinuousClock.now
         await later.unlock()
+        later.claimUnlockCredit(forLinkArrivedAt: laterArrived)
         #expect(await later.confirm(Self.reason, automatic: false) == .success)
         #expect(await asks.count == 7)
         // A failed unlock counts for nothing.
         let failed = Self.counting(asks, answer: .failure(nil))
+        let failedArrived = ContinuousClock.now
         await failed.unlock()
+        failed.claimUnlockCredit(forLinkArrivedAt: failedArrived)
         #expect(await failed.confirm(Self.reason, automatic: false) == .failure(nil))
         #expect(await asks.count == 9)
     }
 
-    @Test("an unlock's credit is renewed only for an unlock made since the link arrived, and only while unused")
-    func renewingTheCredit() async throws {
+    @Test("the credit counts from the claim, only for an unlock made since the link arrived, and only while unused")
+    func claimingTheCredit() async throws {
         let asks = Asks()
         let lock = Self.counting(asks, confirmGrace: .milliseconds(200))
         let before = ContinuousClock.now
         await lock.unlock()
         try await Task.sleep(for: .milliseconds(300))
-        // A link that arrived after this unlock doesn't renew it: the grace has run out.
-        lock.renewUnlockCredit(unlockedSince: ContinuousClock.now)
+        // A link that arrived after this unlock gets no credit, and the old unlock is dropped.
+        lock.claimUnlockCredit(forLinkArrivedAt: ContinuousClock.now)
+        lock.claimUnlockCredit(forLinkArrivedAt: before)
         #expect(await lock.confirm(Self.reason, automatic: true) == .success)
-        #expect(await asks.count == 2, "an older unlock was renewed")
-        // One that arrived before it does, once.
+        #expect(await asks.count == 2, "a dropped unlock was claimed later")
+        // One that arrived before it gets it, once, however long ago the unlock was.
         Self.leaveAndComeBack(lock)
         #expect(lock.isLocked)
         await lock.unlock()
         try await Task.sleep(for: .milliseconds(300))
-        lock.renewUnlockCredit(unlockedSince: before)
+        lock.claimUnlockCredit(forLinkArrivedAt: before)
         #expect(await lock.confirm(Self.reason, automatic: true) == .success)
         #expect(await asks.count == 3)
-        lock.renewUnlockCredit(unlockedSince: before)
+        lock.claimUnlockCredit(forLinkArrivedAt: before)
         #expect(await lock.confirm(Self.reason, automatic: true) == .success)
-        #expect(await asks.count == 4, "a used credit was renewed")
+        #expect(await asks.count == 4, "a used credit was claimed again")
     }
 
     @Test("without a device passcode iOS can't ask: a tap on the sheet confirms, its own ask on appearing doesn't")

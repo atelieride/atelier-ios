@@ -238,7 +238,8 @@ open, and starting a session, at a glance, outside the app.
   you. **App Shortcuts** start a session from Siri and Shortcuts.
 - **Every Allow or Deny made outside the app passes through Face ID** (the product owner's rule). A widget can't ask
   for Face ID itself, so the tap opens Atelier on a confirmation of that very request, Face ID runs, and the answer
-  is sent; a request that changed meanwhile is refused as in the rows. A Face ID that just unlocked the app counts.
+  is sent; a request that changed meanwhile is refused as in the rows. The Face ID that unlocked the app for that tap
+  (the app was locked when the link arrived) counts; an earlier unlock doesn't.
 - Widgets show where their data stands: the computer's name and whether it was online, "Updated 12m ago" once the
   data is more than ten minutes old, and a "Pair your Mac" state before any pairing.
 
@@ -271,7 +272,7 @@ extension, or show Control Center and the Action button for an app). Unchecked u
 
 - [ ] Each widget can be added from the Home Screen gallery, in every size listed above, and shows the computer's data.
 - [ ] A widget tap with the app closed opens the right place (a session, the list, a new session).
-- [ ] Allow from a widget asks Face ID once, then answers; a Face ID that just unlocked the app is not asked again.
+- [ ] Allow from a widget asks Face ID once, then answers; the Face ID that unlocked the app for that tap is not asked again, but an unlock from before the tap doesn't count.
 - [ ] Lock Screen widgets hide session titles while the phone is locked and keep the counts.
 - [ ] The controls in Control Center, the Lock Screen's two buttons and the Action button start a session through the
       app.

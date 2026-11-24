@@ -40,9 +40,10 @@ extension Router {
                 alert = Alert(title: "Can't answer", message: "That session has ended.")
                 return
             }
-            // The Face ID that unlocked the app for this link counts for its answer from now, however long the
-            // computer took to answer after the unlock.
-            lock?.renewUnlockCredit(unlockedSince: arrived)
+            // The Face ID of an unlock made after this link arrived (the app was locked, and opened for this tap)
+            // counts for its answer from now, however long the computer took after the unlock. Any earlier unlock
+            // was for something else: the sheet asks its own Face ID.
+            lock?.claimUnlockCredit(forLinkArrivedAt: arrived)
             sheet = .answer(AnswerRequest(computer: connection.id, session: session, wait: wait, choice: choice))
         case .needs:
             // The list, what waits for the person on top.

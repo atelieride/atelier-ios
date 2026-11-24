@@ -11,7 +11,7 @@ import SwiftUI
 final class AppLock {
     static let enabledKey = "appLockEnabled"
     nonisolated static let relockAfter: TimeInterval = 60
-    /// How long the Face ID that unlocked the app also confirms the first answer given from outside it.
+    /// How long the Face ID that unlocked the app for an answer's link also confirms that answer.
     nonisolated static let confirmGrace: Duration = .seconds(10)
     /// What a prompt that failed (not a cancel) says on the lock screen.
     nonisolated static let failureMessage = "Couldn't unlock. Try again."
@@ -61,9 +61,11 @@ final class AppLock {
     @ObservationIgnored private let relockDelay: TimeInterval
     @ObservationIgnored private let confirmGrace: Duration
     @ObservationIgnored private var backgroundedAt: Date?
-    /// When `unlock()` last succeeded, until an answer's confirmation uses it: a monotonic clock, so setting the time
-    /// back doesn't stretch the grace.
+    /// When `unlock()` last succeeded, until a link claims it or a later unlock replaces it: a monotonic clock, so
+    /// setting the time back doesn't stretch the grace.
     @ObservationIgnored private var unlockedAt: ContinuousClock.Instant?
+    /// When an answer link claimed an unlock's Face ID, until the first confirmation uses it.
+    @ObservationIgnored private var creditedAt: ContinuousClock.Instant?
 
     init(defaults: UserDefaults = .standard, suppressed: Bool, paired: Bool, authenticator: Authenticator = .system,
          relockAfter: TimeInterval = AppLock.relockAfter, confirmGrace: Duration = AppLock.confirmGrace) {
@@ -139,29 +141,37 @@ final class AppLock {
         switch result {
         case .success:
             unlockedAt = .now
+            creditedAt = nil
             withAnimation(Aurora.slow) { isLocked = false }
         case .failure(let message):
             lastError = message
         }
     }
 
-    /// An answer link that waited for the lock has finished waiting for its computer, which may have taken longer than
-    /// the grace: the Face ID of an unlock made since `instant` (when the link arrived), if no answer used it yet,
-    /// counts from now. An older unlock is never renewed.
-    func renewUnlockCredit(unlockedSince instant: ContinuousClock.Instant) {
-        guard let unlockedAt, unlockedAt >= instant else { return }
-        self.unlockedAt = .now
+    /// An answer link claims the Face ID of the unlock made for it. If the last unlock happened at or after `instant`
+    /// (when the link arrived) and nothing used it yet, that Face ID confirms the link's answer, counted from now so
+    /// a slow computer doesn't eat the grace. Any other unlock was given for something else (opening the app): it is
+    /// dropped, and the answer asks its own Face ID.
+    func claimUnlockCredit(forLinkArrivedAt instant: ContinuousClock.Instant) {
+        defer { self.unlockedAt = nil }
+        guard let unlockedAt, unlockedAt >= instant else {
+            creditedAt = nil
+            return
+        }
+        creditedAt = .now
     }
 
     /// Confirms an Allow or Deny given from outside the app (a widget's): one Face ID per answer, so this asks even
-    /// while unlocked and with the lock turned off. The Face ID of an `unlock()` within the last 10 s (counted from
-    /// `renewUnlockCredit` for the link that waited for it) counts for the first answer after it only. Without a device passcode iOS can't ask: a tap on the sheet is the confirmation, so
-    /// the sheet's own ask as it appears confirms nothing. `automatic`: that ask, not a tap; no default, since a tap
-    /// confirms by itself without a passcode. A failure carries what to say; a cancel (nil) says nothing.
+    /// while unlocked and with the lock turned off. Only the Face ID of an unlock that an answer link claimed
+    /// (`claimUnlockCredit`: the unlock came after the link) counts, for the first confirmation after it and within
+    /// 10 s; a bare `unlock()` confirms nothing. Without a device passcode iOS can't ask: a tap on the sheet is the
+    /// confirmation, so the sheet's own ask as it appears confirms nothing. `automatic`: that ask, not a tap; no
+    /// default, since a tap confirms by itself without a passcode. A failure carries what to say; a cancel (nil)
+    /// says nothing.
     func confirm(_ reason: String, automatic: Bool) async -> Outcome {
-        if let unlockedAt {
-            self.unlockedAt = nil
-            if ContinuousClock.now - unlockedAt < confirmGrace { return .success }
+        if let creditedAt {
+            self.creditedAt = nil
+            if ContinuousClock.now - creditedAt < confirmGrace { return .success }
         }
         guard authenticator.isAvailable() else { return automatic ? .failure(nil) : .success }
         switch await authenticator.authenticate(reason, automatic) {

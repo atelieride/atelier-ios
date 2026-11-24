@@ -327,6 +327,26 @@ struct LinkActionsTests {
         #expect(await asks.count == 2, "the unlock counted twice")
     }
 
+    @Test("answer: a link that arrives while the app is already unlocked asks its own Face ID")
+    func answerWhileUnlockedAsks() async throws {
+        let (model, id) = Self.paired()
+        let asks = AppLockTests.Asks()
+        let lock = AppLockTests.counting(asks)
+        // Unlocked a moment ago, well inside the grace, then the link arrives.
+        await lock.unlock()
+        #expect(await asks.count == 1)
+        let router = Router()
+        router.lock = lock
+        await router.handle(.answer(computer: id, session: "s-refactor", wait: "w-refactor-1", choice: .allow),
+                            model: model)
+        guard case .answer? = router.sheet else {
+            Issue.record("no confirmation: \(router.sheet?.id ?? "no sheet")")
+            return
+        }
+        #expect(await lock.confirm(AppLockTests.reason, automatic: true) == .success)
+        #expect(await asks.count == 2, "the earlier unlock confirmed this answer")
+    }
+
     @Test("a request is current only while its session waits for that same wait")
     func currentRequest() async throws {
         let (model, id) = Self.paired()
