@@ -115,6 +115,7 @@
 		8924F33A8AE9E3C95D269FB8 /* PairingInvite.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25AD1E3EF72FE41AA5FCA7B3 /* PairingInvite.swift */; };
 		8A7504240296A8134069BA56 /* Hellos.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15C506C924DE8D616D4FC04A /* Hellos.swift */; };
 		8A984B68F86218B41E04DE18 /* AtelierApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDB1CC948E86CEA8D3A49421 /* AtelierApp.swift */; };
+		8B77681E215E5E171CF35FA4 /* StateCues.swift in Sources */ = {isa = PBXBuildFile; fileRef = 063802365318AEC86F655CFA /* StateCues.swift */; };
 		8B9A90E71E62F4E5F45CE8D5 /* JetBrainsMonoNL-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 2FCA605DB662D9871DB526D3 /* JetBrainsMonoNL-Bold.ttf */; };
 		8BE688822E4B8016C726FA6D /* SessionsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EDA95902322757084595FFE /* SessionsViews.swift */; };
 		8D045439F4F382FC7934A3BA /* SessionViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41EDEA1B9B40FCE3CEE930BE /* SessionViews.swift */; };
@@ -283,6 +284,7 @@
 /* Begin PBXFileReference section */
 		0419CC2ED9606A1BB525EF2F /* MessageCodingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageCodingTests.swift; sourceTree = "<group>"; };
 		05F427E40F5C537F31B08DCE /* AnswerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnswerSheet.swift; sourceTree = "<group>"; };
+		063802365318AEC86F655CFA /* StateCues.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StateCues.swift; sourceTree = "<group>"; };
 		06D0A5B3BC5E898C45358819 /* Vault.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Vault.swift; sourceTree = "<group>"; };
 		079E88EB01F9CFD9C3FE3B40 /* WidgetGallery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetGallery.swift; sourceTree = "<group>"; };
 		07ED073E7A90FC9CBB9F1455 /* PairingFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingFlow.swift; sourceTree = "<group>"; };
@@ -779,6 +781,7 @@
 				B0FE17E63505FC6272071F73 /* SelectionGlide.swift */,
 				6B1A6CAA030C304A2A7153A9 /* SheetDepth.swift */,
 				78FC8AFC517B500C92083652 /* SparkLayer.swift */,
+				063802365318AEC86F655CFA /* StateCues.swift */,
 			);
 			path = Motion;
 			sourceTree = "<group>";
@@ -1245,6 +1248,7 @@
 				C13E0E40E616221DA019F34F /* SheetDepth.swift in Sources */,
 				7AEFA2813DC55AB79C6976C2 /* SidebarRows.swift in Sources */,
 				B8C511F6A177C2863D640862 /* SparkLayer.swift in Sources */,
+				8B77681E215E5E171CF35FA4 /* StateCues.swift in Sources */,
 				CB96D0385278E4FD59A8F38A /* TerminalAccessoryBar.swift in Sources */,
 				531D562C3493D1E332E5F36C /* TerminalHost.swift in Sources */,
 				2D54C9B3B4C3AB90297385A1 /* TerminalScreen.swift in Sources */,

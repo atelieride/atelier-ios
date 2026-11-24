@@ -136,11 +136,11 @@ struct RowButtonStyle: ButtonStyle {
 
 // MARK: Dots and chips
 
-/// A session's state dot. Waiting breathes a few cycles then rests (as Atelier does); working pulses softly.
+/// A session's state dot. Waiting breathes twice then rests (as Atelier does); working pulses softly.
 struct StateDot: View {
     let state: SessionState
     var size: CGFloat = 10
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.motionReduced) private var reduceMotion
     @State private var phase = false
 
     var body: some View {
@@ -164,7 +164,7 @@ struct StateDot: View {
     private func animate() {
         guard !reduceMotion, state == .waiting || state == .running else { return }
         phase = false
-        let cycles = state == .waiting ? 3 : 8
+        let cycles = state == .waiting ? StateCueTiming.breaths : 8
         withAnimation(.easeOut(duration: 1.6).repeatCount(cycles, autoreverses: false)) { phase = true }
     }
 }

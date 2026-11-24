@@ -7,10 +7,13 @@ import SwiftUI
 // MARK: Avatar
 
 /// A session's initial on a rounded tile in its color. A ring, in the color its caller gives, marks a session that needs
-/// you: amber (breathing a few times) while it waits, rose on an error. A pinned session wears a small pin.
+/// you: amber while it waits, rose on an error. A pinned session wears a small pin. State cues play on it: a session
+/// that finished draws a green ring that then fades; one that starts waiting breathes its amber ring twice.
 struct SessionAvatar: View {
     let title: String
     let color: Color
+    /// Given, the avatar breathes its ring when it shows the session waiting, and when the session starts waiting (a
+    /// sheet's header). Rows and the session bar leave it out: their `cue` says when.
     var state: SessionState? = nil
     var ring: Color? = nil
     var pinned = false
@@ -18,8 +21,14 @@ struct SessionAvatar: View {
     var size: CGFloat = 36
     /// The sidebar row's ring: a hairline on the tile's edge, no glow, as the desktop's rows draw it.
     var quiet = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var breathe = false
+    /// The state cue playing where the avatar is shown.
+    var cue: PlayingCue? = nil
+    @Environment(\.motionReduced) private var reduced
+    /// Each step breathes the ring twice.
+    @State private var breaths = 0
+
+    /// Two breaths: down and back up, twice; the animator ends where it started.
+    private static let breath: [Double] = (0..<StateCueTiming.breaths).flatMap { _ in [1, StateCueTiming.breathLow] }
 
     private var initial: String {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -28,6 +37,10 @@ struct SessionAvatar: View {
 
     var body: some View {
         let radius = size * 0.3
+        // The quiet ring hugs the tile; the other stands off it.
+        let ringRadius = radius + (quiet ? 1.5 : 3)
+        let ringLine: CGFloat = quiet ? 1.5 : 2
+        let ringOut: CGFloat = quiet ? 1.5 : 3.5
         RoundedRectangle(cornerRadius: radius, style: .continuous)
             .fill(color.opacity(0.16))
             .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Aurora.bg3))
@@ -38,15 +51,31 @@ struct SessionAvatar: View {
                     .minimumScaleFactor(0.5)
             }
             .overlay {
-                if let ring, quiet {
-                    RoundedRectangle(cornerRadius: radius + 1.5, style: .continuous)
-                        .strokeBorder(ring.opacity(breathe ? 0.35 : 1), lineWidth: 1.5)
-                        .padding(-1.5)
-                } else if let ring {
-                    RoundedRectangle(cornerRadius: radius + 3, style: .continuous)
-                        .strokeBorder(ring.opacity(breathe ? 0.35 : 1), lineWidth: 2)
-                        .padding(-3.5)
-                        .shadow(color: ring.opacity(0.55), radius: 5)
+                if let ring {
+                    Group {
+                        if quiet {
+                            RoundedRectangle(cornerRadius: ringRadius, style: .continuous)
+                                .strokeBorder(ring, lineWidth: ringLine)
+                                .padding(-ringOut)
+                        } else {
+                            RoundedRectangle(cornerRadius: ringRadius, style: .continuous)
+                                .strokeBorder(ring, lineWidth: ringLine)
+                                .padding(-ringOut)
+                                .shadow(color: ring.opacity(0.55), radius: 5)
+                        }
+                    }
+                    .phaseAnimator(Self.breath, trigger: breaths) { ring, opacity in
+                        ring.opacity(opacity)
+                    } animation: { _ in
+                        .easeInOut(duration: Motion.seconds(StateCueTiming.breath))
+                    }
+                }
+            }
+            .overlay {
+                if let cue, cue.drawsRing {
+                    DrawnRing(radius: ringRadius, line: ringLine)
+                        .padding(-ringOut)
+                        .id(cue.id)
                 }
             }
             .frame(width: size, height: size)
@@ -63,16 +92,40 @@ struct SessionAvatar: View {
                 }
             }
             .opacity(dim ? 0.55 : 1)
-            .onAppear(perform: animate)
-            .onChange(of: state) { animate() }
+            .onAppear { if state == .waiting { breathe() } }
+            .onChange(of: state) { if state == .waiting { breathe() } }
+            .onChange(of: cue?.id) { if cue?.breathes == true { breathe() } }
             .accessibilityHidden(true)
     }
 
-    /// Waiting breathes three times and rests, as Atelier's ring cue does.
-    private func animate() {
-        breathe = false
-        guard !reduceMotion, state == .waiting else { return }
-        withAnimation(.easeInOut(duration: 1.1).repeatCount(6, autoreverses: true)) { breathe = true }
+    private func breathe() {
+        guard !reduced else { return }
+        breaths += 1
+    }
+}
+
+/// A finished session's ring around its avatar: it draws itself once the row has moved, holds until the wave has
+/// gone, then fades. It plays once, from its appearance.
+private struct DrawnRing: View {
+    let radius: CGFloat
+    let line: CGFloat
+    @State private var drawn = false
+    @State private var gone = false
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: radius, style: .continuous)
+            .inset(by: line / 2)
+            .trim(from: 0, to: drawn ? 1 : 0)
+            // Butt ends: an undrawn ring shows nothing, not a dot.
+            .stroke(Aurora.done, style: StrokeStyle(lineWidth: line, lineCap: .butt))
+            .opacity(gone ? 0 : 1)
+            .onAppear {
+                withAnimation(Motion.inOut(StateCueTiming.ringDraw).delay(Motion.seconds(StateCueTiming.waveDelay))) {
+                    drawn = true
+                }
+                withAnimation(Motion.standard(StateCueTiming.ringFade)
+                    .delay(Motion.seconds(StateCueTiming.ringFadeStart))) { gone = true }
+            }
     }
 }
 

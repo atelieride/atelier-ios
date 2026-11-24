@@ -304,15 +304,25 @@ enum AnswerFeedback: Equatable {
 
 /// A Claude session, as Atelier's sidebar row: its avatar (ringed only while it waits or failed), then three lines —
 /// its name; what it is doing with the live chips; who and where it runs, only when that isn't the default. Waiting
-/// for a permission, it offers Deny and Allow right there.
+/// for a permission, it offers Deny and Allow right there. Its state cues play on it: finished, a wave crosses it and
+/// its avatar's ring draws itself; waiting, the ring breathes twice.
 struct SessionRowView: View {
     let session: Session
     let account: Account?
     let pinned: Bool
     let selection: RowSelection
+    /// The list isn't covered by a terminal: the row's cues may play.
+    let inSight: Bool
     let feedback: AnswerFeedback?
     let open: () -> Void
     let answer: (PermissionChoice) -> Void
+    @Environment(\.motionReduced) private var reduced
+    @State private var cue: PlayingCue?
+    /// The section the row was last placed in. The list puts a row that changes section in its new place at once
+    /// (it doesn't slide rows between sections): there it fades in, its new colours with it (under Reduce Motion as
+    /// the short dissolve).
+    @State private var placedIn: SessionSection?
+    @State private var fading = false
 
     /// Waiting amber, failed rose; every other state shows by its section, as on the desktop.
     private var ring: Color? {
@@ -352,15 +362,29 @@ struct SessionRowView: View {
             // The time now: the schedule's date is when it last ticked, and a redraw for another reason keeps it.
             row(now: max(context.date, Date()))
         }
+        // Hidden from the very frame it lands in another section, then faded in.
+        .opacity(placedIn == nil || placedIn == session.section ? 1 : 0)
+        .motionProbe("move", active: fading)
+        .onAppear { placedIn = session.section }
+        .onChange(of: session.section) { _, section in fadeIn(section) }
+        .modifier(StateCueStage(id: session.id, state: session.state, viewer: .row, inSight: inSight, playing: $cue))
+    }
+
+    /// The list applies the move to its cells in a pass that animates nothing: the fade starts right after it.
+    private func fadeIn(_ section: SessionSection) {
+        fading = true
+        let fade = Motion.standard(reduced ? StateCueTiming.dissolve : StateCueTiming.move)
+        Task { @MainActor in
+            withAnimation(fade) { placedIn = section } completion: { fading = false }
+        }
     }
 
     private func row(now: Date) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Button(action: open) {
                 HStack(alignment: .top, spacing: 12) {
-                    SessionAvatar(title: session.title, color: Aurora.sessionColor(session.color), state: session.state,
-                                  ring: ring, pinned: pinned, dim: session.starting, size: RowMetrics.avatar,
-                                  quiet: true)
+                    SessionAvatar(title: session.title, color: Aurora.sessionColor(session.color), ring: ring,
+                                  pinned: pinned, dim: session.starting, size: RowMetrics.avatar, quiet: true, cue: cue)
                         .sparkTarget(session.id)
                         .padding(.top, 1)
                     VStack(alignment: .leading, spacing: 3) {
@@ -396,6 +420,14 @@ struct SessionRowView: View {
                     .padding(.trailing, 10)
                     .padding(.bottom, 10)
                     .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        // The wave crosses the row over its selection box, inside the box's shape.
+        .background {
+            if let cue, cue.waves {
+                StateWave()
+                    .clipShape(RoundedRectangle(cornerRadius: Aurora.radius, style: .continuous))
+                    .id(cue.id)
             }
         }
         .background { RowBackground(fill: selection.fill).launchRise() }

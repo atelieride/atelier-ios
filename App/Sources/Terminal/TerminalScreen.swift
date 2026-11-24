@@ -381,7 +381,8 @@ extension View {
 
 /// Above the terminal: what the session is doing and its context, as Atelier's session bar shows them; Deny and
 /// Allow while it waits for a permission. With the title too where the navigation bar has none (the action rail, the
-/// split view).
+/// split view). The session finishing meanwhile, a wave crosses it (and its avatar's ring draws itself); starting to
+/// wait, its state dot or its avatar's ring breathes twice.
 private struct SessionBar: View {
     let session: Session
     let project: Project?
@@ -391,6 +392,7 @@ private struct SessionBar: View {
     /// Its parts rise one after another as the screen enters.
     let rises: Bool
     let answer: (PermissionChoice) -> Void
+    @State private var cue: PlayingCue?
 
     /// The chips past the first line: the account, mode, subagents, ports, pull request.
     private static func hasExtras(_ session: Session, account: Account?) -> Bool {
@@ -422,8 +424,8 @@ private struct SessionBar: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 10) {
                 if showsTitle {
-                    SessionAvatar(title: session.title, color: Aurora.sessionColor(session.color), state: session.state,
-                                  ring: session.state == .waiting ? Aurora.waiting : nil, size: 28)
+                    SessionAvatar(title: session.title, color: Aurora.sessionColor(session.color),
+                                  ring: session.state == .waiting ? Aurora.waiting : nil, size: 28, cue: cue)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     if showsTitle {
@@ -478,12 +480,20 @@ private struct SessionBar: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            if let cue, cue.waves {
+                StateWave()
+                    .clipped()
+                    .id(cue.id)
+            }
+        }
         .background(Aurora.bg1)
         .overlay(alignment: .bottom) { Rectangle().fill(Aurora.line).frame(height: 1) }
         .animation(Aurora.medium, value: feedback)
         .animation(Aurora.medium, value: session.answerableWait)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("session-bar")
+        .modifier(StateCueStage(id: session.id, state: session.state, viewer: .bar, inSight: true, playing: $cue))
     }
 }
 

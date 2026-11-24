@@ -12,6 +12,7 @@ struct SessionsStack: View {
     @Environment(\.forceSplit) private var forceSplit
     @Environment(\.motionReduced) private var reduced
     @State private var spark = SparkCoordinator()
+    @State private var cues = StateCues()
     /// The list and the terminal side by side, as last laid out: a new session's arrival asks.
     @State private var sideBySide = false
 
@@ -36,6 +37,8 @@ struct SessionsStack: View {
         // A new session's dot, over the list and the toolbar alike.
         .overlay { SparkLayer(spark: spark) }
         .environment(spark)
+        .background { StateCuesFeed(cues: cues, connection: model.selectedConnection) }
+        .environment(cues)
         // A terminal opened while a new session arrives: another session's (a tap, a notification), or the new one's
         // own row tapped while its dot flies. Going back or closing a terminal is no reason to stop it.
         .onChange(of: router.openSessionID) { _, id in
@@ -854,7 +857,8 @@ struct SessionsView: View {
             let selection = RowSelection(fill: fill, current: current)
             if session.claude {
                 SessionRowView(session: session, account: chipAccount(session.account), pinned: pinned,
-                               selection: selection, feedback: answers[session.id]) {
+                               selection: selection, inSight: isSplit || router.listIsBack,
+                               feedback: answers[session.id]) {
                     enter(session.id)
                 } answer: { choice in
                     answer(session, choice)

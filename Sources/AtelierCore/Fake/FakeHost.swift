@@ -39,7 +39,16 @@ public final class FakeHost {
         public var activities = true
         /// Extra wait before the first answer, so a UI can be seen while it still says "Connecting…".
         public var connectDelay: Duration = .zero
+        /// Changes the world makes by itself once its first `state` has gone out, to watch the app react.
+        public var script: Script?
+        /// How long after the first `state` the script's first change comes.
+        public var scriptDelay: Duration = .seconds(2)
         public init() {}
+
+        public enum Script: String, Sendable {
+            /// "Snapshot tests for rows" finishes, unread; 2 s later "Rate limits per room" asks a question.
+            case states
+        }
     }
 
     /// Atelier's limits: workspaces per project, activities per workspace.
@@ -65,6 +74,8 @@ public final class FakeHost {
     private var links: [WeakLink] = []
     private var nextSession = 100
     private var nextPlace = 100
+    /// The script plays once, from the first `state` any link sends.
+    private var scriptStarted = false
 
     private struct WeakLink { weak var link: FakeHostLink? }
 
@@ -166,6 +177,22 @@ public final class FakeHost {
         guard let index = sessions.firstIndex(where: { $0.id == id }) else { return }
         change(&sessions[index])
         broadcastState()
+    }
+
+    /// A link sent its first `state`: the script, if there is one, starts counting.
+    func stateSent() {
+        guard let script = options.script, !scriptStarted else { return }
+        scriptStarted = true
+        let delay = options.scriptDelay
+        switch script {
+        case .states:
+            Task { [weak self] in
+                try? await Task.sleep(for: delay)
+                self?.update("s-tests") { $0.finish() }
+                try? await Task.sleep(for: .seconds(2))
+                self?.update("s-limits") { $0.ask() }
+            }
+        }
     }
 
     // MARK: Device messages
@@ -631,6 +658,28 @@ extension Session {
         unread = false
         lastMessageAt = Date().timeIntervalSince1970 * 1000
     }
+
+    /// Its turn over, not looked at yet: ready for review.
+    fileprivate mutating func finish() {
+        state = .done
+        section = .review
+        unread = true
+        detail = nil
+        agents = nil
+        work = nil
+        lastMessageAt = Date().timeIntervalSince1970 * 1000
+    }
+
+    /// Stopped to ask the user a question.
+    fileprivate mutating func ask() {
+        state = .waiting
+        waitingFor = .question
+        section = .needs
+        detail = "Has a question"
+        permission = nil
+        wait = nil
+        lastMessageAt = Date().timeIntervalSince1970 * 1000
+    }
 }
 
 /// A link to the fake host. It reports the same events a relay link would, with a little latency.
@@ -674,6 +723,7 @@ public final class FakeHostLink: HostLink {
     /// The first `state`, then each project's layout and the usage, as a real host sends them.
     private func sendState() {
         deliver(host.stateJSON)
+        host.stateSent()
         host.layoutsJSON.forEach(deliver)
         let lag = host.options.usageLag
         guard lag > .zero else { return deliver(host.usageJSON) }

@@ -1108,4 +1108,237 @@ final class MotionUITests: AtelierUITestCase {
         waitUntil(timeout: 12, { self.movingProbes.count == 0 }, "the moment never ended")
         shot("motion-30-spark-entered")
     }
+
+    // MARK: A session finishes or waits
+
+    /// The list with the fake host's state script: "Snapshot tests for rows" (`s-tests`, near the top) finishes
+    /// `delay` ms after the computer's first state, and "Rate limits per room" (`s-limits`, further down) starts
+    /// waiting 2 s later.
+    private func launchStates(scale: Int, delay: Int, extra: [String] = []) {
+        launchList(scale: scale, extra: ["-FakeHostScript", "states", "-FakeHostScriptDelay", "\(delay)"] + extra)
+    }
+
+    /// The state cues' probes on screen.
+    private var stateCueProbes: XCUIElementQuery {
+        app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier IN %@", ["motion-wave", "motion-ring-draw", "motion-breath", "motion-state-dissolve"]))
+    }
+
+    /// The probe's middle lies on the element `id`.
+    private func expect(_ probe: XCUIElement, on id: String, file: StaticString = #filePath, line: UInt = #line) {
+        let frame = element(id).frame
+        let at = probe.frame
+        XCTAssertTrue(frame.contains(CGPoint(x: at.midX, y: at.midY)),
+                      "\(probe.identifier) at \(at), not on \(id) at \(frame)", file: file, line: line)
+    }
+
+    /// Swipes until the row's middle is on screen. Unlike `scrollTo` it doesn't ask whether the row can be tapped: a
+    /// row playing a cue lies under its probe, so it can't, though it is there.
+    @discardableResult
+    private func scrollOnScreen(_ id: String, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let row = element(id)
+        let list = app.collectionViews.firstMatch
+        let window = app.windows.firstMatch.frame
+        let onScreen = {
+            row.exists && !row.frame.isEmpty && window.insetBy(dx: 0, dy: 120)
+                .contains(CGPoint(x: row.frame.midX, y: row.frame.midY))
+        }
+        var swipes = 0
+        while !onScreen(), swipes < 14 {
+            list.swipeUp(velocity: .slow)
+            swipes += 1
+        }
+        XCTAssertTrue(onScreen(), "\(id) never came on screen", file: file, line: line)
+        return row
+    }
+
+    /// No state cue shows up during the whole span.
+    private func expectNoStateCues(for seconds: TimeInterval, file: StaticString = #filePath, line: UInt = #line) {
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            let shown = stateCueProbes.allElementsBoundByIndex.map(\.identifier)
+            if !shown.isEmpty {
+                XCTFail("state cues played: \(shown)", file: file, line: line)
+                return
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+    }
+
+    /// A session finishing while its row is on screen: the wave crosses the row and the avatar's ring draws itself,
+    /// then both go, once, and the row rests done.
+    func testFinishedRowGetsTheWave() {
+        // Four times slower: the wave sets off 1.2 s in and crosses for 3.3 s; the ring is gone 5.7 s in. The session
+        // finishes 6 s after the first state, once its row is on screen.
+        launchStates(scale: 4, delay: 6000)
+        let row = scrollTo("session-s-tests")
+        XCTAssertTrue(row.label.contains("working"), "the session finished before its row was on screen: \(row.label)")
+        let wave = element("motion-wave")
+        waitFor(wave, timeout: 12)
+        expect(wave, on: "session-s-tests")
+        XCTAssertTrue(element("motion-ring-draw").exists, "the avatar's ring didn't draw itself")
+        waitUntil(timeout: 10, { self.stateCueProbes.count == 0 }, "the cue never ended")
+        XCTAssertTrue(row.label.contains("done"), "the row doesn't show the session done: \(row.label)")
+        expectAbsent("motion-wave", for: 2)
+    }
+
+    /// A row whose session changes section on screen: the list puts it in its new place at once, and it fades in
+    /// there.
+    func testARowChangingSectionFadesInAtItsNewPlace() {
+        // Twelve times slower: the fade lasts 3.8 s. The session finishes 6 s after the first state, once its row is
+        // on screen.
+        launchStates(scale: 12, delay: 6000)
+        let row = scrollTo("session-s-tests")
+        XCTAssertTrue(row.label.contains("working"), "the session finished before its row was on screen: \(row.label)")
+        let move = element("motion-move")
+        waitFor(move, timeout: 12)
+        expect(move, on: "session-s-tests")
+        waitUntil(timeout: 8, { !move.exists }, "the row never finished fading in")
+    }
+
+    /// A session finishing while a terminal covers the list (its own: its session bar gets the wave then): the row
+    /// keeps its cue and plays it once the list is back, and never again.
+    func testCueWaitsForTheRowToComeBack() {
+        // Three times slower: a wave lasts 3.4 s. The session finishes 9 s after the first state, once its terminal is
+        // open.
+        launchStates(scale: 3, delay: 9000)
+        scrollTo("session-s-tests").tap()
+        let bar = element("session-bar")
+        waitFor(bar)
+        let wave = element("motion-wave")
+        waitFor(wave, timeout: 14)
+        expect(wave, on: "session-bar")
+        waitUntil(timeout: 8, { !wave.exists }, "the bar's wave never ended")
+        // Back on the list about 5 s after the change.
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        back()
+        waitFor(wave, timeout: 6)
+        expect(wave, on: "session-s-tests")
+        waitUntil(timeout: 10, { self.stateCueProbes.count == 0 }, "the row's cue never ended")
+        // Played: scrolled away and back, the row doesn't play it again.
+        let list = app.collectionViews.firstMatch
+        for _ in 0..<3 { list.swipeUp(velocity: .fast) }
+        waitUntil({ !self.element("session-s-tests").exists }, "the row never left the screen")
+        scrollToTop()
+        scrollTo("session-s-tests")
+        expectAbsent("motion-wave", for: 2)
+    }
+
+    /// A session starting to wait: its amber ring breathes twice, then rests, steady.
+    func testWaitingBreathesTwiceThenRests() {
+        // At full speed: two breaths last 4.4 s. The session asks 14 s after the first state, once its row, further
+        // down, is on screen (each swipe waits for the list to settle).
+        launchStates(scale: 1, delay: 12000)
+        let row = scrollOnScreen("session-s-limits")
+        XCTAssertTrue(row.label.contains("working"), "the session asked before its row was on screen: \(row.label)")
+        let breath = element("motion-breath")
+        waitFor(breath, timeout: 16)
+        expect(breath, on: "session-s-limits")
+        let seen = Date()
+        waitUntil(timeout: 6, { !breath.exists }, "the ring kept breathing")
+        XCTAssertGreaterThan(Date().timeIntervalSince(seen), 2, "fewer than two breaths")
+        XCTAssertTrue(row.label.contains("waiting for you"), "the row doesn't show the session waiting: \(row.label)")
+        expectAbsent("motion-breath", for: 3)
+    }
+
+    /// The list's first load: rows already done or waiting, on screen or scrolled to, play nothing.
+    func testNoCuesAtLaunch() {
+        launchList(scale: 1)
+        expectNoStateCues(for: 2)
+        let list = app.collectionViews.firstMatch
+        for _ in 0..<4 {
+            list.swipeUp(velocity: .slow)
+            expectNoStateCues(for: 1)
+        }
+        // To each of the list's waiting and done rows in turn, from the top.
+        scrollToTop()
+        for id in ["session-s-refactor", "session-s-question", "session-s-flaky", "session-s-migrate"] {
+            scrollTo(id)
+            expectNoStateCues(for: 0.5)
+        }
+    }
+
+    /// Reduce Motion: a session finishing on screen changes its colours with a short dissolve; no wave, no ring.
+    func testReducedStateCuesOnlyDissolve() {
+        // Eight times slower: the dissolve lasts 1.9 s. The session finishes 6 s after the first state, once its row
+        // is on screen.
+        launchStates(scale: 8, delay: 6000, extra: ["-ReduceMotion", "YES"])
+        let row = scrollTo("session-s-tests")
+        XCTAssertTrue(row.label.contains("working"), "the session finished before its row was on screen: \(row.label)")
+        let dissolve = element("motion-state-dissolve")
+        let deadline = Date().addingTimeInterval(14)
+        while !dissolve.exists, Date() < deadline {
+            XCTAssertFalse(element("motion-wave").exists, "Reduce Motion showed the wave")
+            XCTAssertFalse(element("motion-ring-draw").exists, "Reduce Motion drew the ring")
+        }
+        XCTAssertTrue(dissolve.exists, "the colours didn't dissolve")
+        expect(dissolve, on: "session-s-tests")
+        waitUntil(timeout: 8, { !dissolve.exists }, "the dissolve never ended")
+        XCTAssertTrue(row.label.contains("done"), "the row doesn't show the session done: \(row.label)")
+        expectNoStateCues(for: 2)
+    }
+
+    /// A session finishing while the app is in the background: back in front, its row shows it done, silently.
+    func testChangesWhileAwayStaySilent() {
+        // The session finishes 7 s after the first state, while the app is away.
+        launchStates(scale: 3, delay: 7000)
+        let row = scrollTo("session-s-tests")
+        XCTAssertTrue(row.label.contains("working"), "the session finished before the app went away: \(row.label)")
+        XCUIDevice.shared.press(.home)
+        RunLoop.current.run(until: Date().addingTimeInterval(8))
+        app.activate()
+        waitUntil(timeout: 10, { row.label.contains("done") }, "the row never showed the session done")
+        expectNoStateCues(for: 3)
+    }
+
+    /// Drags the list so the row's middle comes to the window's middle, and holds it there until the list stops.
+    private func centre(_ id: String) {
+        let row = element(id)
+        let lift = row.frame.midY - app.windows.firstMatch.frame.midY
+        guard abs(lift) > 20 else { return }
+        let grip = app.collectionViews.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85))
+        grip.press(forDuration: 0.05, thenDragTo: grip.withOffset(CGVector(dx: 0, dy: -lift)), withVelocity: .slow,
+                   thenHoldForDuration: 0.4)
+    }
+
+    /// Shots one after another for `seconds`, named `name-01`, `name-02`… Nothing is queried meanwhile (a query waits
+    /// for the animations to end), so they come on time.
+    private func burst(_ name: String, for seconds: TimeInterval, every gap: TimeInterval) {
+        let end = Date().addingTimeInterval(seconds)
+        var take = 1
+        while Date() < end {
+            shot("\(name)-\(String(format: "%02d", take))")
+            take += 1
+            RunLoop.current.run(until: Date().addingTimeInterval(gap))
+        }
+    }
+
+    /// Slow motion, six times: a session finishing with its row in the middle of the screen, its section label
+    /// changing, the wave crossing it, its avatar's ring drawing itself and fading. The burst spans the change (9 s
+    /// after the first state) and the cue's 8.5 s.
+    func testStateDoneSlowMotionShots() {
+        launchStates(scale: 6, delay: 9000)
+        scrollTo("session-s-tests")
+        centre("session-s-tests")
+        shot("motion-37-state-before")
+        burst("motion-38-state-done", for: 14, every: 0.3)
+        // The other session, just below, breathes far longer at this pace.
+        waitUntil(timeout: 12, { !self.element("motion-wave").exists && !self.element("motion-ring-draw").exists },
+                  "the cue never ended")
+        shot("motion-39-state-done-rest")
+    }
+
+    /// Slow motion, six times: a session starting to wait with its row in the middle of the screen, the row moving
+    /// from Working to Needs you, then its ring breathing (6.6 s each way). The burst spans the change (14 s after the
+    /// first state) and the first breath.
+    func testStateWaitingSlowMotionShots() {
+        launchStates(scale: 6, delay: 12000)
+        scrollOnScreen("session-s-limits")
+        centre("session-s-limits")
+        shot("motion-40-state-waiting-before")
+        burst("motion-41-state-waiting", for: 20, every: 0.4)
+        let breath = element("motion-breath")
+        waitUntil(timeout: 30, { !breath.exists }, "the breaths never ended")
+        shot("motion-42-state-waiting-rest")
+    }
 }

@@ -42,6 +42,9 @@ import UIKit
 ///   -FakeHostUsageLag <ms>      with the fake host: the accounts' usage comes that long after the first state, as a
 ///                               computer that reads the limits later sends it
 ///   -FakeHostCreatedStateLag <ms>   with the fake host: a new session shows in the state that long after `created`
+///   -FakeHostScript states      with the fake host: a working session finishes 2 s after the first state, another
+///                               starts waiting 2 s later (the state cues)
+///   -FakeHostScriptDelay <ms>   with -FakeHostScript: its first change comes that long after the first state
 ///   -LaunchPlacementLag <ms>    every part of the screen hears of the launch's landing that much later (UI tests:
 ///                               a part told after its turn still comes into place)
 /// Release builds ignore them: the fake host isn't compiled in.
@@ -77,6 +80,10 @@ struct LaunchOptions {
     var usageLag: Int?
     /// Milliseconds between the fake host's `created` and the state with the new session.
     var createdStateLag: Int?
+    /// The fake host's script, by name; nil plays none.
+    var fakeHostScript: String?
+    /// Milliseconds between the fake host's first state and its script's first change.
+    var fakeHostScriptDelay: Int?
     /// Milliseconds by which every part hears of the launch's landing late.
     var launchPlacementLag = 0
     /// Hosting the unit tests: no UI, no connection.
@@ -123,6 +130,8 @@ struct LaunchOptions {
         options.connectDelay = defaults.string(forKey: "FakeHostConnectDelay").flatMap(Int.init)
         options.usageLag = defaults.string(forKey: "FakeHostUsageLag").flatMap(Int.init)
         options.createdStateLag = defaults.string(forKey: "FakeHostCreatedStateLag").flatMap(Int.init)
+        options.fakeHostScript = defaults.string(forKey: "FakeHostScript")
+        options.fakeHostScriptDelay = defaults.string(forKey: "FakeHostScriptDelay").flatMap(Int.init)
         options.launchPlacementLag = defaults.string(forKey: "LaunchPlacementLag").flatMap(Int.init) ?? 0
         #endif
         options.isUnitTestHost = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
@@ -199,6 +208,8 @@ enum AppServices {
         if let delay = options.connectDelay { hostOptions.connectDelay = .milliseconds(delay) }
         if let lag = options.usageLag { hostOptions.usageLag = .milliseconds(lag) }
         if let lag = options.createdStateLag { hostOptions.createdStateLag = .milliseconds(lag) }
+        hostOptions.script = options.fakeHostScript.flatMap(FakeHost.Options.Script.init(rawValue:))
+        if let delay = options.fakeHostScriptDelay { hostOptions.scriptDelay = .milliseconds(delay) }
         let host = FakeHost(options: hostOptions)
         let suite = "dev.useatelier.ios.fake-host"
         let defaults = UserDefaults(suiteName: suite)!
