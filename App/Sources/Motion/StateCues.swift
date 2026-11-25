@@ -28,11 +28,12 @@ enum StateCueTiming {
     static let ringFadeStart = waveDelay + ringDraw + ringHold
     static let ringEnd = ringFadeStart + ringFade
 
-    /// From the cue's start to its last beat; `onDot`: a state dot breathes instead of an avatar's ring.
+    /// From the cue's start to its last beat. `onDot`: a state dot stands for the avatar (the session bar on a phone):
+    /// it breathes instead of the ring, and there is no ring to draw, so a finished session's cue ends with its wave.
     static func length(_ cue: PlayingCue, onDot: Bool = false) -> Double {
         if cue.reduced { return dissolve }
         return switch cue.cue {
-        case .done: max(waveEnd, ringEnd)
+        case .done: onDot ? waveEnd : max(waveEnd, ringEnd)
         case .waiting: onDot ? dotPulse * Double(breaths) : breath * 2 * Double(breaths)
         }
     }
@@ -144,7 +145,7 @@ struct StateCueStage: ViewModifier {
     let viewer: StateCues.Viewer
     /// Seen: the list not covered by a terminal, a sheet or the lock; the bar unless a sheet or the lock covers it.
     let inSight: Bool
-    /// A state dot breathes instead of an avatar's ring (the session bar on a phone).
+    /// A state dot stands for the avatar (the session bar on a phone): it breathes instead, and no ring is drawn.
     var onDot = false
     @Binding var playing: PlayingCue?
     @Environment(StateCues.self) private var cues: StateCues?
@@ -156,7 +157,7 @@ struct StateCueStage: ViewModifier {
     func body(content: Content) -> some View {
         content
             .motionProbe("wave", active: playing?.waves ?? false)
-            .motionProbe("ring-draw", active: playing?.drawsRing ?? false)
+            .motionProbe("ring-draw", active: !onDot && playing?.drawsRing == true)
             .motionProbe("breath", active: playing?.breathes ?? false)
             .motionProbe("state-dissolve", active: playing?.reduced ?? false)
             // Only a view playing a cue keeps a timer.

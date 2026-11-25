@@ -136,7 +136,9 @@ struct RowButtonStyle: ButtonStyle {
 
 // MARK: Dots and chips
 
-/// A session's state dot. Waiting breathes twice then rests (as Atelier does); working pulses softly.
+/// A session's state dot. Working pulses softly for a while; waiting breathes twice then rests (as Atelier does). A
+/// pulse is a ring that spreads from the dot and fades; at rest there is none (under Reduce Motion it stays drawn,
+/// still).
 struct StateDot: View {
     /// When the dot pulses.
     enum Pulse: Equatable {
@@ -144,15 +146,15 @@ struct StateDot: View {
         case own
         /// Working by itself; waiting only at each step of a state cue's count, never by itself.
         case cued(Int)
-        /// Never.
-        case steady
     }
 
     let state: SessionState
     var size: CGFloat = 10
     var pulse = Pulse.own
     @Environment(\.motionReduced) private var reduceMotion
-    @State private var phase = false
+    /// The pulses under way. Each new beat restarts the ring from where it is, so working's pulses end as soon as
+    /// the state leaves running.
+    @State private var beat = DotBeat(kind: .rest, id: 0)
 
     var body: some View {
         let color = Aurora.state(state)
@@ -162,31 +164,80 @@ struct StateDot: View {
             .shadow(color: state == .idle ? .clear : color.opacity(0.7), radius: size * 0.6)
             .overlay {
                 if state == .waiting || state == .running {
-                    Circle()
-                        .stroke(color.opacity(phase ? 0 : 0.6), lineWidth: 1.5)
-                        .scaleEffect(phase ? 2.2 : 1)
+                    DotRing(color: color, beat: beat, rest: reduceMotion ? 0 : 1)
                 }
             }
-            .onAppear { animate() }
-            .onChange(of: state) { animate() }
-            .onChange(of: pulse) { if case .cued = pulse, state == .waiting { play() } }
+            .onAppear { follow(state) }
+            .onChange(of: state) { follow(state) }
+            .onChange(of: pulse) { if case .cued = pulse, state == .waiting { play(.waiting) } }
             .accessibilityHidden(true)
     }
 
-    private func animate() {
-        switch pulse {
-        case .steady: return
-        case .cued: if state == .running { play() }
-        case .own: if state == .waiting || state == .running { play() }
+    /// Working pulses by itself; waiting by itself only for `.own`; anything else stops what was pulsing.
+    private func follow(_ state: SessionState) {
+        switch state {
+        case .running: play(.working)
+        case .waiting where pulse == .own: play(.waiting)
+        default: if beat.kind != .rest { play(.rest) }
         }
     }
 
-    private func play() {
+    private func play(_ kind: DotBeat.Kind) {
         guard !reduceMotion else { return }
-        phase = false
-        let cycles = state == .waiting ? StateCueTiming.breaths : 8
-        withAnimation(.easeOut(duration: Motion.seconds(StateCueTiming.dotPulse))
-            .repeatCount(cycles, autoreverses: false)) { phase = true }
+        beat = DotBeat(kind: kind, id: beat.id + 1)
+    }
+}
+
+/// What a state dot's ring is doing: resting, working's eight soft pulses, or waiting's two breaths.
+private struct DotBeat: Equatable {
+    enum Kind { case rest, working, waiting }
+    let kind: Kind
+    let id: Int
+
+    var pulses: Int {
+        switch kind {
+        case .rest: 0
+        case .working: 8
+        case .waiting: StateCueTiming.breaths
+        }
+    }
+}
+
+/// Whether a state dot is drawing a waiting breath, from its ring's own animation: for UI tests' probes.
+struct DotBreathKey: PreferenceKey {
+    static let defaultValue = false
+
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
+}
+
+/// The ring a state dot's pulses spread. The animation runs `t` from 0 to the beat's number of pulses; each unit of
+/// it is one pulse, the ring spreading from the dot (eased out) and fading. Before and after a beat the ring is at
+/// `rest`: gone, or drawn still under Reduce Motion. Each beat plays once, from its trigger, cutting short the one
+/// before.
+private struct DotRing: View {
+    let color: Color
+    let beat: DotBeat
+    let rest: Double
+
+    var body: some View {
+        let pulses = Double(beat.pulses)
+        Circle()
+            .stroke(color, lineWidth: 1.5)
+            .keyframeAnimator(initialValue: 0.0, trigger: beat) { ring, t in
+                let pulsing = t > 0 && t < pulses
+                let spread = pulsing ? UnitCurve.easeOut.value(at: t - t.rounded(.down)) : rest
+                ring
+                    .opacity(0.6 * (1 - spread))
+                    .scaleEffect(1 + 1.2 * spread)
+                    .preference(key: DotBreathKey.self, value: pulsing && beat.kind == .waiting)
+            } keyframes: { _ in
+                KeyframeTrack(\.self) {
+                    MoveKeyframe(0.0)
+                    LinearKeyframe(pulses, duration: pulses * Motion.seconds(StateCueTiming.dotPulse))
+                }
+            }
     }
 }
 

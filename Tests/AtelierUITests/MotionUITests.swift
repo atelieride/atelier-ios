@@ -1199,9 +1199,9 @@ final class MotionUITests: AtelierUITestCase {
     /// A row whose session changes section on screen: the list puts it in its new place at once, and it fades in
     /// there.
     func testARowChangingSectionFadesInAtItsNewPlace() {
-        // Twelve times slower: the fade lasts 3.8 s. The session finishes 6 s after the first state, once its row is
-        // on screen.
-        launchStates(scale: 12, delay: 6000)
+        // Twelve times slower: the fade lasts 3.8 s. The session finishes 14 s after the first state, well after its
+        // row, at the screen's foot, is found there.
+        launchStates(scale: 12, delay: 14000)
         let row = scrollTo("session-s-tests")
         XCTAssertTrue(row.label.contains("working"), "the session finished before its row was on screen: \(row.label)")
         let move = element("motion-move")
@@ -1222,6 +1222,8 @@ final class MotionUITests: AtelierUITestCase {
         let wave = element("motion-wave")
         waitFor(wave, timeout: 14)
         expect(wave, on: "session-bar")
+        // On a phone the bar shows no avatar: no ring to draw.
+        XCTAssertFalse(element("motion-ring-draw").exists, "the bar drew a ring it has no avatar for")
         waitUntil(timeout: 8, { !wave.exists }, "the bar's wave never ended")
         // Back on the list about 5 s after the change.
         RunLoop.current.run(until: Date().addingTimeInterval(1.5))
@@ -1324,6 +1326,50 @@ final class MotionUITests: AtelierUITestCase {
         waitUntil(timeout: 10, { self.stateCueProbes.count == 0 }, "the cue never ended")
     }
 
+    /// A confirmation over the list (here Rename's alert): the cue of a session that finishes meanwhile stays owed,
+    /// and plays once the alert has gone.
+    func testCuesWaitWhileAnAlertCoversTheList() {
+        // Three times slower: the cue lasts 4.3 s. The session finishes 20 s after the first state, while the alert is
+        // up (opening it takes a while: the swipe and the alert each wait for the app to settle), and the alert stays
+        // up past the change and the cue's length.
+        launchStates(scale: 3, delay: 20000)
+        let row = scrollTo("session-s-tests")
+        XCTAssertTrue(row.label.contains("working"), "the session finished before the alert was up: \(row.label)")
+        element("session-s-polish").swipeLeft()
+        waitFor(element("swipe-rename-s-polish"))
+        element("swipe-rename-s-polish").tap()
+        // An alert's text field drops its identifier: the alert itself says it is up.
+        waitFor(app.alerts.firstMatch)
+        RunLoop.current.run(until: Date().addingTimeInterval(16))
+        app.alerts.buttons["Cancel"].tap()
+        let wave = element("motion-wave")
+        waitFor(wave, timeout: 6)
+        expect(wave, on: "session-s-tests")
+        waitUntil(timeout: 10, { self.stateCueProbes.count == 0 }, "the cue never ended")
+    }
+
+    /// On a phone, a session that has worked a long while with its terminal open (well past the working dot's eight
+    /// pulses) starts to wait: the session bar's dot visibly breathes twice in amber. Its probe follows the dot's own
+    /// animation, so it shows only while a breath is really drawn.
+    func testTheBarsDotBreathesAfterALongTurn() {
+        // At full speed: the working dot pulses 12.8 s from the terminal's opening; the session asks 28 s after the
+        // first state, long after. The two breaths take 3.2 s.
+        launchStates(scale: 1, delay: 26000)
+        scrollOnScreen("session-s-limits").tap()
+        waitFor(element("session-bar"))
+        let breath = element("motion-dot-breath")
+        let lasted = presence(of: breath, within: 40, lastingAtMost: 8) {
+            for take in 1...3 {
+                shot("motion-44-bar-dot-after-long-turn-\(take)")
+                RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+            }
+        }
+        XCTAssertNotNil(lasted, "the bar's dot never breathed")
+        XCTAssertGreaterThan(lasted ?? 0, 2.4, "fewer than two breaths")
+        XCTAssertLessThan(lasted ?? .infinity, 4.5, "the dot kept breathing")
+        waitUntil({ self.element("terminal-detail").label.contains("Has a question") }, "the bar doesn't show the wait")
+    }
+
     /// On a phone, a session starting to wait while its terminal is open: the session bar's state dot breathes
     /// twice, and the bar's cue lasts as long as those two pulses (3.2 s), not the avatar's breaths (4.4 s).
     func testTheSessionBarsDotBreathesTwice() {
@@ -1333,14 +1379,18 @@ final class MotionUITests: AtelierUITestCase {
         scrollOnScreen("session-s-limits").tap()
         waitFor(element("session-bar"))
         let breath = element("motion-breath")
-        // A few shots through the first pulse: the bar's dot spreads its ring, the title's stays still.
+        // The working dot was still pulsing: the waiting breath takes over from it, drawn in amber. A few shots through
+        // the first pulse: the bar's dot spreads its ring, the title's stays still.
+        var dotBreathed = false
         let lasted = presence(of: breath, within: 20, lastingAtMost: 12) {
+            dotBreathed = element("motion-dot-breath").exists
             for take in 1...3 {
                 shot("motion-43-bar-dot-breath-\(take)")
                 RunLoop.current.run(until: Date().addingTimeInterval(0.5))
             }
         }
-        XCTAssertNotNil(lasted, "the bar's dot never breathed")
+        XCTAssertTrue(dotBreathed, "the bar's dot didn't breathe on the cue")
+        XCTAssertNotNil(lasted, "the bar's cue never played")
         XCTAssertGreaterThan(lasted ?? 0, 4.8, "the bar's cue ended before the dot's two pulses")
         XCTAssertLessThan(lasted ?? .infinity, 7.6, "the bar's cue outlasted the dot's two pulses")
     }

@@ -101,8 +101,8 @@ struct TerminalScreen: View {
     private var title: some View {
         VStack(spacing: 1) {
             HStack(spacing: 7) {
-                // Steady: the session bar's dot is the one that breathes.
-                if let session { StateDot(state: session.state, size: 8, pulse: .steady) }
+                // Working pulses here too; waiting breathes only in the session bar's dot.
+                if let session { StateDot(state: session.state, size: 8, pulse: .cued(0)) }
                 Text(session?.title ?? "Terminal")
                     .font(AuroraFont.ui(16, .semibold, relativeTo: .headline))
                     .foregroundStyle(Aurora.text)
@@ -400,6 +400,8 @@ private struct SessionBar: View {
     @State private var cue: PlayingCue?
     /// Each step breathes the state dot twice (where the avatar isn't shown).
     @State private var dotBreaths = 0
+    /// The dot is drawing a breath, as its ring's animation says.
+    @State private var dotBreathing = false
 
     /// The chips past the first line: the account, mode, subagents, ports, pull request.
     private static func hasExtras(_ session: Session, account: Account?) -> Bool {
@@ -454,6 +456,8 @@ private struct SessionBar: View {
                         }
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("terminal-detail")
+                        .onPreferenceChange(DotBreathKey.self) { breathing in dotBreathing = breathing }
+                        .motionProbe("dot-breath", active: dotBreathing)
                     }
                 }
                 Spacer(minLength: 6)

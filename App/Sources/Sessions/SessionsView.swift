@@ -425,6 +425,9 @@ struct SessionsView: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { spark?.list = $0 }
         .overlay { if isSplit { SelectionGlideOverlay(glide: glide) } }
         .onAppear { selectionOwner = router.openSessionID }
+        // What the list presents covers the terminal beside it too: the router knows.
+        .onChange(of: presenting, initial: true) { _, up in router.listCovers = up }
+        .onDisappear { router.listCovers = false }
         // Opened or closed other than by a tap here (a notification, a close): the selection follows at once.
         .onChange(of: router.openSessionID) { _, id in
             guard id != selectionOwner else { return }
@@ -680,9 +683,15 @@ struct SessionsView: View {
         }
     }
 
-    /// The list is seen: no terminal over it (on a phone), and no sheet or lock.
+    /// The list is seen: no terminal over it (on a phone), and no sheet, alert or lock.
     private var listInSight: Bool {
-        (isSplit || router.listIsBack) && !router.coversSessions && naming == nil && moving == nil
+        (isSplit || router.listIsBack) && !router.coversSessions
+    }
+
+    /// One of the list's own sheets, alerts or confirmations is up.
+    private var presenting: Bool {
+        naming != nil || moving != nil || renaming != nil || closing != nil || closingWindow != nil
+            || closingPlace != nil
     }
 
     /// The projects whose window is open on the computer: the list shows them, as the computer does.

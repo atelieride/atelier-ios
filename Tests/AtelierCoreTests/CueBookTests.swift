@@ -80,6 +80,16 @@ struct CueBookTests {
         #expect(b.take("b", at: t0.addingTimeInterval(3)) == .done)
     }
 
+    @Test(arguments: [true, false])
+    func aDoneCueGoesOnceItsSessionIsRead(seenLive: Bool) {
+        var b = CueBook()
+        b.observe([s("a", .running)], at: t0, active: true)
+        b.observe([s("a", .done, unread: true)], at: t0.addingTimeInterval(1), active: true)
+        // Looked at on the computer, as it happened or while the app was away: still done, but read.
+        b.observe([s("a", .done, unread: false)], at: t0.addingTimeInterval(2), active: seenLive)
+        #expect(b.take("a", at: t0.addingTimeInterval(3)) == nil)
+    }
+
     @Test func aSessionGoneWhileAwayTakesItsCue() {
         var b = CueBook()
         b.observe([s("a", .running)], at: t0, active: true)

@@ -326,10 +326,11 @@ struct SessionRowView: View {
     /// The section the row is fading in at.
     @State private var fadingTo: SessionSection?
 
-    /// The row moved to another section in sight, as it happened: hidden from that very frame until its fade starts.
+    /// The row is in another section than it was placed in, in sight: hidden from that very frame until its fade
+    /// starts (or, if the move wasn't seen as it happened, until it is placed there at once).
     private var arriving: Bool {
-        guard let placedIn, placedIn != session.section, inSight else { return false }
-        return cues?.movedLive(session.id, to: session.section) ?? false
+        guard let placedIn else { return false }
+        return placedIn != session.section && inSight
     }
 
     /// Waiting amber, failed rose; every other state shows by its section, as on the desktop.
@@ -379,14 +380,21 @@ struct SessionRowView: View {
                 Color.clear
                     .onAppear {
                         let fade = Motion.standard(reduced ? StateCueTiming.dissolve : StateCueTiming.move)
-                        withAnimation(fade) { placedIn = section } completion: { if fadingTo == section { fadingTo = nil } }
+                        withAnimation(fade) { placedIn = section } completion: {
+                            if fadingTo == section { fadingTo = nil }
+                        }
                     }
                     .id(section)
             }
         }
         .onAppear { placedIn = session.section }
         .onChange(of: session.section) { _, section in
-            if arriving { fadingTo = section } else { placedIn = section }
+            // Seen as it happened, it fades in; otherwise it shows there at once.
+            if arriving, cues?.movedLive(session.id, to: section) == true {
+                fadingTo = section
+            } else {
+                placedIn = section
+            }
         }
         .modifier(StateCueStage(id: session.id, state: session.state, viewer: .row, inSight: inSight, playing: $cue))
     }
