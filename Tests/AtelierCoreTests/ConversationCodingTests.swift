@@ -71,6 +71,20 @@ struct ConversationCodingTests {
         #expect(pending == ChatUpdate(id: "s1", rid: 2, conversation: "k9", entries: [], start: true, pending: true))
     }
 
+    @Test("an unreadable option or todo item never costs its neighbour")
+    func unreadableElementsKeepTheirNeighbours() throws {
+        let page = try Self.chat(#"""
+        {"t":"chat","id":"s1","conversation":"c1","entries":[
+         {"n":1,"k":"question","status":"running","questions":[{"question":"Q?","options":[{"label":"A"},{"description":"x"},{"label":"C"}]}]},
+         {"n":2,"k":"todos","items":[{"text":"A"},{"status":"completed"},{"text":"C","status":"completed"}]}]}
+        """#)
+        #expect(page.entries == [
+            Entry(n: 1, .question([AskedQuestion(question: "Q?", options: [.init(label: "A"), .init(label: "C")])],
+                                  status: .running)),
+            Entry(n: 2, .todos([TodoItem(text: "A", status: .pending), TodoItem(text: "C", status: .completed)])),
+        ])
+    }
+
     @Test("a dialog screen")
     func dialogScreen() throws {
         let permission = try Self.decode(#"""

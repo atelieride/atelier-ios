@@ -141,12 +141,30 @@ public struct Entry: Sendable, Hashable, Identifiable, Decodable {
         case header, question, several, options
     }
 
-    private enum OptionKey: String, CodingKey {
-        case label, description
+    private struct OptionIn: Decodable {
+        var label: String
+        var description: String?
+
+        init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: Keys.self)
+            label = try c.decode(String.self, forKey: .label)
+            description = try? c.decodeIfPresent(String.self, forKey: .description)
+        }
+
+        enum Keys: String, CodingKey { case label, description }
     }
 
-    private enum TodoKey: String, CodingKey {
-        case text, status
+    private struct TodoIn: Decodable {
+        var text: String
+        var status: String?
+
+        init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: Keys.self)
+            text = try c.decode(String.self, forKey: .text)
+            status = try? c.decodeIfPresent(String.self, forKey: .status)
+        }
+
+        enum Keys: String, CodingKey { case text, status }
     }
 
     /// Throws for a kind this version doesn't know or an entry missing what its kind needs; `Lossy` skips it.
@@ -176,18 +194,9 @@ public struct Entry: Sendable, Hashable, Identifiable, Decodable {
             var questions: [AskedQuestion] = []
             while !list.isAtEnd {
                 let q = try list.nestedContainer(keyedBy: QuestionKey.self)
-                var options: [AskedQuestion.Option] = []
-                if var raw = try? q.nestedUnkeyedContainer(forKey: .options) {
-                    while !raw.isAtEnd {
-                        guard let o = try? raw.nestedContainer(keyedBy: OptionKey.self),
-                              let label = try? o.decode(String.self, forKey: .label) else {
-                            _ = try? raw.decode(Skip.self)
-                            continue
-                        }
-                        options.append(.init(label: label,
-                                             description: try? o.decodeIfPresent(String.self, forKey: .description)))
-                    }
-                }
+                // Each option decodes alone, so an unreadable one never costs its neighbour.
+                let options = ((try? q.decodeIfPresent(Lossy<OptionIn>.self, forKey: .options))?.items ?? [])
+                    .map { AskedQuestion.Option(label: $0.label, description: $0.description) }
                 questions.append(AskedQuestion(header: try? q.decodeIfPresent(String.self, forKey: .header),
                                                question: try q.decode(String.self, forKey: .question),
                                                several: (try? q.decodeIfPresent(Bool.self, forKey: .several)) ?? false,
@@ -197,17 +206,9 @@ public struct Entry: Sendable, Hashable, Identifiable, Decodable {
         case "answer":
             body = .answer(try c.decode(String.self, forKey: .text))
         case "todos":
-            var list = try c.nestedUnkeyedContainer(forKey: .items)
-            var items: [TodoItem] = []
-            while !list.isAtEnd {
-                guard let t = try? list.nestedContainer(keyedBy: TodoKey.self),
-                      let text = try? t.decode(String.self, forKey: .text) else {
-                    _ = try? list.decode(Skip.self)
-                    continue
-                }
-                let raw = try? t.decodeIfPresent(String.self, forKey: .status)
-                items.append(TodoItem(text: text, status: raw == "in_progress" ? .inProgress
-                                                         : raw == "completed" ? .completed : .pending))
+            let items = ((try? c.decodeIfPresent(Lossy<TodoIn>.self, forKey: .items))?.items ?? []).map {
+                TodoItem(text: $0.text, status: $0.status == "in_progress" ? .inProgress
+                                              : $0.status == "completed" ? .completed : .pending)
             }
             body = .todos(items)
         case "compact":
@@ -215,11 +216,6 @@ public struct Entry: Sendable, Hashable, Identifiable, Decodable {
         case let other:
             throw DecodingError.dataCorruptedError(forKey: .k, in: c, debugDescription: "Unknown entry kind \(other)")
         }
-    }
-
-    /// Reads any JSON value as nothing, so a container moves past an element it couldn't read.
-    private struct Skip: Decodable {
-        init(from decoder: any Decoder) throws {}
     }
 }
 
