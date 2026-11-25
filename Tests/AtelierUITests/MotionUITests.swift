@@ -66,6 +66,29 @@ final class MotionUITests: AtelierUITestCase {
         }
     }
 
+    /// The frames of the elements on screen by identifier, from one snapshot of the app: the screen at a single
+    /// instant. Two queries in a row (is it there, then where is it) can straddle the end of a moment and fail on an
+    /// element gone in between; a snapshot can't. Depth first in order, so an identifier's first frame is the element
+    /// `element(_:)` finds.
+    private func framesNow(file: StaticString = #filePath, line: UInt = #line) -> [String: [CGRect]] {
+        var root: (any XCUIElementSnapshot)?
+        for _ in 0..<3 where root == nil {
+            root = try? app.snapshot()
+            if root == nil { RunLoop.current.run(until: Date().addingTimeInterval(0.1)) }
+        }
+        guard let root else {
+            XCTFail("no snapshot of the app", file: file, line: line)
+            return [:]
+        }
+        var frames: [String: [CGRect]] = [:]
+        var stack = [root]
+        while let node = stack.popLast() {
+            if !node.identifier.isEmpty { frames[node.identifier, default: []].append(node.frame) }
+            stack.append(contentsOf: node.children.reversed())
+        }
+        return frames
+    }
+
     func testLaunchCoversThenLeavesByItself() {
         launchAnimated(extra: watchable)
         waitFor(element("motion-launch"), timeout: 2)
@@ -102,10 +125,15 @@ final class MotionUITests: AtelierUITestCase {
                                                   line: UInt = #line) {
         launchAnimated(extra: extra)
         waitFor(element("motion-launch-opening"), timeout: 20, file: file, line: line)
+        // Each read is one snapshot: the opening and its three targets as they were at one instant, so the landing
+        // can't come between finding a target and reading its frame.
         var targets: [CGRect] = []
-        while element("motion-launch-opening").exists {
-            let read = (0..<3).map { element("motion-launch-target-\($0)") }.filter(\.exists).map(\.frame)
-            if read.count == 3 { targets = read }
+        var opening = true
+        while opening {
+            let now = framesNow(file: file, line: line)
+            opening = now["motion-launch-opening"] != nil
+            let read = (0..<3).compactMap { now["motion-launch-target-\($0)"]?.first }
+            if opening, read.count == 3 { targets = read }
             RunLoop.current.run(until: Date().addingTimeInterval(0.1))
         }
         XCTAssertEqual(targets.count, 3, "the plates' targets were never read", file: file, line: line)
@@ -406,9 +434,9 @@ final class MotionUITests: AtelierUITestCase {
         waitFor(element("session-s-polish"), timeout: 10)
     }
 
-    /// Every motion probe on screen.
-    private var probes: XCUIElementQuery {
-        app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'motion-'"))
+    /// Every motion probe on screen, from one snapshot.
+    private var probes: [String] {
+        framesNow().keys.filter { $0.hasPrefix("motion-") }.sorted()
     }
 
     /// The probes of moments under way: all but `motion-lit`, which marks a lit row at rest too.
@@ -417,27 +445,37 @@ final class MotionUITests: AtelierUITestCase {
             .matching(NSPredicate(format: "identifier BEGINSWITH 'motion-' AND identifier != 'motion-lit'"))
     }
 
-    /// The frames of the lit rows, each read from the row's own selection box.
+    /// The frames of the lit rows, each read from the row's own selection box, from one snapshot: a box letting go
+    /// while they're read can't fail the read.
     private var litRows: [CGRect] {
-        app.descendants(matching: .any).matching(identifier: "motion-lit").allElementsBoundByIndex.map(\.frame)
+        lit(in: framesNow())
     }
 
-    /// At most one row is lit, and if one is, it is `row`'s.
-    private func expectAtMostOneLit(on row: String, file: StaticString = #filePath, line: UInt = #line) {
-        let lit = litRows
+    /// The lit rows' boxes in a snapshot, those on screen: a box whose list a push has taken away has no frame.
+    private func lit(in now: [String: [CGRect]]) -> [CGRect] {
+        (now["motion-lit"] ?? []).filter { !$0.isEmpty }
+    }
+
+    /// At most one row is lit, and if one is, it is `row`'s: the boxes and the row read at the same instant (now, or
+    /// in `snapshot`), so a push taking the list away meanwhile can't take the row from under its box.
+    private func expectAtMostOneLit(on row: String, in snapshot: [String: [CGRect]]? = nil,
+                                    file: StaticString = #filePath, line: UInt = #line) {
+        let now = snapshot ?? framesNow(file: file, line: line)
+        let lit = lit(in: now)
         XCTAssertLessThanOrEqual(lit.count, 1, "\(lit.count) rows lit at once: \(lit)", file: file, line: line)
         if let box = lit.first {
-            let frame = element(row).frame
+            let frame = now[row]?.first ?? .null
             XCTAssertTrue(frame.contains(CGPoint(x: box.midX, y: box.midY)), "lit: \(box), not \(row) at \(frame)",
                           file: file, line: line)
         }
     }
 
-    /// Exactly one row is lit, `row`'s.
+    /// Exactly one row is lit, `row`'s (both read at the same instant).
     private func isTheOnlyLit(_ row: String) -> Bool {
-        let lit = litRows
-        let frame = element(row).frame
-        return lit.count == 1 && frame.contains(CGPoint(x: lit[0].midX, y: lit[0].midY))
+        let now = framesNow()
+        let lit = lit(in: now)
+        guard lit.count == 1, let frame = now[row]?.first else { return false }
+        return frame.contains(CGPoint(x: lit[0].midX, y: lit[0].midY))
     }
 
     func testTheRowYouCameFromLetsGo() {
@@ -465,13 +503,15 @@ final class MotionUITests: AtelierUITestCase {
         // The first row let go at once: as the push takes the list away, only the row just tapped is lit.
         expectAtMostOneLit(on: "session-s-dev")
         back()
-        waitFor(element("motion-linger"), timeout: 2)
-        expectAtMostOneLit(on: "session-s-dev")
-        let row = element("session-s-dev").frame
-        let linger = element("motion-linger").frame
+        // One look at the row letting go: the lit boxes, the linger and the row, all at the same instant.
+        var now: [String: [CGRect]] = [:]
+        waitUntil(timeout: 2, { now = self.framesNow(); return now["motion-linger"] != nil }, "the row never let go")
+        expectAtMostOneLit(on: "session-s-dev", in: now)
+        let row = now["session-s-dev"]?.first ?? .null, linger = now["motion-linger"]?.first ?? .null
         XCTAssertTrue(row.contains(CGPoint(x: linger.midX, y: linger.midY)), "lingering on \(linger), not on \(row)")
         RunLoop.current.run(until: Date().addingTimeInterval(3))
-        XCTAssertEqual(probes.count, 0, "left behind: \(probes.allElementsBoundByIndex.map(\.identifier))")
+        let left = probes
+        XCTAssertTrue(left.isEmpty, "left behind: \(left)")
     }
 
     /// A row scrolled away while it lets go has let go: it doesn't light up again when it comes back.
@@ -963,14 +1003,26 @@ final class MotionUITests: AtelierUITestCase {
         waitFor(element("session-s-polish"), timeout: 10)
         let tapped = startNewSession(inMain: false)
         let deadline = tapped.addingTimeInterval(8)
-        while !element("terminal-title").exists, Date() < deadline {
-            XCTAssertFalse(element("motion-spark").exists, "a dot flew to a row off screen")
+        // Timed by what the reads find, never by how long they take (XCTest's tap and each read take from under half
+        // a second to well over one, as busy as the Mac is): a late open shows as a read that began well after an
+        // earlier one had found the sheet gone and still missed the terminal. Each read is one snapshot, so the
+        // sheet, the dot and the terminal are seen at the same instant.
+        var sheetGone: Date?, lastMiss: Date?, opened = false
+        while !opened, Date() < deadline {
+            let began = Date()
+            let now = framesNow()
+            XCTAssertNil(now["motion-spark"], "a dot flew to a row off screen")
+            opened = now["terminal-title"] != nil
+            if !opened, sheetGone != nil { lastMiss = began }
+            if sheetGone == nil, now["new-session-start"] == nil { sheetGone = Date() }
         }
-        let opened = Date().timeIntervalSince(tapped)
         shot("motion-36-no-spark-opened")
-        XCTAssertTrue(element("terminal-title").exists, "the terminal never opened")
-        // The sheet goes in 0.35 s and the push takes half a second; XCTest adds its own (the tap, the reads).
-        XCTAssertLessThan(opened, 2.5, "the terminal opened \(opened) s after Start")
+        XCTAssertTrue(opened, "the terminal never opened")
+        // The terminal opens as the sheet goes (0.35 s) and pushes in half a second.
+        if let sheetGone, let lastMiss {
+            let late = lastMiss.timeIntervalSince(sheetGone)
+            XCTAssertLessThan(late, 1.5, "the terminal was still shut \(late) s after the sheet had gone")
+        }
     }
 
     /// Reduce Motion: no dot and no ring; the terminal opens all the same. The row lands on screen (checked on the
