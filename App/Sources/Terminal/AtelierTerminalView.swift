@@ -1,29 +1,30 @@
+import AtelierCore
 import SwiftTerm
 import UIKit
 import UniformTypeIdentifiers
 
-/// SwiftTerm's terminal in Aurora colors and JetBrains Mono, pasting through `UIPasteControl` (no paste prompt),
-/// scrolling a program that tracks the mouse as a list scrolls (`ProgramScroll`), and reading its visible text to
-/// VoiceOver.
+/// SwiftTerm's terminal in the look the app wears (`apply`: its theme's terminal colors, font, size, line height and
+/// cursor), pasting through `UIPasteControl` (no paste prompt), scrolling a program that tracks the mouse as a list
+/// scrolls (`ProgramScroll`), and reading its visible text to VoiceOver.
 final class AtelierTerminalView: TerminalView {
-    static let fontSize: CGFloat = 13
     /// Set before SwiftTerm's own setup, which adds its recognizers through `addGestureRecognizer`.
     private let programScroll = ProgramScroll()
+    /// The look applied last; nil before the first.
+    private(set) var applied: EffectiveLook?
+    /// Debug's `-SteadyCaret YES`: XCTest waits for the app to go idle, which a blinking caret never lets it do.
+    nonisolated(unsafe) static var steadyCaret = false
 
     init() {
-        // A steady caret: calmer on a phone, no endless animation (programs may still ask for a blinking one).
-        super.init(frame: .zero, font: Self.font(.regular),
-                   options: TerminalOptions(cols: 80, rows: 25, cursorStyle: .steadyBlock))
-        let bold = Self.font(.bold)
-        setFonts(normal: Self.font(.regular), bold: bold, italic: Self.font(.italic), boldItalic: Self.font(.boldItalic))
-        applyAurora()
-        keyboardAppearance = .dark
+        let look = TerminalLook.phone
+        super.init(frame: .zero, font: Self.font(.regular, look),
+                   options: TerminalOptions(cols: 80, rows: 25, cursorStyle: Self.cursorStyle(look)))
         pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: [
             UTType.utf8PlainText.identifier, UTType.plainText.identifier, UTType.text.identifier,
         ])
         accessibilityIdentifier = "terminal"
         accessibilityLabel = "Terminal"
         programScroll.attach(to: self)
+        apply(LiveLook.shared.look)
     }
 
     @available(*, unavailable)
@@ -31,39 +32,77 @@ final class AtelierTerminalView: TerminalView {
 
     private enum Face { case regular, bold, italic, boldItalic }
 
-    private static func font(_ face: Face) -> UIFont {
-        let name = switch face {
-        case .regular: "JetBrainsMonoNL-Regular"
-        case .bold: "JetBrainsMonoNL-Bold"
-        case .italic: "JetBrainsMonoNL-Italic"
-        case .boldItalic: "JetBrainsMonoNL-BoldItalic"
+    /// A face of the look's font at its size: the family when this phone has it (`TerminalFonts.family`), else
+    /// JetBrains Mono; SF Mono is the system's monospaced font.
+    private static func font(_ face: Face, _ look: TerminalLook) -> UIFont {
+        let size = CGFloat(look.size)
+        let bold = face == .bold || face == .boldItalic
+        let italic = face == .italic || face == .boldItalic
+        let family = TerminalFonts.family(look.font) { !UIFont.fontNames(forFamilyName: $0).isEmpty }
+        switch family {
+        case TerminalFonts.system:
+            let base = UIFont.monospacedSystemFont(ofSize: size, weight: bold ? .bold : .regular)
+            guard italic, let slanted = base.fontDescriptor.withSymbolicTraits(.traitItalic) else { return base }
+            return UIFont(descriptor: slanted, size: size)
+        case TerminalFonts.bundled:
+            let name = switch face {
+            case .regular: "JetBrainsMonoNL-Regular"
+            case .bold: "JetBrainsMonoNL-Bold"
+            case .italic: "JetBrainsMonoNL-Italic"
+            case .boldItalic: "JetBrainsMonoNL-BoldItalic"
+            }
+            // Falls back to SF Mono if the bundled font is missing.
+            return UIFont(name: name, size: size) ?? .monospacedSystemFont(ofSize: size, weight: bold ? .bold : .regular)
+        default:
+            var traits: UIFontDescriptor.SymbolicTraits = []
+            if bold { traits.insert(.traitBold) }
+            if italic { traits.insert(.traitItalic) }
+            let descriptor = UIFontDescriptor(fontAttributes: [.family: family])
+            return UIFont(descriptor: descriptor.withSymbolicTraits(traits) ?? descriptor, size: size)
         }
-        // Falls back to SF Mono if the bundled font is missing.
-        return UIFont(name: name, size: fontSize)
-            ?? .monospacedSystemFont(ofSize: fontSize, weight: face == .bold || face == .boldItalic ? .bold : .regular)
     }
 
-    private func applyAurora() {
-        let background = UIColor(hex: 0x08080F)
+    private static func cursorStyle(_ look: TerminalLook) -> CursorStyle {
+        let blink = look.blink && !steadyCaret
+        return switch look.cursor {
+        case .bar: blink ? .blinkBar : .steadyBar
+        case .block: blink ? .blinkBlock : .steadyBlock
+        case .underline: blink ? .blinkUnderline : .steadyUnderline
+        }
+    }
+
+    /// Dresses the terminal in `look`; only what changed is redone, and the size only when the font or the line
+    /// height did (a new cell size: the container lays the terminal out again).
+    func apply(_ look: EffectiveLook) {
+        guard look != applied else { return }
+        let old = applied
+        applied = look
+        if old?.terminal.font != look.terminal.font || old?.terminal.size != look.terminal.size {
+            setFonts(normal: Self.font(.regular, look.terminal), bold: Self.font(.bold, look.terminal),
+                     italic: Self.font(.italic, look.terminal), boldItalic: Self.font(.boldItalic, look.terminal))
+        }
+        if old?.terminal.lineHeight != look.terminal.lineHeight { lineSpacing = CGFloat(look.terminal.lineHeight) }
+        if old?.terminal.cursor != look.terminal.cursor || old?.terminal.blink != look.terminal.blink {
+            setCursorStyle(Self.cursorStyle(look.terminal))
+        }
+        if old?.terminalPalette != look.terminalPalette { applyColors(look.terminalPalette) }
+        keyboardAppearance = look.palette.appearance == .light ? .light : .dark
+    }
+
+    private func applyColors(_ palette: TerminalPalette) {
+        let background = UIColor(palette.background)
         nativeBackgroundColor = background
-        nativeForegroundColor = UIColor(hex: 0xEEEDFF)
+        nativeForegroundColor = UIColor(palette.foreground)
         layer.backgroundColor = background.cgColor
         // SwiftTerm clears each frame to transparent and lets the layer color show through; an opaque view gets an
         // alpha-less backing store where that clear paints black.
         isOpaque = false
-        caretColor = UIColor(hex: 0xA78BFA)
-        selectedTextBackgroundColor = UIColor(hex: 0x8B5CF6, alpha: 0.35)
-        installColors(Self.palette)
-        indicatorStyle = .white
-    }
-
-    /// The 16 ANSI colors from Aurora's tokens: states for red/green/yellow/blue, the brand pink for magenta, the
-    /// workspace teal for cyan, and the text ramp for black/white.
-    static let palette: [SwiftTerm.Color] = [
-        0x1B1B2E, 0xFB7185, 0x34D399, 0xFBBF24, 0x60A5FA, 0xEC4899, 0x5EEAD4, 0xC9C7E6,
-        0x646285, 0xFDA4AF, 0x6EE7B7, 0xFDE68A, 0x93C5FD, 0xF9A8D4, 0x7DD3FC, 0xEEEDFF,
-    ].map { hex in
-        SwiftTerm.Color(red8: UInt16((hex >> 16) & 0xFF), green8: UInt16((hex >> 8) & 0xFF), blue8: UInt16(hex & 0xFF))
+        caretColor = UIColor(palette.cursor)
+        selectedTextBackgroundColor = UIColor(palette.selection)
+        installColors(palette.ansi.map { SwiftTerm.Color(red8: UInt16($0.red), green8: UInt16($0.green), blue8: UInt16($0.blue)) })
+        // A light terminal holds programs' colors to a readable contrast, as Atelier's terminals do.
+        minimumContrastRatio = palette.appearance == .light ? 4.5 : 1
+        indicatorStyle = palette.appearance == .light ? .black : .white
     }
 
     // MARK: Scrolling

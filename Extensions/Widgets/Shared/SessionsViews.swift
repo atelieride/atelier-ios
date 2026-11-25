@@ -193,7 +193,7 @@ private struct SessionRow: View {
             .padding(.leading, 8)
             .padding(.trailing, 10)
             .frame(height: 40)
-            .background(shape.fill(waiting ? Aurora.waiting.opacity(0.07) : Color.white.opacity(0.03)))
+            .background(shape.fill(waiting ? Aurora.waiting.opacity(0.07) : Aurora.veil(0.03)))
             .overlay { if waiting { shape.strokeBorder(Aurora.waiting.opacity(0.24), lineWidth: 1) } }
             // A row's tint reaches 6 pt past the widget's margin on each side, so its avatar and text sit near the
             // margin the header keeps.
@@ -321,9 +321,9 @@ private struct SessionTile: View {
             }
             .padding(.horizontal, 10)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(shape.fill(waiting ? Aurora.waiting.opacity(0.07) : Color.white.opacity(0.045)))
+            .background(shape.fill(waiting ? Aurora.waiting.opacity(0.07) : Aurora.veil(0.045)))
             .overlay {
-                shape.strokeBorder(waiting ? Aurora.waiting.opacity(0.24) : Color.white.opacity(0.06), lineWidth: 1)
+                shape.strokeBorder(waiting ? Aurora.waiting.opacity(0.24) : Aurora.veil(0.06), lineWidth: 1)
             }
         }
         .accessibilityElement(children: .combine)

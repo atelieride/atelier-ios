@@ -49,6 +49,8 @@ struct SettingsView: View {
                     Text("Unpairing forgets the computer on this \(UIDevice.current.model). To remove this \(UIDevice.current.model) from the computer too, use Atelier › Settings › iPhone there.")
                 }
 
+                AppearanceSection()
+
                 Section {
                     Toggle(isOn: $lock.isEnabled) {
                         Label("Require \(AppLock.methodName)", systemImage: AppLock.methodSymbol)

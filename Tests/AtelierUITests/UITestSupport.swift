@@ -116,3 +116,39 @@ class AtelierUITestCase: XCTestCase {
         if rail.exists { rail.tap() } else { bar.tap() }
     }
 }
+
+/// What the screen shows, read from a screenshot: for checks on the look the app wears.
+enum ScreenPixels {
+    /// The points in a rect of the screen, every few points: the average of red, green and blue of each, 0–255.
+    static func levels(in rect: CGRect) -> [Int] {
+        let shot = XCUIScreen.main.screenshot()
+        let cg = shot.image.cgImage!
+        let scale = shot.image.scale
+        let width = cg.width, height = cg.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let context = CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
+        var levels: [Int] = []
+        for y in stride(from: Int(rect.minY * scale), to: Int(rect.maxY * scale), by: 3) {
+            for x in stride(from: Int(rect.minX * scale), to: Int(rect.maxX * scale), by: 3) {
+                guard x >= 0, y >= 0, x < width, y < height else { continue }
+                let i = (y * width + x) * 4
+                levels.append((Int(pixels[i]) + Int(pixels[i + 1]) + Int(pixels[i + 2])) / 3)
+            }
+        }
+        return levels
+    }
+}
+
+extension XCUIApplication {
+    /// How bright the screen's background is: the median of a band along the bottom edge, so a line of text or a row
+    /// that happens to lie there doesn't decide it. Under 60 on a dark theme, over 200 on a light one.
+    func backgroundLevel() -> Int {
+        let window = windows.firstMatch.frame
+        let band = ScreenPixels.levels(in: CGRect(x: window.minX, y: window.maxY - 60, width: window.width, height: 56))
+            .sorted()
+        return band.isEmpty ? 0 : band[band.count / 2]
+    }
+}

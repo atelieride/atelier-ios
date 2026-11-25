@@ -28,14 +28,21 @@ struct SnapshotProvider: TimelineProvider {
     static func entry(preview: Bool) -> SnapshotEntry {
         let store = WidgetStore.shared
         let snapshot = store?.load()
+        wear(snapshot)
         return SnapshotEntry(date: .now, snapshot: preview ? snapshot ?? WidgetFixtures.sample : snapshot,
                              requestIndex: store?.requestIndex ?? 0)
+    }
+
+    /// Widgets wear the app's colors: every widget is drawn from the snapshot just read, in this process.
+    private static func wear(_ snapshot: WidgetSnapshot?) {
+        LiveLook.shared.wear(palette: snapshot?.palette)
     }
 
     /// The stored snapshot, from now to the end of the span.
     static func entries() -> [SnapshotEntry] {
         let store = WidgetStore.shared
         let snapshot = store?.load()
+        wear(snapshot)
         let requestIndex = store?.requestIndex ?? 0
         let now = Date()
         return stride(from: 0, through: span, by: step).map { offset in

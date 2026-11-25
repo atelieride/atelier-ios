@@ -44,40 +44,43 @@ struct SessionsStack: View {
             if let id { spark.terminalOpened(id) }
         }
         .sheet(item: Binding(get: { router.sheet }, set: { router.sheet = $0 })) { sheet in
-            switch sheet {
-            case .newSession(let target):
-                if let connection = model.selectedConnection {
-                    NewSessionSheet(connection: connection, target: target) { id in
-                        router.sheet = nil
-                        arrive(id, from: target.origin)
-                    }
-                }
-            case .settings:
-                SettingsView()
-            case .usage(let current):
-                if let connection = model.selectedConnection {
-                    AccountsUsageSheet(accounts: connection.accounts, current: current)
-                }
-            case .answer(let request):
-                if let connection = model.connections[request.computer] {
-                    AnswerSheet(request: request, connection: connection) {
-                        router.sheet = nil
-                        Task {
-                            // Let the sheet go before showing the terminal.
-                            try? await Task.sleep(for: .milliseconds(350))
-                            router.openTerminal(request.session)
+            Group {
+                switch sheet {
+                case .newSession(let target):
+                    if let connection = model.selectedConnection {
+                        NewSessionSheet(connection: connection, target: target) { id in
+                            router.sheet = nil
+                            arrive(id, from: target.origin)
                         }
                     }
-                } else {
-                    // Its computer was unpaired meanwhile: nothing left to answer, so the sheet goes rather than
-                    // staying up empty.
-                    Aurora.bg1
-                        .ignoresSafeArea()
-                        .onAppear {
-                            if case .answer(let shown)? = router.sheet, shown == request { router.sheet = nil }
+                case .settings:
+                    SettingsView()
+                case .usage(let current):
+                    if let connection = model.selectedConnection {
+                        AccountsUsageSheet(accounts: connection.accounts, current: current)
+                    }
+                case .answer(let request):
+                    if let connection = model.connections[request.computer] {
+                        AnswerSheet(request: request, connection: connection) {
+                            router.sheet = nil
+                            Task {
+                                // Let the sheet go before showing the terminal.
+                                try? await Task.sleep(for: .milliseconds(350))
+                                router.openTerminal(request.session)
+                            }
                         }
+                    } else {
+                        // Its computer was unpaired meanwhile: nothing left to answer, so the sheet goes rather than
+                        // staying up empty.
+                        Aurora.bg1
+                            .ignoresSafeArea()
+                            .onAppear {
+                                if case .answer(let shown)? = router.sheet, shown == request { router.sheet = nil }
+                            }
+                    }
                 }
             }
+            .wornScheme()
         }
         // Over the list and the terminal alike: what came of an answer the sheet sent as it went.
         .overlay(alignment: .bottom) {
@@ -379,7 +382,7 @@ struct SessionsView: View {
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Aurora.onBrand)
                         .frame(width: 32, height: 32)
                         .background(Circle().fill(Aurora.brand))
                         .shadow(color: Aurora.pink.opacity(0.4), radius: 6, y: 2)
@@ -433,6 +436,7 @@ struct SessionsView: View {
                 show(Toast(symbol: "exclamationmark.triangle.fill", tint: Aurora.textError,
                            text: "\(Self.failure(naming)): \(Self.message(error))"))
             }
+            .wornScheme()
         }
         .sheet(item: $moving) { request in
             let layout = connection.layouts[request.project.id]
@@ -443,6 +447,7 @@ struct SessionsView: View {
                 show(Toast(symbol: "exclamationmark.triangle.fill", tint: Aurora.textError,
                            text: "Couldn't move: \(Self.message(error))"))
             }
+            .wornScheme()
         }
         .sensoryFeedback(.success, trigger: answers.values.filter { if case .answered = $0 { true } else { false } }.count)
     }
@@ -1353,9 +1358,10 @@ struct ConnectionPill: View {
 private struct WaitingBanner: View {
     let count: Int
 
-    private static let fill = Aurora.waiting.opacity(0.08)
-    private static let stroke = Aurora.waiting.opacity(0.3)
-    private static let look = LaunchSurfaceLook(radius: Aurora.radius, fills: [fill], stroke: stroke)
+    // Read each time: they follow the look worn.
+    private static var fill: Color { Aurora.waiting.opacity(0.08) }
+    private static var stroke: Color { Aurora.waiting.opacity(0.3) }
+    private static var look: LaunchSurfaceLook { LaunchSurfaceLook(radius: Aurora.radius, fills: [fill], stroke: stroke) }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -1576,7 +1582,7 @@ struct ToastView: View {
         .background(Capsule().fill(Aurora.bgFloat))
         .background(.ultraThinMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(Aurora.lineStrong, lineWidth: 1))
-        .shadow(color: .black.opacity(0.45), radius: 18, y: 8)
+        .shadow(color: Aurora.shade(0.45), radius: 18, y: 8)
         .padding(.horizontal, 20)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("toast")

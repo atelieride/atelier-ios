@@ -64,6 +64,8 @@ public final class ComputerConnection: Identifiable {
     public private(set) var layouts: [String: Layout] = [:]
     /// The default Claude account and the others configured in Atelier, with their limits.
     public private(set) var accounts: [Account] = []
+    /// How Atelier looks on this computer, as it last said: kept while it is away (`onLook` stores it).
+    public internal(set) var look: ComputerLook?
     /// When each session entered its section, for the order inside a section (protocol §6.5).
     public private(set) var sectionEntries: [String: SectionTracker.Entry] = [:]
     /// Whether a `state` arrived since pairing; the last one stays shown while reconnecting.
@@ -84,6 +86,8 @@ public final class ComputerConnection: Identifiable {
 
     /// Told every time the computer welcomes this device (the app registers for push notifications then).
     @ObservationIgnored public var onOnline: (@MainActor (ComputerConnection) -> Void)?
+    /// A new look arrived, to keep for the next launch.
+    @ObservationIgnored public var onLook: (@MainActor (ComputerLook) -> Void)?
 
     @ObservationIgnored private let deviceKey: Data
     @ObservationIgnored private let factory: any HostLinkFactory
@@ -276,6 +280,10 @@ public final class ComputerConnection: Identifiable {
             layouts[project] = layout
         case .usage(let accounts):
             self.accounts = accounts
+        case .look(let look):
+            guard look != self.look else { return }
+            self.look = look
+            onLook?(look)
         case .snapshot(let id, let cols, let rows, let data):
             terminals[id]?.receiveSnapshot(TerminalSize(cols: cols, rows: rows), data: data)
         case .output(let id, let data):

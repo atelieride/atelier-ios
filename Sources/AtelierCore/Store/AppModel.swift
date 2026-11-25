@@ -63,8 +63,11 @@ public final class AppModel {
     /// The APNs device token, hex; nil until the system gives one.
     public private(set) var pushToken: String?
     public private(set) var pushAuthorization: PushAuthorization = .undecided
+    /// The phone's own appearance (Settings › Appearance); off, it dresses like the computer shown.
+    public private(set) var phoneLook: PhoneLook
 
     @ObservationIgnored public let environment: AppEnvironment
+    @ObservationIgnored private let looks: LookCache
     @ObservationIgnored private var isActive = true
 
     static let selectedKey = "selectedComputer"
@@ -72,6 +75,8 @@ public final class AppModel {
 
     public init(environment: AppEnvironment) {
         self.environment = environment
+        looks = LookCache(defaults: environment.defaults)
+        phoneLook = looks.phone
         do {
             for record in try environment.vault.load() { add(record) }
         } catch {
@@ -112,6 +117,9 @@ public final class AppModel {
             self?.computerChanged(computer, deviceKey: record.deviceKey)
         }
         connection.onOnline = { [weak self] connection in self?.registerPush(on: connection) }
+        let id = record.computer.id
+        connection.look = looks.look(for: id)
+        connection.onLook = { [looks] look in looks.save(look, for: id) }
         connections[record.computer.id] = connection
         computers.removeAll { $0.id == record.computer.id }
         computers.append(record.computer)
@@ -141,6 +149,7 @@ public final class AppModel {
         connections[id]?.stop()
         connections[id] = nil
         computers.removeAll { $0.id == id }
+        looks.forget(id)
         do {
             try environment.vault.delete(id)
             try environment.pushKeys.delete(for: id)
@@ -185,6 +194,22 @@ public final class AppModel {
         selectedComputerID = record.computer.id
         environment.defaults.set(record.computer.id.uuidString, forKey: Self.selectedKey)
         connection.adopt(link, host: host)
+    }
+
+    // MARK: Look
+
+    /// What the phone wears now: its own look when customized, else the shown computer's, else Aurora.
+    public var effectiveLook: EffectiveLook {
+        EffectiveLook.resolve(computer: selectedConnection?.look, phone: phoneLook)
+    }
+
+    /// Changes the phone's own appearance, given the shown computer's look, and keeps it.
+    public func changePhoneLook(_ change: (inout PhoneLook, ComputerLook?) -> Void) {
+        var look = phoneLook
+        change(&look, selectedConnection?.look)
+        guard look != phoneLook else { return }
+        phoneLook = look
+        looks.phone = look
     }
 
     // MARK: Push notifications
@@ -236,7 +261,8 @@ public final class AppModel {
         let online = connection.status == .online
         var snapshot = WidgetSnapshot.make(
             computer: connection.computer, online: online, projects: connection.projects,
-            sessions: connection.sessions, entries: connection.sectionEntries, accounts: connection.accounts, now: now)
+            sessions: connection.sessions, entries: connection.sectionEntries, accounts: connection.accounts,
+            palette: effectiveLook.palette, now: now)
         if !online, let left = connection.leftOnlineAt { snapshot.updatedAt = min(left, now) }
         return snapshot
     }

@@ -304,3 +304,32 @@ open on the Mac, and nothing could be folded, closed or opened.
   its own setting, keeping things running where it would have asked.
 - An Atelier older than these messages answers `invalid` "This message is not one Atelier understands.": the phone
   says to update Atelier on the computer.
+
+## v1.4: the phone dresses like the computer
+
+Asked by the product owner: Atelier on the computer has eight themes and its terminal settings, and the phone always
+wore Aurora and a terminal of its own.
+
+### Goals
+
+- **By default the phone wears the shown computer's look:** its theme (light ones too), terminal colors (follow the
+  theme or always dark), terminal font, size, line height, cursor shape and blinking. Widgets wear it too.
+- **Settings › Appearance › Customize on this iPhone** picks the same things on the phone, for the phone only; turned
+  off, it follows the computer again, and turned on again it finds its choices where they were.
+
+### Decisions
+
+- Protocol §6.1 gets `look`: the theme in use, the terminal settings and every theme with its colors resolved by
+  Atelier from its own CSS tokens. The phone never drifts from the computer, and a theme added to Atelier reaches the
+  phone without an update. Each computer's last look is kept (`LookCache`), so the phone dresses like it offline.
+  Aurora stays built in (`ThemePalette.aurora`, checked equal to Atelier's by the vector tests) for pairing and for
+  computers that send no look.
+- Aurora's tokens read the look worn (`LiveLook`), an observable the views track: a change re-renders what reads it,
+  with no theme passed around, crossfading quietly (instant under Reduce Motion).
+- A light theme picked on the phone while the computer's terminals are dark keeps the phone's terminals dark by itself
+  (Claude Code paints its own colors, chosen there), saying why; picking Terminal colors by hand ends that.
+- Light terminals hold programs' colors to a 4.5 contrast, as Atelier's do. A computer's font the phone hasn't got is
+  JetBrains Mono; the phone offers JetBrains Mono, SF Mono, Menlo and Courier New.
+- Not inherited: the interface size and Reduce Motion (iOS's own settings), project colors (already the computer's).
+- The fake host sends Atelier's real look (`FakeLook`, from the vector file) wearing `-FakeHostTheme` (Aurora by
+  default) with the phone's own terminal, so the screens the other tests know stay as they were.

@@ -48,6 +48,10 @@ public final class FakeHost {
         /// rather than from the first `state`, so a UI test starts the script once it has the screen it watches,
         /// however long its launch took.
         public var scriptSignal: String?
+        /// The "Mac"'s look: Atelier's own themes (`FakeLook`), wearing this one; nil sends none, as an Atelier from
+        /// before looks. Its terminals are the phone's own, so the screens tests know stay as they were.
+        public var theme: String? = "aurora"
+        public var terminalColors: TerminalColors = .theme
         public init() {}
 
         public enum Script: String, Sendable {
@@ -143,6 +147,18 @@ public final class FakeHost {
         let accounts: [Account]
     }
 
+    /// `look`: the look's own fields beside `t`.
+    private struct LookPayload: Encodable {
+        let look: ComputerLook
+        private enum Key: String, CodingKey { case t }
+
+        func encode(to encoder: any Encoder) throws {
+            var c = encoder.container(keyedBy: Key.self)
+            try c.encode("look", forKey: .t)
+            try look.encode(to: encoder)
+        }
+    }
+
     private static func encode(_ value: some Encodable) -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
@@ -160,6 +176,28 @@ public final class FakeHost {
     }
 
     var usageJSON: String { Self.encode(UsagePayload(accounts: accounts)) }
+
+    /// The look message, when this "Mac" sends one.
+    var lookJSON: String? {
+        options.theme.map { Self.encode(LookPayload(look: Self.computerLook(theme: $0, terminalColors: options.terminalColors))) }
+    }
+
+    /// Atelier's themes as its tests write them, wearing `theme`, with the phone's own terminal.
+    public static func computerLook(theme: String, terminalColors: TerminalColors) -> ComputerLook {
+        // The file is Atelier's own message: it always decodes.
+        guard case .look(var look) = try? HostMessage.decode(Data(FakeLook.json.utf8)) else {
+            return ComputerLook(theme: "aurora", terminalColors: .theme, terminal: .phone, themes: [.aurora])
+        }
+        look.theme = theme
+        look.terminalColors = terminalColors
+        look.terminal = .phone
+        return look
+    }
+
+    /// What the phone wears with this "Mac"'s look and nothing of its own.
+    public static func look(theme: String, terminalColors: TerminalColors) -> EffectiveLook {
+        EffectiveLook.resolve(computer: computerLook(theme: theme, terminalColors: terminalColors), phone: PhoneLook())
+    }
 
     static func json(_ object: [String: Any]) -> String {
         let data = try! JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
@@ -740,6 +778,7 @@ public final class FakeHostLink: HostLink {
         deliver(host.stateJSON)
         host.stateSent()
         host.layoutsJSON.forEach(deliver)
+        if let look = host.lookJSON { deliver(look) }
         let lag = host.options.usageLag
         guard lag > .zero else { return deliver(host.usageJSON) }
         Task { [weak self] in

@@ -72,7 +72,7 @@ struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(AuroraFont.ui(17, .semibold, relativeTo: .headline))
-            .foregroundStyle(.white)
+            .foregroundStyle(Aurora.onBrand)
             .frame(maxWidth: .infinity, minHeight: 52)
             .background {
                 RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous)
@@ -241,7 +241,7 @@ struct ProjectDot: View {
         Circle()
             .fill(Aurora.projectColor(color))
             .frame(width: size, height: size)
-            .overlay(Circle().strokeBorder(.white.opacity(0.15), lineWidth: 0.5))
+            .overlay(Circle().strokeBorder(Aurora.veil(0.15), lineWidth: 0.5))
             .accessibilityHidden(true)
     }
 }

@@ -65,6 +65,13 @@ struct LaunchOptions {
     var fakeHostDueSoon = false
     var fakeHostWorkspacesEverywhere = false
     var fakeHostActivitiesOff = false
+    /// The fake "Mac"'s theme (`-FakeHostTheme <id>`, `none`: it sends no look), and its terminals always dark
+    /// (`-FakeHostTerminalsDark YES`).
+    var fakeHostTheme: String?
+    var fakeHostTerminalsDark = false
+    /// The terminal's caret never blinks (`-SteadyCaret YES`): XCTest waits for an idle app, which a blinking caret
+    /// never is. The UI tests pass it whenever a computer's look may ask for blinking.
+    var steadyCaret = false
     var linkWait = Router.linkWait
     var openLinkAtLaunch: URL?
     var runStartSessionIntent: String?
@@ -116,6 +123,9 @@ struct LaunchOptions {
         options.fakeHostDueSoon = defaults.bool(forKey: "FakeHostDueSoon")
         options.fakeHostWorkspacesEverywhere = defaults.bool(forKey: "FakeHostWorkspacesEverywhere")
         options.fakeHostActivitiesOff = defaults.bool(forKey: "FakeHostActivitiesOff")
+        options.fakeHostTheme = defaults.string(forKey: "FakeHostTheme")
+        options.fakeHostTerminalsDark = defaults.bool(forKey: "FakeHostTerminalsDark")
+        options.steadyCaret = defaults.bool(forKey: "SteadyCaret")
         if let seconds = defaults.string(forKey: "LinkWaitSeconds").flatMap(Double.init) {
             options.linkWait = .seconds(seconds)
         }
@@ -237,6 +247,8 @@ enum AppServices {
         hostOptions.dueSoon = options.fakeHostDueSoon
         hostOptions.workspacesEverywhere = options.fakeHostWorkspacesEverywhere
         hostOptions.activities = !options.fakeHostActivitiesOff
+        if let theme = options.fakeHostTheme { hostOptions.theme = theme == "none" ? nil : theme }
+        if options.fakeHostTerminalsDark { hostOptions.terminalColors = .dark }
         if let delay = options.connectDelay { hostOptions.connectDelay = .milliseconds(delay) }
         if let lag = options.usageLag { hostOptions.usageLag = .milliseconds(lag) }
         if let lag = options.createdStateLag { hostOptions.createdStateLag = .milliseconds(lag) }

@@ -2,43 +2,54 @@ import AtelierCore
 import SwiftUI
 import UIKit
 
-/// Aurora, Atelier's design system: the tokens of the desktop app's theme.css. Raw values live only here.
+/// Aurora, Atelier's design system: the tokens of the desktop app's theme.css. They read the look the app wears now
+/// (`LiveLook`): Aurora's own colors until a computer sends its look, then that look's or the phone's own. The raw
+/// values live in AtelierCore (`ThemePalette.aurora`) and in the looks computers send.
 enum Aurora {
-    // Indigo night backgrounds, darkest first.
-    static let bg0 = Color(hex: 0x08080F)
-    static let bg1 = Color(hex: 0x0D0D18)
-    static let bg2 = Color(hex: 0x10101C)
-    static let bg3 = Color(hex: 0x1B1B2E)
-    static let bgFloat = Color(red: 18 / 255, green: 18 / 255, blue: 32 / 255).opacity(0.86)
+    private static var c: LiveLook.Colors { LiveLook.shared.colors }
 
-    static let line = Color(hex: 0x22223A)
-    static let lineSoft = Color(hex: 0x1A1A2C)
-    static let lineStrong = Color(hex: 0x2E2E4A)
+    // Backgrounds, darkest first on a dark theme (lightest first on a light one).
+    static var bg0: Color { c.bg0 }
+    static var bg1: Color { c.bg1 }
+    static var bg2: Color { c.bg2 }
+    static var bg3: Color { c.bg3 }
+    static var bgFloat: Color { c.bgFloat }
 
-    static let text = Color(hex: 0xEEEDFF)
-    static let text2 = Color(hex: 0xC9C7E6)
-    static let text3 = Color(hex: 0xA3A1C4)
-    static let text4 = Color(hex: 0x646285)
-    static let textError = Color(hex: 0xFDA4AF)
-    static let link = Color(hex: 0xA5B4FC)
+    static var line: Color { c.line }
+    static var lineSoft: Color { c.lineSoft }
+    static var lineStrong: Color { c.lineStrong }
 
-    static let violet = Color(hex: 0x8B5CF6)
-    static let violetSoft = Color(hex: 0xA78BFA)
-    static let violetLight = Color(hex: 0xC4B5FD)
-    static let pink = Color(hex: 0xEC4899)
+    static var text: Color { c.text }
+    static var text2: Color { c.text2 }
+    static var text3: Color { c.text3 }
+    static var text4: Color { c.text4 }
+    static var textError: Color { c.textError }
+    static var link: Color { c.link }
+
+    /// The theme's brand pair: violet to pink in Aurora (`--violet`, `--pink`), and its softer and lighter accents
+    /// (darker ones on a light theme, where they must read on white).
+    static var violet: Color { c.violet }
+    static var violetSoft: Color { c.violetSoft }
+    static var violetLight: Color { c.violetLight }
+    static var pink: Color { c.pink }
 
     // Session states.
-    static let waiting = Color(hex: 0xFBBF24)
-    static let working = Color(hex: 0x60A5FA)
-    static let done = Color(hex: 0x34D399)
-    static let error = Color(hex: 0xFB7185)
-    /// The lighter tints of working and done: a state chip's text on its own soft fill.
-    static let workingSoft = Color(hex: 0x93C5FD)
-    static let doneSoft = Color(hex: 0x6EE7B7)
+    static var waiting: Color { c.waiting }
+    static var working: Color { c.working }
+    static var done: Color { c.done }
+    static var error: Color { c.error }
+    /// The tints of working and done for a state chip's text on its own soft fill.
+    static var workingSoft: Color { c.workingSoft }
+    static var doneSoft: Color { c.doneSoft }
+
+    /// Whether the theme worn is a light one.
+    static var isLight: Bool { c.light }
+
+    /// A veil over the background in the text's color: white on a dark theme, ink on a light one.
+    static func veil(_ opacity: Double) -> Color { c.text.opacity(opacity) }
 
     /// Project window colors `--ws-1…8`.
-    static let workspace: [Color] = [0xA78BFA, 0x5EEAD4, 0xBEF264, 0xE8A0E8, 0x818CF8, 0xFDBA74, 0x7DD3FC, 0xFDA4AF]
-        .map { Color(hex: $0) }
+    static var workspace: [Color] { c.workspace }
 
     static func projectColor(_ index: Int?) -> Color {
         guard let index, (1...8).contains(index) else { return text4 }
@@ -46,35 +57,35 @@ enum Aurora {
     }
 
     /// The Move swipe action: the indigo of `--ws-5`, apart from Rename's violet and Close's rose.
-    static let move = workspace[4]
+    static var move: Color { workspace[4] }
 
     /// Account colors `--person-1…8`.
-    static let person: [Color] = [0xB794F6, 0x4FC3D9, 0xF28FAD, 0xA3D977, 0xF2A766, 0x7CC4FF, 0xE8A0E8, 0xE6D06E]
-        .map { Color(hex: $0) }
+    static var person: [Color] { c.person }
 
     static func personColor(_ index: Int?) -> Color {
         guard let index, (1...8).contains(index) else { return text3 }
         return person[index - 1]
     }
 
-    /// A session's own color (`#RRGGBB` from the host); violet when it has none.
+    /// A session's own color (`#RRGGBB` from the host); the soft violet when it has none.
     static func sessionColor(_ hex: String?) -> Color {
         guard let hex, let rgb = RGB(hex: hex) else { return violetSoft }
         return Color(hex: rgb.value)
     }
 
-    /// A usage window's tone: violet while there is headroom, then amber from 80%, rose from 95%.
+    /// A usage window's tone: the soft violet while there is headroom, then amber from 80%, rose from 95%.
     static func usageTone(_ pct: Double) -> Color {
         pct >= 95 ? error : pct >= 80 ? waiting : violetSoft
     }
 
     /// A linked git worktree: its glyph (`--worktree`) and its name (`--worktree-text`).
-    static let worktree = Color(hex: 0x4FC3D9)
-    static let worktreeText = Color(hex: 0xBFEFF7)
+    static var worktree: Color { c.worktree }
+    static var worktreeText: Color { c.worktreeText }
 
     /// The selected row's wash (`--bg-sel`): violet at 18% to pink at 6%.
-    static let selection = LinearGradient(colors: [violet.opacity(0.18), pink.opacity(0.06)], startPoint: .leading,
-                                          endPoint: .trailing)
+    static var selection: LinearGradient {
+        LinearGradient(colors: [violet.opacity(0.18), pink.opacity(0.06)], startPoint: .leading, endPoint: .trailing)
+    }
 
     /// The dot of a connection's state: green online, amber on the way, rose a problem, grey paused.
     static func connection(_ tone: ConnectionTone) -> Color {
@@ -96,39 +107,47 @@ enum Aurora {
         }
     }
 
-    /// The context ring: violet, amber from 80%.
+    /// The context ring: the soft violet, amber from 80%.
     static func contextTone(_ pct: Double) -> Color {
         pct >= 80 ? waiting : violetSoft
     }
 
     /// The brand gradient, violet to pink at 135°.
-    static let brand = LinearGradient(colors: [violet, pink], startPoint: .topLeading, endPoint: .bottomTrailing)
-    static let brandHorizontal = LinearGradient(colors: [violet, pink], startPoint: .leading, endPoint: .trailing)
+    static var brand: LinearGradient {
+        LinearGradient(colors: [violet, pink], startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+    static var brandHorizontal: LinearGradient {
+        LinearGradient(colors: [violet, pink], startPoint: .leading, endPoint: .trailing)
+    }
 
-    /// Text and glyphs on the brand gradient.
-    static let onBrand = Color.white
+    /// Text and glyphs on the brand gradient (`--on-brand`).
+    static var onBrand: Color { c.onBrand }
+    /// Shadows and backdrops: the theme's deepest shade, stronger on a dark theme.
+    static func shade(_ opacity: Double) -> Color { c.abyss.opacity(c.light ? opacity * 0.4 : opacity) }
 
-    // Widgets: their own background whatever the wallpaper, and white veils over it.
-    /// Indigo night at 165°, bg-3 to bg-1.
-    static let widgetBackground = LinearGradient(
-        stops: [.init(color: bg3, location: 0), .init(color: bg1, location: 0.8)],
-        startPoint: UnitPoint(x: 0.37, y: 0), endPoint: UnitPoint(x: 0.63, y: 1))
+    // Widgets: their own background whatever the wallpaper, and veils over it in the text's color.
+    /// The theme's backgrounds at 165°, bg-3 to bg-1.
+    static var widgetBackground: LinearGradient {
+        LinearGradient(stops: [.init(color: bg3, location: 0), .init(color: bg1, location: 0.8)],
+                       startPoint: UnitPoint(x: 0.37, y: 0), endPoint: UnitPoint(x: 0.63, y: 1))
+    }
     /// The hairline round a widget no state tints.
-    static let widgetRim = Color.white.opacity(0.07)
+    static var widgetRim: Color { veil(0.07) }
     /// The line between a widget's count and the first in line.
-    static let widgetDivider = Color.white.opacity(0.09)
+    static var widgetDivider: Color { veil(0.09) }
     /// Quiet controls on a widget (Deny, the arrow's disc) and empty tracks.
-    static let widgetControl = Color.white.opacity(0.08)
+    static var widgetControl: Color { veil(0.08) }
     /// A shortcut's tile on a widget, and the outline of the one that asks instead (Other…).
-    static let widgetTile = Color.white.opacity(0.05)
-    static let widgetOutline = Color.white.opacity(0.10)
+    static var widgetTile: Color { veil(0.05) }
+    static var widgetOutline: Color { veil(0.10) }
     /// The well a request sits in.
-    static let widgetWell = bg0.opacity(0.45)
+    static var widgetWell: Color { c.light ? bg2.opacity(0.7) : bg0.opacity(0.45) }
     /// Under a widget in the gallery, as the Home Screen lifts it.
-    static let widgetShadow = bg0.opacity(0.6)
+    static var widgetShadow: Color { shade(0.6) }
     /// The Home Screen's corner radius for widgets (the system clips real ones itself).
     static let widgetRadius: CGFloat = 22
     /// The Debug gallery's Lock Screen: a dark wallpaper, indigo at the top to night at the bottom, and its faded clock.
+    /// The Lock Screen is the system's, whatever the theme.
     static let lockWallpaperTop = Color(hex: 0x17143A)
     static let lockWallpaperBottom = Color(hex: 0x0A0A14)
     static let lockClock = Color.white.opacity(0.28)

@@ -835,8 +835,15 @@ final class AtelierUITests: AtelierUITestCase {
         openSessions()
         element("open-settings").tap()
         waitFor(element("pair-another"))
-        XCTAssertTrue(element("notifications-state").exists)
         shot("26-settings")
+        // Further down, past Appearance: the sheet's own list, not the sessions beneath it.
+        let settings = app.collectionViews.containing(.any, identifier: "pair-another").firstMatch
+        scrollTo("notifications-state", in: settings)
+        // Opened again, Settings starts at the top and still: a swipe on a list still gliding isn't a row's swipe.
+        element("settings-done").tap()
+        waitFor(element("session-s-polish"))
+        element("open-settings").tap()
+        waitFor(element("pair-another"))
         unpairStudioMac()
         waitFor(element("welcome-enter-code"), timeout: 8)
     }

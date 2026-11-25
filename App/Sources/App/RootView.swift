@@ -29,11 +29,13 @@ struct RootView: View {
                 .environment(model)
                 .environment(router)
                 .environment(notifications)
+                .wornScheme()
         }
         .sheet(isPresented: $router.notificationIntro) {
             NotificationIntro()
                 .environment(notifications)
                 .presentationBackground(Aurora.bg0)
+                .wornScheme()
         }
         .alert(router.alert?.title ?? "",
                isPresented: Binding(get: { router.alert != nil }, set: { if !$0 { router.alert = nil } }),

@@ -24,7 +24,7 @@ struct CodeTextField: UIViewRepresentable {
         field.smartInsertDeleteType = .no
         field.textContentType = .oneTimeCode
         field.returnKeyType = .go
-        field.keyboardAppearance = .dark
+        field.keyboardAppearance = Aurora.isLight ? .light : .dark
         // The boxes draw the code; the field only takes the keys.
         field.textColor = .clear
         field.tintColor = .clear

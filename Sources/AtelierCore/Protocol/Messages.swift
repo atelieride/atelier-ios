@@ -10,6 +10,8 @@ public enum HostMessage: Sendable, Equatable {
     /// A project's sidebar arrangement; nil while Atelier has never shown it with iPhone access on.
     case layout(project: String, layout: Layout?)
     case usage(accounts: [Account])
+    /// How Atelier looks on the computer: its theme, terminals and every theme's colors (absent from earlier hosts).
+    case look(ComputerLook)
     case snapshot(id: String, cols: Int, rows: Int, data: String)
     case output(id: String, data: String)
     case size(id: String, cols: Int, rows: Int)
@@ -96,6 +98,9 @@ extension HostMessage: Decodable {
                            layout: try? c.decodeIfPresent(Layout.self, forKey: .layout))
         case "usage":
             self = .usage(accounts: (try? c.decodeIfPresent(Lossy<Account>.self, forKey: .accounts))?.items ?? [])
+        case "look":
+            // The message's own fields are the look's.
+            self = .look(try ComputerLook(from: decoder))
         case "snapshot":
             self = .snapshot(id: try c.decode(String.self, forKey: .id), cols: try c.decode(Int.self, forKey: .cols),
                              rows: try c.decode(Int.self, forKey: .rows), data: try c.decode(String.self, forKey: .data))

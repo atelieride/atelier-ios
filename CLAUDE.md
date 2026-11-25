@@ -42,6 +42,7 @@ copy of the relay's: change it there first, then here and in Atelier. Why things
 |---|---|---|
 | Core | `Sources/AtelierCore/` | No UI: pairing codes and PBKDF2 (`Pairing/`), Noise XX / XXpsk3 on CryptoKit (`Noise/`), framing and fragments (`Channel/`), the app messages (`Protocol/`), the relay socket (`Relay/`), one computer's link (`Link/`), Keychain stores (`Store/`), the in-app fake host for Debug and tests (`Fake/`). |
 | App | `App/Sources/` | SwiftUI screens: Welcome and pairing, sessions, terminal (SwiftTerm), settings; Aurora theme. |
+| Look | `Sources/AtelierCore/Look/`, `App/Sources/Theme/` | The computer's look (protocol §6.1 `look`, kept per computer in `LookCache`) and the phone's own (Settings › Appearance), resolved into palettes (`EffectiveLook`); the app wears it through `LiveLook`, which every Aurora token reads, and `LookFeed` keeps it in step with the model. |
 | Motion, core | `Sources/AtelierCore/Motion/` | No UI: the launch's timeline (`LaunchTimeline`), the mark's geometry, the spark's arc and the selector's stretch (`MotionMath.swift`), the cue book (which rows owe a state cue, `CueBook`), and whether a change was seen as it happened (`LiveChanges`). |
 | Motion, app | `App/Sources/Motion/` | The curves and the scale every duration goes through (`Motion.swift`), the Reduce Motion gate (`\.motionReduced`: opacity only), the Debug probes (`MotionProbe.swift`), the signposts (`MotionSignposts.swift`, one `MotionInterval` per moment under way), and each moment's views: the launch, entering a session, a new session's spark, state cues, sheets in depth, the split column, the selector. |
 | Notifications | `Extensions/Notifications/` | The notification service extension: opens what a computer sealed for this device (protocol §7). Links AtelierCore, embedded once in the app. |
@@ -58,6 +59,8 @@ scripts/bootstrap.sh          # pinned XcodeGen into .tools/ (checksum-verified)
 scripts/generate.sh           # the project again after a project.yml change
 scripts/test.sh               # unit + UI tests on a free test simulator (unit | ui, extra args go to xcodebuild)
 scripts/screenshots.sh        # the UI tests' screenshots into .scratch/screens/
+scripts/fake-look.sh          # Sources/AtelierCore/Fake/FakeLook.swift from Tests/Fixtures/remote-look-vectors.json
+                              # (copied from Atelier's tests/fixtures), the look the fake host sends
 scripts/push-check.sh         # a sealed push on a simulator, then a tap opens its session
 scripts/live-e2e.sh           # real relay + real hidden Atelier + this app, end to end (--link, --no-build)
 scripts/try-local.sh          # the same pieces to try by hand, Atelier visible, Claude sessions on your real
@@ -185,5 +188,15 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
   focused run is `scripts/test.sh -only-testing:AtelierUITests/<Class>/<test>`, without `ui`.
 - An animator's content closure (`phaseAnimator`, `keyframeAnimator`) runs off the main actor: a `View` helper called
   there is `nonisolated` (`reportsBreath`).
+- Aurora's tokens are live (`LiveLook`): read them in a view's body or a computed property, never into a `static let`,
+  which keeps the first theme for good.
+- A sheet keeps the color scheme it was presented with: every sheet's root calls `.wornScheme()`, or a theme changed
+  while it is open leaves its labels in the old scheme (white on a light sheet). Menu pickers keep the accent they
+  were made with: `.id(themeID)` makes them again for a new theme.
+- A UI test reads the background's brightness as the median of a band (`app.backgroundLevel()`), never one point: a
+  line of text lands on it as soon as a list grows or shrinks.
+- Debug-only switches for the look's tests (`LaunchOptions`): `-FakeHostTheme <id>` (the fake host's theme, Aurora by
+  default; `none` sends no look), `-FakeHostTerminalsDark YES`, `-SteadyCaret YES` (a computer's look may ask for a
+  blinking caret, which XCTest never sees idle: the live tests pass it too).
 - Signpost intervals of one name share one ID: a moment begun again ends the interval before first
   (`interval?.end()`, then `MotionSignposts.interval`), or Instruments pairs the wrong ends.

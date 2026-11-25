@@ -9,6 +9,8 @@ struct AtelierApp: App {
     @State private var lock: AppLock?
     /// Keeps the widgets' snapshot current; nil without an App Group container.
     @State private var widgets: WidgetFeed?
+    /// Keeps the look the app wears in step with the model.
+    @State private var looks: LookFeed?
     @State private var router = Router()
     /// A link that arrived before the app had started (the tap that launched it); only the latest is kept.
     @State private var earlyLink: URL?
@@ -21,6 +23,13 @@ struct AtelierApp: App {
         self.options = options
         // Before the first frame: the launch's timeline is scaled from it.
         Motion.scale = options.motionScale
+        AtelierTerminalView.steadyCaret = options.steadyCaret
+        #if DEBUG
+        // The gallery draws without a model: it wears the fake "Mac"'s theme itself.
+        if options.widgetGallery, let theme = options.fakeHostTheme {
+            LiveLook.shared.wear(FakeHost.look(theme: theme, terminalColors: .theme))
+        }
+        #endif
         // Decided once per process, before anything is drawn.
         _launch = State(initialValue: LaunchCoordinator(plays: AppServices.playsLaunch(options),
                                                         placementLag: .milliseconds(options.launchPlacementLag)))
@@ -64,8 +73,7 @@ struct AtelierApp: App {
             .overlay { LaunchCover(model: model, lock: lock, router: router) }
             .environment(launch)
             .modifier(MotionEnvironment(options: options))
-            .preferredColorScheme(.dark)
-            .tint(Aurora.violet)
+            .wornScheme()
         }
         .onChange(of: scenePhase) { _, phase in
             guard let model, let lock else { return }
@@ -89,6 +97,10 @@ struct AtelierApp: App {
 
     private func boot() {
         let model = AppServices.makeModel(options)
+        // Before anything is drawn from the model: its first frame already wears the computer's look.
+        let looks = LookFeed(model: model, reduceMotion: options.reduceMotion)
+        looks.start()
+        self.looks = looks
         // The model's defaults (`AppServices.defaults`): the fake host's are wiped at each launch, so a UI test's toggle
         // never outlives it.
         let lock = AppLock(defaults: model.environment.defaults, suppressed: options.disableAppLock,

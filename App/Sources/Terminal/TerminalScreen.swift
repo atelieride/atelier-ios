@@ -45,11 +45,13 @@ struct TerminalScreen: View {
                 .transition(.opacity)
             }
             ZStack {
-                Aurora.bg0
+                // The terminal's own background, so its margins and the moment before it attaches are one surface.
+                Color(LiveLook.shared.look.terminalPalette.background)
                 if let stream {
                     // One block, moved and faded, never resized: SwiftTerm keeps its size throughout.
                     ZStack {
-                        TerminalHost(stream: stream, controller: controller, keysInRail: actionRail)
+                        TerminalHost(stream: stream, controller: controller, keysInRail: actionRail,
+                                     look: LiveLook.shared.look)
                         overlays(stream)
                     }
                     .enterRise(step: terminalStep, if: partsRise)
@@ -346,7 +348,7 @@ private struct RailKey: View {
                     Image(systemName: symbol).font(.system(size: 13.5, weight: .semibold))
                 }
             }
-            .foregroundStyle(armed ? .white : tint)
+            .foregroundStyle(armed ? Aurora.onBrand : tint)
             .frame(width: TerminalRail.key, height: TerminalRail.key)
             .background { if armed { Circle().fill(Aurora.brand) } }
             .contentShape(Circle())
@@ -540,7 +542,7 @@ private struct FitBar: View {
                 Button(action: fit) {
                     Text("Fit to \(UIDevice.current.model)")
                         .font(AuroraFont.ui(14, .semibold, relativeTo: .footnote))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Aurora.onBrand)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
                         .background(Capsule().fill(Aurora.brand))
@@ -555,7 +557,7 @@ private struct FitBar: View {
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous)
                 .strokeBorder(Aurora.violetSoft.opacity(0.3), lineWidth: 1))
-            .shadow(color: .black.opacity(0.5), radius: 20, y: 10)
+            .shadow(color: Aurora.shade(0.5), radius: 20, y: 10)
             .padding(.horizontal, 12)
             .padding(.bottom, 12)
         }

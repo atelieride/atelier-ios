@@ -14,7 +14,8 @@ struct UsageBars: View {
 
     /// The bars' panel: its radius, and its paint for a launch plate landing on it.
     private static let radius: CGFloat = 12
-    private static let look = LaunchSurfaceLook(radius: radius, fills: [Aurora.bg2], stroke: Aurora.line)
+    // Read each time: it follows the look worn.
+    private static var look: LaunchSurfaceLook { LaunchSurfaceLook(radius: radius, fills: [Aurora.bg2], stroke: Aurora.line) }
 
     var body: some View {
         // Every 30 s (the times to reset count in minutes), and as each window resets, so an expired bar leaves at once.

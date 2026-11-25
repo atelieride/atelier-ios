@@ -89,19 +89,24 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
     public var projects: [Project]
     public var sessions: [Item]
     public var accounts: [Account]
+    /// The colors the app wears, so widgets wear them too; nil from an app before looks (widgets then wear Aurora).
+    public var palette: ThemePalette?
 
-    public init(computer: Computer, updatedAt: Date, projects: [Project], sessions: [Item], accounts: [Account]) {
+    public init(computer: Computer, updatedAt: Date, projects: [Project], sessions: [Item], accounts: [Account],
+                palette: ThemePalette? = nil) {
         self.computer = computer
         self.updatedAt = updatedAt
         self.projects = projects
         self.sessions = sessions
         self.accounts = accounts
+        self.palette = palette
     }
 
     /// The snapshot of what the app shows now. `entries` says when each session entered its section; a session
     /// without an entry entered it at `now`.
     public static func make(computer: PairedComputer, online: Bool, projects: [Project], sessions: [Session],
-                            entries: [String: SectionTracker.Entry], accounts: [Account], now: Date) -> WidgetSnapshot {
+                            entries: [String: SectionTracker.Entry], accounts: [Account], palette: ThemePalette? = nil,
+                            now: Date) -> WidgetSnapshot {
         let nowMs = Self.milliseconds(now)
         let items = sessions.map { session in
             Item(id: session.id, project: session.project, title: session.title, claude: session.claude,
@@ -113,7 +118,8 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
                  removed: session.cost?.removed)
         }
         return WidgetSnapshot(computer: Computer(id: computer.id, name: computer.name, online: online),
-                              updatedAt: now, projects: projects, sessions: items, accounts: accounts)
+                              updatedAt: now, projects: projects, sessions: items, accounts: accounts,
+                              palette: palette)
     }
 
     private static func milliseconds(_ date: Date) -> Double { date.timeIntervalSince1970 * 1000 }

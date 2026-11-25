@@ -79,6 +79,8 @@ struct TerminalHost: UIViewRepresentable {
     let controller: TerminalController
     /// The keys sit in the action rail: none above the keyboard.
     var keysInRail = false
+    /// The look to wear (the app's, read by the screen so a change updates this view).
+    var look: EffectiveLook = .aurora
 
     func makeCoordinator() -> Coordinator { Coordinator(stream: stream, controller: controller) }
 
@@ -90,6 +92,7 @@ struct TerminalHost: UIViewRepresentable {
 
     func updateUIView(_ container: TerminalContainerView, context: Context) {
         context.coordinator.setAccessoryShown(!keysInRail)
+        context.coordinator.wear(look)
     }
 
     static func dismantleUIView(_ container: TerminalContainerView, coordinator: Coordinator) {
@@ -109,6 +112,12 @@ struct TerminalHost: UIViewRepresentable {
         init(stream: TerminalStream, controller: TerminalController) {
             self.stream = stream
             self.controller = controller
+        }
+
+        /// Dresses the terminal and its keys in `look`.
+        func wear(_ look: EffectiveLook) {
+            container?.wear(look)
+            accessory?.wear(look.palette)
         }
 
         func attach(to container: TerminalContainerView) {
@@ -226,9 +235,21 @@ final class TerminalContainerView: UIView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = UIColor(hex: 0x08080F)
+        backgroundColor = UIColor(LiveLook.shared.look.terminalPalette.background)
         clipsToBounds = true
         addSubview(terminalView)
+    }
+
+    /// Wears `look`: the margins in the terminal's background, and the terminal laid out again when its cells
+    /// changed size (a new font, size or line height).
+    func wear(_ look: EffectiveLook) {
+        let before = terminalView.applied?.terminal
+        backgroundColor = UIColor(look.terminalPalette.background)
+        terminalView.apply(look)
+        let after = look.terminal
+        if before?.font != after.font || before?.size != after.size || before?.lineHeight != after.lineHeight {
+            setNeedsLayout()
+        }
     }
 
     @available(*, unavailable)

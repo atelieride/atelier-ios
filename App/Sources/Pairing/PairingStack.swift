@@ -111,7 +111,7 @@ struct WelcomeView: View {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text("\(number)")
                     .font(AuroraFont.mono(13, .bold, relativeTo: .footnote))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Aurora.onBrand)
                     .frame(width: 24, height: 24)
                     .background(Circle().fill(Aurora.brand))
                     .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 7 }

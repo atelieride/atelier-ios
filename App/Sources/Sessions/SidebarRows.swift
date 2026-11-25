@@ -620,9 +620,10 @@ struct PermissionBar: View {
     var launchSurface = false
     let answer: (PermissionChoice) -> Void
 
-    private static let fill = Aurora.bg0.opacity(0.55)
-    private static let stroke = Aurora.waiting.opacity(0.22)
-    private static let look = LaunchSurfaceLook(radius: Aurora.radius, fills: [fill], stroke: stroke)
+    // Read each time: they follow the look worn.
+    private static var fill: Color { Aurora.bg0.opacity(0.55) }
+    private static var stroke: Color { Aurora.waiting.opacity(0.22) }
+    private static var look: LaunchSurfaceLook { LaunchSurfaceLook(radius: Aurora.radius, fills: [fill], stroke: stroke) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -958,7 +959,7 @@ struct SmallButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(AuroraFont.ui(14, .semibold, relativeTo: .subheadline))
-            .foregroundStyle(kind == .primary ? .white : kind == .tinted ? Aurora.violetLight : Aurora.text)
+            .foregroundStyle(kind == .primary ? Aurora.onBrand : kind == .tinted ? Aurora.violetLight : Aurora.text)
             .padding(.horizontal, 14)
             .frame(minHeight: 34)
             .background {

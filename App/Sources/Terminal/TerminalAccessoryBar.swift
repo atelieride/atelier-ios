@@ -1,3 +1,4 @@
+import AtelierCore
 import SwiftTerm
 import UIKit
 
@@ -9,12 +10,14 @@ final class TerminalAccessoryBar: UIInputView {
     private var ctrlButton: UIButton?
     private var repeatTimer: Timer?
     private let haptics = UIImpactFeedbackGenerator(style: .light)
+    /// The colors the keys wear: the look the app wears.
+    private var palette = LiveLook.shared.look.palette
 
     init(terminal: AtelierTerminalView) {
         self.terminal = terminal
         super.init(frame: CGRect(x: 0, y: 0, width: 390, height: 50), inputViewStyle: .default)
         allowsSelfSizing = true
-        backgroundColor = UIColor(hex: 0x0D0D18)
+        backgroundColor = UIColor(palette.bg1)
         build()
         NotificationCenter.default.addObserver(self, selector: #selector(controlReset),
                                                name: .terminalViewControlModifierReset, object: terminal)
@@ -25,9 +28,19 @@ final class TerminalAccessoryBar: UIInputView {
 
     override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: 50) }
 
+    /// Wears another look: the keys are made again in its colors.
+    func wear(_ palette: ThemePalette) {
+        guard palette != self.palette else { return }
+        self.palette = palette
+        backgroundColor = UIColor(palette.bg1)
+        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        subviews.forEach { $0.removeFromSuperview() }
+        build()
+    }
+
     private func build() {
         let hairline = UIView()
-        hairline.backgroundColor = UIColor(hex: 0x22223A)
+        hairline.backgroundColor = UIColor(palette.line)
         hairline.translatesAutoresizingMaskIntoConstraints = false
         addSubview(hairline)
 
@@ -77,9 +90,9 @@ final class TerminalAccessoryBar: UIInputView {
 
     private func baseConfiguration() -> UIButton.Configuration {
         var configuration = UIButton.Configuration.filled()
-        configuration.baseBackgroundColor = UIColor(hex: 0x1B1B2E)
-        configuration.baseForegroundColor = UIColor(hex: 0xC9C7E6)
-        configuration.background.strokeColor = UIColor(hex: 0x2E2E4A)
+        configuration.baseBackgroundColor = UIColor(palette.bg3)
+        configuration.baseForegroundColor = UIColor(palette.text2)
+        configuration.background.strokeColor = UIColor(palette.lineStrong)
         configuration.background.strokeWidth = 1
         configuration.cornerStyle = .fixed
         configuration.background.cornerRadius = 8
@@ -143,8 +156,8 @@ final class TerminalAccessoryBar: UIInputView {
         configuration.displayMode = .iconOnly
         configuration.cornerStyle = .fixed
         configuration.cornerRadius = 8
-        configuration.baseBackgroundColor = UIColor(hex: 0x1B1B2E)
-        configuration.baseForegroundColor = UIColor(hex: 0xC9C7E6)
+        configuration.baseBackgroundColor = UIColor(palette.bg3)
+        configuration.baseForegroundColor = UIColor(palette.text2)
         let control = UIPasteControl(configuration: configuration)
         control.target = terminal
         control.accessibilityIdentifier = "key-paste"
@@ -158,9 +171,9 @@ final class TerminalAccessoryBar: UIInputView {
     private func styleCtrl() {
         guard let button = ctrlButton, var configuration = button.configuration else { return }
         let armed = terminal?.controlModifier ?? false
-        configuration.baseBackgroundColor = armed ? UIColor(hex: 0x8B5CF6) : UIColor(hex: 0x1B1B2E)
-        configuration.baseForegroundColor = armed ? .white : UIColor(hex: 0xC9C7E6)
-        configuration.background.strokeColor = armed ? UIColor(hex: 0xA78BFA) : UIColor(hex: 0x2E2E4A)
+        configuration.baseBackgroundColor = UIColor(armed ? palette.violet : palette.bg3)
+        configuration.baseForegroundColor = UIColor(armed ? palette.onBrand : palette.text2)
+        configuration.background.strokeColor = UIColor(armed ? palette.violetSoft : palette.lineStrong)
         button.configuration = configuration
         button.accessibilityValue = armed ? "on" : "off"
     }

@@ -126,7 +126,7 @@ struct LiquidSegmented<Value: Hashable>: View {
         return Button { selection = segment.value } label: {
             Label(segment.title, systemImage: segment.symbol)
                 .font(AuroraFont.ui(15, .semibold, relativeTo: .subheadline))
-                .foregroundStyle(selected ? .white : Aurora.text3)
+                .foregroundStyle(selected ? Aurora.onBrand : Aurora.text3)
                 .animation(Motion.standard(reduced ? LiquidTiming.dissolve : LiquidTiming.stretch), value: selected)
                 .frame(maxWidth: .infinity, minHeight: 40)
                 .contentShape(Rectangle())

@@ -51,7 +51,8 @@ final class AtelierLiveTests: XCTestCase {
 
         app = XCUIApplication()
         // The real app (Keychain, relay, no fake host, notifications as shipped); no Face ID prompt in the way.
-        app.launchArguments = ["-DisableAppLock", "YES", "-LaunchAnimation", "NO"]
+        // Atelier's terminals blink by default: a blinking caret never lets XCTest find the app idle.
+        app.launchArguments = ["-DisableAppLock", "YES", "-LaunchAnimation", "NO", "-SteadyCaret", "YES"]
         app.launch()
         waitFor(element("welcome-enter-code"), timeout: 60)
 
@@ -109,6 +110,8 @@ final class AtelierLiveTests: XCTestCase {
         scrollToTop()
         waitUntil(timeout: 30, { self.element("usage-summary").exists && self.element("usage-summary").label.contains("42 percent") },
                   "no usage: \(element("usage-summary").exists ? element("usage-summary").label : "none")")
+        // Atelier wears Daylight there: the phone dresses like it.
+        waitUntil(timeout: 30, { self.app.backgroundLevel() > 200 }, "the phone isn't in the computer's Daylight")
         shot("phone-4-sidebar")
         mark("phone-sidebar")
         waitForMac("sidebar")

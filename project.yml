@@ -147,8 +147,9 @@ targets:
       - path: Extensions/Widgets
         excludes:
           - "*.plist"
-      # Aurora's tokens and fonts, without the rest of the app.
+      # Aurora's tokens, the look they read and the fonts, without the rest of the app.
       - path: App/Sources/Theme/Aurora.swift
+      - path: App/Sources/Theme/LiveLook.swift
       - path: App/Resources/Fonts
     dependencies:
       # Embedded once, in the app; the extension finds it there.
