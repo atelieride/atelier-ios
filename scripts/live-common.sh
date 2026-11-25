@@ -19,21 +19,70 @@ find_relay() {
   [[ -x "$RELAY_DIR/node_modules/.bin/wrangler" ]] || fail "The relay's dependencies are missing: run npm install in $RELAY_DIR."
 }
 
-# The Atelier checkout with iPhone access: ATELIER_DIR, else ../atelier, else its iphone-remote worktree (where the
-# feature lives until it is merged).
+# Atelier's repository, next to this one. The live scripts only fetch its origin and keep a worktree of their own in
+# it: its checked-out branch, its working tree, its other worktrees and its branches are never touched.
+ATELIER_REPO="$IOS_DIR/../atelier"
+# That worktree: Atelier's origin/main, detached, with node_modules of its own. Kept between runs as a cache: each run
+# fetches, moves it to the new origin/main and runs npm ci again only when package-lock.json changed. To free the
+# space: git -C ../atelier worktree remove --force <this checkout>/.scratch/live-atelier
+LIVE_ATELIER="$IOS_DIR/.scratch/live-atelier"
+
+# The Atelier checkout the live scripts run: ATELIER_DIR when set (an Atelier branch not merged yet), else Atelier's
+# current origin/main in LIVE_ATELIER. Never the checkout next to this one as it is: whatever branch it is on.
 find_atelier() {
-  local candidate
-  if [[ -n "${ATELIER_DIR:-}" ]]; then
-    candidate="$ATELIER_DIR"
-  else
-    for candidate in "$IOS_DIR/../atelier" "$IOS_DIR/../atelier/.claude/worktrees/iphone-remote"; do
-      [[ -f "$candidate/tests/e2e/iphone-live.manual.ts" ]] && break
-    done
+  if [[ -z "${ATELIER_DIR:-}" ]]; then
+    live_atelier
+    return
   fi
-  [[ -f "$candidate/tests/e2e/iphone-live.manual.ts" ]] \
-    || fail "No Atelier checkout with iPhone access found (looked at $candidate; set ATELIER_DIR)."
-  ATELIER_DIR="$(cd "$candidate" && pwd)"
+  [[ -f "$ATELIER_DIR/tests/e2e/iphone-live.manual.ts" ]] || fail "No Atelier checkout with iPhone access at $ATELIER_DIR."
+  ATELIER_DIR="$(cd "$ATELIER_DIR" && pwd)"
   [[ -d "$ATELIER_DIR/node_modules" ]] || fail "Atelier's dependencies are missing: run npm install in $ATELIER_DIR."
+}
+
+# Fetches Atelier's origin, brings LIVE_ATELIER to origin/main (made again when it is missing or broken), installs its
+# dependencies when they changed, and sets ATELIER_DIR to it.
+live_atelier() {
+  local repo common top lock installed log="$IOS_DIR/.scratch/live-atelier-npm.log"
+  git -C "$ATELIER_REPO" rev-parse --git-dir >/dev/null 2>&1 \
+    || fail "No Atelier repository at $ATELIER_REPO (or set ATELIER_DIR to an Atelier checkout)."
+  repo="$(cd "$ATELIER_REPO" && pwd)"
+  common="$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)"
+  say "Fetching Atelier's origin/main…"
+  git -C "$repo" fetch --quiet origin main || say "Couldn't fetch: Atelier's origin/main as last fetched."
+  git -C "$repo" rev-parse --verify --quiet 'origin/main^{commit}' >/dev/null || fail "Atelier's repository has no origin/main."
+
+  # Ours only while it is the top of a worktree of that repository; anything else there (a folder left half made, a
+  # worktree whose registration has gone, one that can't move to origin/main) is made again. Whatever changed in its
+  # tracked files goes: nobody works in it.
+  if [[ -e "$LIVE_ATELIER" ]]; then
+    top="$(cd "$LIVE_ATELIER" && pwd -P)"
+    if [[ "$(git -C "$LIVE_ATELIER" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)" != "$common" \
+          || "$(git -C "$LIVE_ATELIER" rev-parse --show-toplevel 2>/dev/null || true)" != "$top" ]] \
+       || ! git -C "$LIVE_ATELIER" checkout --quiet --force --detach origin/main; then
+      say "Atelier's checkout in $LIVE_ATELIER is broken: making it again."
+      rm -rf "$LIVE_ATELIER"
+    fi
+  fi
+  if [[ ! -e "$LIVE_ATELIER" ]]; then
+    mkdir -p "$(dirname "$LIVE_ATELIER")"
+    # --force: the path may still be registered from a run whose folder has gone since.
+    git -C "$repo" worktree add --quiet --force --detach "$LIVE_ATELIER" origin/main \
+      || fail "Couldn't add Atelier's checkout at $LIVE_ATELIER."
+  fi
+  [[ -f "$LIVE_ATELIER/tests/e2e/iphone-live.manual.ts" ]] || fail "Atelier's origin/main has no iPhone access."
+
+  # The stamp lives in node_modules: one npm ci removed, or left half done, installs again.
+  lock="$(shasum -a 256 "$LIVE_ATELIER/package-lock.json" | cut -d' ' -f1)"
+  installed="$(cat "$LIVE_ATELIER/node_modules/.live-atelier-lock" 2>/dev/null || true)"
+  if [[ "$lock" != "$installed" ]]; then
+    say "Installing Atelier's dependencies (npm ci, log: $log)…"
+    # Electron fetches its binary on first use: here, rather than in the middle of a test.
+    (cd "$LIVE_ATELIER" && npm ci && node -e 'require("electron")') >"$log" 2>&1 \
+      || { tail -30 "$log" >&2; fail "Atelier's npm ci failed (log: $log)."; }
+    printf '%s\n' "$lock" >"$LIVE_ATELIER/node_modules/.live-atelier-lock"
+  fi
+  ATELIER_DIR="$LIVE_ATELIER"
+  say "Atelier's origin/main: $(git -C "$LIVE_ATELIER" log -1 --format='%h %s')"
 }
 
 simulator_boot() {

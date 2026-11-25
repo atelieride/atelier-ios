@@ -17,7 +17,9 @@
 #   scripts/live-e2e.sh              pair by typing the code
 #   scripts/live-e2e.sh --link       pair by the QR code's link instead
 #   scripts/live-e2e.sh --no-build   reuse the last builds (Atelier's out/, the app's build/DerivedData)
-# The other checkouts: RELAY_DIR (default ../atelier-relay) and ATELIER_DIR (see scripts/live-common.sh).
+# The other checkouts: RELAY_DIR (default ../atelier-relay); Atelier is its current origin/main, a worktree of
+# ../atelier kept in .scratch/live-atelier between runs (fetched each run, npm ci only when its package-lock.json
+# changed), unless ATELIER_DIR names another checkout (see scripts/live-common.sh).
 set -euo pipefail
 
 source "$(dirname "$0")/live-common.sh"

@@ -27,7 +27,9 @@
 #                                    on your account (--real-claude, the default, is still accepted)
 #   scripts/try-local.sh --hidden    everything as above, but nothing on screen (Atelier's window stays hidden, the
 #                                    simulator isn't shown): to check this script itself
-# The other checkouts: RELAY_DIR (default ../atelier-relay) and ATELIER_DIR (see scripts/live-common.sh).
+# The other checkouts: RELAY_DIR (default ../atelier-relay); Atelier is its current origin/main, a worktree of
+# ../atelier kept in .scratch/live-atelier between runs (fetched each run, npm ci only when its package-lock.json
+# changed), unless ATELIER_DIR names another checkout (see scripts/live-common.sh).
 set -euo pipefail
 
 source "$(dirname "$0")/live-common.sh"

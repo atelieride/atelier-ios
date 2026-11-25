@@ -74,8 +74,12 @@ scripts/motion-perf.sh        # the motion's hitches per moment on your iPhone, 
                               # says what it would do
 ```
 
-The live scripts find `../atelier-relay` and Atelier's iPhone worktree by themselves (`RELAY_DIR`, `ATELIER_DIR`
-override them), stop everything they started on exit or Ctrl+C, and leave screenshots in `.scratch/live/`.
+The live scripts find `../atelier-relay` by themselves (`RELAY_DIR` overrides it) and run Atelier's current
+`origin/main`: they fetch `origin` in `../atelier` and keep a detached worktree of it in `.scratch/live-atelier` as a
+cache (moved to the new `origin/main` each run, `npm ci` only when `package-lock.json` changed, made again when broken;
+`git -C ../atelier worktree remove --force .scratch/live-atelier`, from this checkout, frees it). `../atelier` itself
+is the owner's checkout: never its branch or working tree. `ATELIER_DIR` runs another checkout instead (an Atelier
+branch not merged yet). They stop everything they started on exit or Ctrl+C, and leave screenshots in `.scratch/live/`.
 `try-local.sh --device` (implies `--lan`) builds for a real iPhone signed for the team in `Config/Local.xcconfig`
 (copy the example, set `DEVELOPMENT_TEAM`), installs and opens it with `devicectl`, and leaves it there on Ctrl+C.
 `motion-perf.sh --device` is the second way onto a device: the Debug app compiled with `-O` (the fake host stays, the
