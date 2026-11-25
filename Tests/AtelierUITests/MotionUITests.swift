@@ -1627,6 +1627,36 @@ final class MotionUITests: AtelierUITestCase {
         waitUntil({ self.element("terminal-detail").label.contains("Has a question") }, "the bar doesn't show the wait")
     }
 
+    /// Beside the list, a session starting to wait while its terminal is open: the session bar shows no avatar there
+    /// (its title is the navigation bar's), so its state dot breathes twice, as on a phone; no ring breathes in it.
+    func testTheSplitSessionBarsDotBreathesTwice() {
+        // Four times slower: each of the dot's pulses lasts 6.4 s. The session asks 3 s after the script starts, once
+        // its terminal is open beside the list: opened upright (the landscape list is too short to scroll to it
+        // surely), then turned on its side.
+        launchStates(scale: 4, delay: 1000, extra: ["-ForceSplit", "YES"])
+        scrollOnScreen("session-s-limits").tap()
+        let bar = element("session-bar")
+        waitFor(bar)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        waitUntil(timeout: 10, { self.element("open-settings").isHittable && bar.exists }, "no split")
+        waitUntil(timeout: 15, { self.movingProbes.count == 0 }, "the terminal never settled beside the list")
+        startScript()
+        let counted = breaths(of: "motion-dot-breath", within: 20) { _ in shot("motion-47-split-bar-dot-breath") }
+        XCTAssertNotNil(counted, "the bar's dot never breathed beside the list")
+        XCTAssertEqual(counted?.highest, 2, "the bar's dot didn't breathe twice")
+        for look in counted?.looks ?? [] {
+            guard let column = look["session-bar"]?.first?.frame else { continue }
+            for dot in look["motion-dot-breath"] ?? [] {
+                XCTAssertTrue(column.contains(CGPoint(x: dot.frame.midX, y: dot.frame.midY)),
+                              "a dot breathed at \(dot.frame), outside the bar at \(column)")
+            }
+            for ring in look["motion-ring-breath"] ?? [] {
+                XCTAssertFalse(column.contains(CGPoint(x: ring.frame.midX, y: ring.frame.midY)),
+                               "a ring breathed in the bar, at \(ring.frame)")
+            }
+        }
+    }
+
     /// On a phone, a session starting to wait while its terminal is open: the session bar's state dot breathes
     /// twice, and the bar's cue lasts as long as those two pulses, not the avatar's longer breaths.
     func testTheSessionBarsDotBreathesTwice() {
