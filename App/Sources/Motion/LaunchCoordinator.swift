@@ -245,7 +245,8 @@ final class LaunchCoordinator {
         end()
     }
 
-    /// Navigation during the launch (a link, a notification, a session opened): it ends at once.
+    /// Navigation during the launch (a link, a notification, a session opened), or the app sent to the background:
+    /// it ends at once.
     func cut() {
         end()
     }

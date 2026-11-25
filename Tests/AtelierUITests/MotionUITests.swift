@@ -361,6 +361,47 @@ final class MotionUITests: AtelierUITestCase {
                       "the Mac answered before the launch left: \(element("connection-status").label)")
     }
 
+    /// The fake computer's id, so a link can name it.
+    private let computer = "6F9619FF-8B86-D011-B42D-00C04FC964FF"
+
+    /// A link that launches the app (a widget's or a notification's tap) opens its session as the app starts: the
+    /// launch, playing from the first frame, ends as the terminal comes rather than playing on over it.
+    func testALinkAtLaunchEndsTheLaunch() {
+        // Twenty times slower, the launch would last over 30 s.
+        launchAnimated(extra: ["-MotionScale", "20", "-FakeHostComputerID", computer,
+                               "-OpenLinkAtLaunch", "atelier://open?c=\(computer)&s=s-refactor"])
+        waitFor(element("terminal"), timeout: 10)
+        waitUntil(timeout: 3, { !self.element("motion-launch").exists }, "the launch played on over the terminal")
+        XCTAssertTrue(element("terminal-title").label.contains("Refactor the sidebar"), "not the link's session")
+    }
+
+    /// A link that launches the app onto a sheet (New session with no project, from a widget's "Other…"): the launch
+    /// ends as the sheet comes.
+    func testASheetAtLaunchEndsTheLaunch() {
+        // Twenty times slower, the launch would last over 30 s.
+        launchAnimated(extra: ["-MotionScale", "20", "-FakeHostComputerID", computer,
+                               "-OpenLinkAtLaunch", "atelier://new?c=\(computer)&k=claude"])
+        waitFor(element("new-session-start"), timeout: 10)
+        waitUntil(timeout: 3, { !self.element("motion-launch").exists }, "the launch played on over the sheet")
+    }
+
+    /// Away in the middle of the launch (Home pressed while the finished mark waits for the computer), then back: the
+    /// app shows as it is, and the launch neither carries on nor plays again.
+    func testBackFromTheBackgroundMidLaunchShowsTheApp() {
+        // Twenty times slower: the mark is done 12 s in and waits, unsigned, for the computer, which answers 30 s in
+        // (the cap comes at 60 s).
+        launchAnimated(extra: ["-MotionScale", "20", "-FakeHostConnectDelay", "30000"])
+        waitFor(element("motion-launch"), timeout: 2)
+        waitUntil(timeout: 20, { !self.element("motion-signpost-launch").exists }, "the mark never finished")
+        XCTAssertTrue(element("motion-launch").exists, "the launch was over before the mark waited")
+        XCUIDevice.shared.press(.home)
+        RunLoop.current.run(until: Date().addingTimeInterval(2))
+        app.activate()
+        waitUntil(timeout: 3, { !self.element("motion-launch").exists }, "the launch was still up on the way back")
+        expectAbsent("motion-launch", for: 3)
+        XCTAssertTrue(element("computer-name").exists, "the app beneath isn't there")
+    }
+
     func testNavigationDuringTheLaunchEndsIt() {
         // Twenty times slower, the launch would last over 30 s: gone within 3 s of the link, the link ended it.
         launchAnimated(extra: ["-MotionScale", "20"])

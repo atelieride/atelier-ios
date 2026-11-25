@@ -14,6 +14,7 @@ struct LaunchOverlay: View {
 
     @Environment(LaunchCoordinator.self) private var launch
     @Environment(\.motionReduced) private var reduced
+    @Environment(\.scenePhase) private var scenePhase
 
     private enum Stage { case hidden, home, landed }
 
@@ -86,6 +87,10 @@ struct LaunchOverlay: View {
         .onChange(of: router.pairingAnother) { launch.cut() }
         .onChange(of: router.onboardingPath) { launch.cut() }
         .onChange(of: router.alert) { launch.cut() }
+        // Gone to the background mid-launch, the app comes back as it is: the launch neither carries on nor replays.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { launch.cut() }
+        }
     }
 
     private var isFading: Bool {
