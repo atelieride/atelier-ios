@@ -179,6 +179,8 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
 - A snapshot gives an element inside a list cell's content the cell's frame (an element in a row background comes back
   exact), and while a row's other parts are hidden (the launch's rise) even a query can answer with the cell: read
   such a frame by query once every part shows.
+- A screenshot's pixels over a list row are read inside its margins (`frame.insetBy(dx: 16, dy: 0)`): after a swipe the
+  scroll indicator still shows over the cell's trailing edge, and a hidden row reads as a bright one.
 - `scripts/test.sh ui` adds `-only-testing:AtelierUITests`, which xcodebuild unions with any other `-only-testing`: a
   focused run is `scripts/test.sh -only-testing:AtelierUITests/<Class>/<test>`, without `ui`.
 - An animator's content closure (`phaseAnimator`, `keyframeAnimator`) runs off the main actor: a `View` helper called
