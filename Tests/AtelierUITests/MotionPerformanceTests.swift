@@ -205,10 +205,12 @@ final class MotionPerformanceTests: XCTestCase {
         return options
     }
 
-    /// The probes of moments under way (`-ExposeMotion`): all but `motion-lit`, which marks a lit row at rest too.
+    /// The probes of moments under way (`-ExposeMotion`): all but the ones that mark something at rest, `motion-lit`
+    /// (a lit row) and `motion-surface-…` (a surface a launch plate landed on, there until the app quits).
     private var moving: XCUIElementQuery {
         app.descendants(matching: .any)
-            .matching(NSPredicate(format: "identifier BEGINSWITH 'motion-' AND identifier != 'motion-lit'"))
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'motion-' AND identifier != 'motion-lit'"
+                + " AND NOT (identifier BEGINSWITH 'motion-surface-')"))
     }
 
     /// Lets the moment play `seconds` untouched (answering a query mid-animation costs the app frames), then waits
