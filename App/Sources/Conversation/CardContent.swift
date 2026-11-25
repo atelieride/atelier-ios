@@ -42,12 +42,21 @@ struct CardContent: Equatable {
             guard let entry, case .tool(let call) = entry.body else {
                 return ("Claude asks for permission", .rows(screen.rows), [:])
             }
-            if call.tool == "Bash", let command = call.target {
+            if call.tool == "Bash" {
+                // Without the command there is nothing to show but the dialog's own rows.
+                guard let command = call.target, !command.isEmpty else {
+                    return ("Claude wants to run a command", .rows(screen.rows), [:])
+                }
                 return ("Claude wants to run a command", .command(command), [:])
             }
-            if ToolLook.isEdit(call) || call.tool == "Write" {
+            if ToolLook.isEdit(call) {
                 return ("Claude wants to make an edit",
                         .edit(file: call.target, diff: call.detail.map(ToolLook.diff) ?? []), [:])
+            }
+            if ToolLook.isWrite(call) {
+                // A write's detail is the new file, not a diff: every line is shown as added.
+                return ("Claude wants to make an edit",
+                        .edit(file: call.target, diff: call.detail.map(ToolLook.additions) ?? []), [:])
             }
             return ("Claude wants to use \(call.tool)", .tool(name: call.tool, target: call.target), [:])
         case .plan:

@@ -77,8 +77,14 @@ enum ToolLook {
         terminalStyle && isEdit(tool) ? "Update" : tool.tool
     }
 
+    /// An edit of part of a file: its detail is a diff. A Write is not one (its name stays "Write" in both styles,
+    /// its detail is the whole new content); `isWrite` tells it apart.
     static func isEdit(_ tool: ToolCall) -> Bool {
         tool.tool == "Edit" || tool.tool == "MultiEdit"
+    }
+
+    static func isWrite(_ tool: ToolCall) -> Bool {
+        tool.tool == "Write"
     }
 
     /// A unified diff's lines: `@@` hunk headers, `+` and `-` lines, everything else context (its one leading space
@@ -86,12 +92,36 @@ enum ToolLook {
     static func diff(_ detail: String) -> [DiffLine] {
         var lines = detail.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         if lines.last == "" { lines.removeLast() }
-        return lines.map { line in
-            if line.hasPrefix("@@") { return DiffLine(kind: .hunk, text: line) }
-            if line.hasPrefix("+") { return DiffLine(kind: .added, text: String(line.dropFirst())) }
-            if line.hasPrefix("-") { return DiffLine(kind: .removed, text: String(line.dropFirst())) }
-            return DiffLine(kind: .context, text: line.hasPrefix(" ") ? String(line.dropFirst()) : line)
+        var result: [DiffLine] = []
+        var seenHunk = false
+        for (index, line) in lines.enumerated() {
+            if line.hasPrefix("@@") {
+                seenHunk = true
+                result.append(DiffLine(kind: .hunk, text: line))
+            } else if line.hasPrefix("\\") {
+                // "\ No newline at end of file" says something about the line above, not a line of the file.
+                continue
+            } else if !seenHunk, line.hasPrefix("--- "), index + 1 < lines.count, lines[index + 1].hasPrefix("+++ ") {
+                continue
+            } else if !seenHunk, line.hasPrefix("+++ "), index > 0, lines[index - 1].hasPrefix("--- ") {
+                // The file headers of a unified diff, before its first hunk.
+                continue
+            } else if line.hasPrefix("+") {
+                result.append(DiffLine(kind: .added, text: String(line.dropFirst())))
+            } else if line.hasPrefix("-") {
+                result.append(DiffLine(kind: .removed, text: String(line.dropFirst())))
+            } else {
+                result.append(DiffLine(kind: .context, text: line.hasPrefix(" ") ? String(line.dropFirst()) : line))
+            }
         }
+        return result
+    }
+
+    /// New content shown whole: every line added.
+    static func additions(_ content: String) -> [DiffLine] {
+        var lines = content.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        if lines.last == "" { lines.removeLast() }
+        return lines.map { DiffLine(kind: .added, text: $0) }
     }
 
     /// The additions and removals of an edit's summary ("+3 −1"; the minus is U+2212 or a hyphen).
@@ -119,8 +149,11 @@ enum ToolLook {
             guard let detail = tool.detail else { return summary }
             var lines = detail.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
             while lines.last == "" { lines.removeLast() }
+            // A leading blank line says nothing: start at the first line with something in it.
+            while lines.first?.trimmingCharacters(in: .whitespaces).isEmpty == true { lines.removeFirst() }
             guard let first = lines.first else { return summary }
-            return lines.count > 1 ? "\(first) \u{2026} +\(lines.count - 1) lines" : first
+            let more = lines.count - 1
+            return more > 0 ? "\(first) \u{2026} +\(more) \(more == 1 ? "line" : "lines")" : first
         default: return summary
         }
     }

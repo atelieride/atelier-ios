@@ -57,6 +57,18 @@ struct ConversationRowsTests {
         #expect(ToolLook.counts("12 lines") == nil)
     }
 
+    @Test("a unified diff's file headers and no-newline note are not lines")
+    func diffNoise() {
+        let text = "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-old\n\\ No newline at end of file\n+new"
+        #expect(ToolLook.diff(text) == [
+            DiffLine(kind: .hunk, text: "@@ -1 +1 @@"), DiffLine(kind: .removed, text: "old"),
+            DiffLine(kind: .added, text: "new"),
+        ])
+        #expect(ToolLook.diff("-- a comment\n+b") == [
+            DiffLine(kind: .removed, text: "- a comment"), DiffLine(kind: .added, text: "b"),
+        ])
+    }
+
     @Test("tool names per style")
     func names() {
         #expect(ToolLook.name(tool("Edit"), terminalStyle: true) == "Update")
@@ -76,6 +88,8 @@ struct ConversationRowsTests {
         #expect(ToolLook.terminalResult(tool("Glob", "1 file")) == "Found 1 file")
         #expect(ToolLook.terminalResult(tool("Bash", "1 line", detail: "hello.txt")) == "hello.txt")
         #expect(ToolLook.terminalResult(tool("Bash", "5 lines", detail: "a\nb\nc\nd\ne")) == "a \u{2026} +4 lines")
+        #expect(ToolLook.terminalResult(tool("Bash", "3 lines", detail: "\n\nfirst\nsecond")) == "first \u{2026} +1 line")
+        #expect(ToolLook.terminalResult(tool("Bash", "4 lines", detail: "\nfirst\nsecond\nthird")) == "first \u{2026} +2 lines")
         #expect(ToolLook.terminalResult(tool("Bash", "No output")) == "No output")
         #expect(ToolLook.terminalResult(tool("Bash", "Rejected", status: .error)) == "Rejected")
         #expect(ToolLook.terminalResult(tool("ExitPlanMode", "Approved")) == "Approved")
