@@ -2,10 +2,13 @@
 import CryptoKit
 import Foundation
 import notify
+import Observation
 
 /// An Atelier that lives inside the app (Debug builds only): it speaks the protocol's application layer (§6) so
 /// UI tests, previews and demos run without a relay or a computer. Messages still go through the JSON coding of
-/// the real ones. The world is fictional (`FakeWorld`), and holds one of everything the sidebar can show.
+/// the real ones. The world is fictional (`FakeWorld`), and holds one of everything the sidebar can show. Its Claude
+/// sessions are conversations too (`FakeConversation`): a fake Claude answers prompts, asks permissions and
+/// questions, writes plans and opens menus.
 ///
 /// Pairing codes steer the outcome: `DENY…` is declined, `EXPD…` expired, `0000…` unknown to the relay, `PEND…`
 /// waits for a computer that never comes; any other code is allowed.
@@ -56,6 +59,16 @@ public final class FakeHost {
         /// before looks. Its terminals are the phone's own, so the screens tests know stay as they were.
         public var theme: String? = "aurora"
         public var terminalColors: TerminalColors = .theme
+        /// The computer's Atelier knows conversations (protocol §6.6). Off, it is older than them: every conversation
+        /// message, and an `attach` with `fit`, is answered "This message is not one Atelier understands.", and the
+        /// sessions carry no `ask`.
+        public var conversations = true
+        /// How long the fake Claude works on a prompt.
+        public var claudeLag: Duration = .milliseconds(900)
+        /// How long an older page of a conversation takes to come.
+        public var olderPageLag: Duration = .milliseconds(600)
+        /// How long after a prompt's `ok` the transcript has its entry, so a phone shows it pending a moment.
+        public var promptLag: Duration = .milliseconds(300)
         public init() {}
 
         public enum Script: String, Sendable {
@@ -63,6 +76,9 @@ public final class FakeHost {
             case states
         }
     }
+
+    /// The size of the Atelier window that shows each Claude session on the "Mac".
+    static let macWindow = TerminalSize(cols: 118, rows: 34)
 
     /// Atelier's limits: workspaces per project, activities per workspace.
     static let maxWorkspaces = 20
@@ -80,6 +96,12 @@ public final class FakeHost {
     private(set) var accounts: [Account]
     /// What `push` registered last; nil after an unregistration.
     public private(set) var pushRegistration: PushRegistration?
+    /// The messages received, for a UI test to read off the app.
+    public let log = FakeHostLog()
+    /// Each Claude session's conversation.
+    var chats: [String: FakeChat] = [:]
+    /// The last number given to each kind of request's `ask` ("a-plan-1"…).
+    var askCounts: [String: Int] = [:]
     /// The wait the "Mac" really has for a session whose row hasn't caught up with it yet.
     private var currentWaits: [String: String]
     private let noPlainYes: Set<String>
@@ -95,7 +117,8 @@ public final class FakeHost {
     public init(name: String = "Studio Mac", options: Options = Options()) {
         self.name = name
         self.options = options
-        let world = FakeWorld(now: Date().timeIntervalSince1970 * 1000, dueSoon: options.dueSoon)
+        let now = Date().timeIntervalSince1970 * 1000
+        let world = FakeWorld(now: now, dueSoon: options.dueSoon)
         projects = world.projects
         sessions = world.sessions
         resumables = world.resumables
@@ -106,6 +129,18 @@ public final class FakeHost {
         for session in sessions {
             terminals[session.id] = FakeTerminal(session: session, projectName: projectName(session.project),
                                                fullScreen: options.fullScreenClaude)
+            guard session.claude else { continue }
+            let refactor = session.id == "s-refactor"
+            let dialog: FakeDialog? = switch session.id {
+            case "s-refactor": FakeConversation.refactorPermission
+            case "s-question": FakeConversation.questionPage(0, entry: 4)
+            default: nil
+            }
+            chats[session.id] = FakeChat(
+                key: "c-\(session.id)",
+                entries: refactor
+                    ? FakeConversation.refactor(now: now) : FakeConversation.short(for: session, now: now),
+                dialog: dialog, readTarget: FakeConversation.readTarget(project: session.project))
         }
     }
 
@@ -171,7 +206,13 @@ public final class FakeHost {
 
     var stateJSON: String {
         let features = HostFeatures(workspacesEverywhere: options.workspacesEverywhere, activities: options.activities)
-        return Self.encode(StatePayload(projects: projects, sessions: sessions, resumables: resumables, features: features))
+        // An Atelier older than conversations has no `ask` to send.
+        let listed = options.conversations ? sessions : sessions.map { session in
+            var session = session
+            session.ask = nil
+            return session
+        }
+        return Self.encode(StatePayload(projects: projects, sessions: listed, resumables: resumables, features: features))
     }
 
     /// What follows the first `state`: each project's layout, then (`usageJSON`) the accounts' usage.
@@ -212,6 +253,11 @@ public final class FakeHost {
         for entry in links { entry.link?.deliver(json) }
     }
 
+    /// The links following a session's conversation.
+    func followers(of id: String) -> [FakeHostLink] {
+        links.compactMap(\.link).filter { $0.following.contains(id) }
+    }
+
     private func broadcastState() {
         broadcast(stateJSON)
     }
@@ -220,7 +266,7 @@ public final class FakeHost {
         broadcast(Self.encode(LayoutPayload(project: project, layout: layouts[project])))
     }
 
-    private func update(_ id: String, _ change: (inout Session) -> Void) {
+    func update(_ id: String, _ change: (inout Session) -> Void) {
         guard let index = sessions.firstIndex(where: { $0.id == id }) else { return }
         change(&sessions[index])
         broadcastState()
@@ -247,7 +293,7 @@ public final class FakeHost {
                 try? await Task.sleep(for: delay)
                 self?.update("s-tests") { $0.finish() }
                 try? await Task.sleep(for: .seconds(2))
-                self?.update("s-limits") { $0.ask() }
+                self?.update("s-limits") { $0.askQuestion() }
             }
         }
     }
@@ -259,19 +305,29 @@ public final class FakeHost {
               let type = message["t"] as? String else { return }
         let id = message["id"] as? String ?? ""
         let rid = message["rid"] as? Int
+        log.record(type)
         switch type {
         case "attach":
             guard let rid, let cols = message["cols"] as? Int, let rows = message["rows"] as? Int else { return }
-            attach(id, rid: rid, size: TerminalSize(cols: cols, rows: rows), link: link)
+            attach(id, rid: rid, size: TerminalSize(cols: cols, rows: rows), fit: message["fit"] as? Bool == true,
+                   link: link)
         case "detach":
             link.attached.remove(id)
+            link.fitted[id] = nil
         case "input":
             guard link.attached.contains(id), let terminal = terminals[id], let text = message["data"] as? String else {
                 link.deliver(Self.json(["t": "error", "code": "invalid", "message": "Not attached."]))
                 return
             }
+            // After a fitted attach, the device's first keystroke takes the size (§6.3).
+            if let size = link.fitted.removeValue(forKey: id) {
+                terminal.size = size
+                link.deliver(Self.json(["t": "size", "id": id, "cols": size.cols, "rows": size.rows]))
+                link.deliver(Self.json(["t": "out", "id": id, "data": terminal.screen()]))
+            }
             let output = terminal.type(text)
             if !output.isEmpty { link.deliver(Self.json(["t": "out", "id": id, "data": output])) }
+            if answerTrust(id) { return }
             if terminal.claude, text.contains("\r"), let session = sessions.first(where: { $0.id == id }),
                session.state != .running {
                 update(id) { $0.startWorking("Reading the files involved") }
@@ -279,6 +335,7 @@ public final class FakeHost {
         case "resize":
             guard let terminal = terminals[id], let cols = message["cols"] as? Int, let rows = message["rows"] as? Int
             else { return }
+            link.fitted[id] = nil
             terminal.size = TerminalSize(cols: cols, rows: rows)
             // Programs redraw on SIGWINCH.
             if link.attached.contains(id) { link.deliver(Self.json(["t": "out", "id": id, "data": terminal.screen()])) }
@@ -354,22 +411,32 @@ public final class FakeHost {
             projects[index].open = type == "openWindow"
             link.deliver(Self.json(["t": "ok", "rid": rid]))
             broadcastState()
+        case "follow", "unfollow", "say", "stop", "escape", "dialog", "choose":
+            receiveConversation(type, message, id: id, rid: rid, link: link)
         default:
             break
         }
     }
 
-    private func refuse(_ rid: Int, _ code: String, _ text: String, _ link: FakeHostLink) {
+    func refuse(_ rid: Int, _ code: String, _ text: String, _ link: FakeHostLink) {
         link.deliver(Self.json(["t": "error", "rid": rid, "code": code, "message": text]))
     }
 
-    private func attach(_ id: String, rid: Int, size: TerminalSize, link: FakeHostLink) {
+    private func attach(_ id: String, rid: Int, size: TerminalSize, fit: Bool, link: FakeHostLink) {
+        if fit, !options.conversations { return refuse(rid, "invalid", Self.notUnderstood, link) }
         guard let terminal = terminals[id] else {
             return refuse(rid, "not-found", "This session has ended.", link)
         }
-        terminal.size = size
+        if fit, terminal.claude {
+            // An Atelier window shows the session: it keeps the window's size, the device's waits for its typing.
+            terminal.size = Self.macWindow
+            link.fitted[id] = size
+        } else {
+            terminal.size = size
+            link.fitted[id] = nil
+        }
         link.attached.insert(id)
-        link.deliver(Self.json(["t": "snapshot", "id": id, "cols": size.cols, "rows": size.rows,
+        link.deliver(Self.json(["t": "snapshot", "id": id, "cols": terminal.size.cols, "rows": terminal.size.rows,
                                 "data": terminal.screen()]))
         link.deliver(Self.json(["t": "ok", "rid": rid]))
         guard id == "s-dev", options.windowTakesSize else { return }
@@ -377,8 +444,8 @@ public final class FakeHost {
             try? await Task.sleep(for: .milliseconds(1200))
             guard let self, let link, link.attached.contains(id), let terminal = self.terminals[id] else { return }
             // Someone types in the Mac window: it takes its size back.
-            terminal.size = TerminalSize(cols: 118, rows: 34)
-            link.deliver(Self.json(["t": "size", "id": id, "cols": 118, "rows": 34]))
+            terminal.size = Self.macWindow
+            link.deliver(Self.json(["t": "size", "id": id, "cols": Self.macWindow.cols, "rows": Self.macWindow.rows]))
             link.deliver(Self.json(["t": "out", "id": id, "data": terminal.screen()]))
         }
     }
@@ -394,12 +461,21 @@ public final class FakeHost {
         let account = claude
             ? (message["account"] as? String).flatMap { id in accounts.first { $0.id == id && !$0.isDefault }?.id }
             : nil
+        // notes is a folder Claude Code hasn't seen: it asks to trust it before it starts.
+        let trusts = claude && project == "p-notes" && options.conversations
         let session = Session(
             id: "s-new-\(nextSession)", project: project, title: claude ? "New session" : "zsh", claude: claude,
             state: .idle, createdAt: Date().timeIntervalSince1970 * 1000, section: .idle,
-            color: FakeWorld.colors[nextSession % FakeWorld.colors.count], account: account)
+            color: FakeWorld.colors[nextSession % FakeWorld.colors.count], starting: trusts,
+            detail: trusts ? "Starting…" : nil, account: account)
         terminals[session.id] = FakeTerminal(session: session, projectName: projectName(project),
                                                fullScreen: options.fullScreenClaude)
+        if claude {
+            // No transcript until its first prompt.
+            chats[session.id] = FakeChat(key: "c-\(session.id)", entries: [], pending: true,
+                                         dialog: trusts ? FakeConversation.trust : nil,
+                                         readTarget: FakeConversation.readTarget(project: project))
+        }
         let place = message["place"] as? String
         let lag = options.createdStateLag
         guard lag > .zero else {
@@ -454,6 +530,7 @@ public final class FakeHost {
         }
         sessions.removeAll { $0.id == id }
         terminals[id] = nil
+        forgetChat(id)
         link.deliver(Self.json(["t": "ok", "rid": rid]))
         for entry in links where entry.link?.attached.contains(id) == true {
             entry.link?.deliver(Self.json(["t": "exit", "id": id]))
@@ -480,19 +557,22 @@ public final class FakeHost {
             return refuse(rid, "invalid", "Open the session to answer", link)
         }
         link.deliver(Self.json(["t": "ok", "rid": rid]))
+        if options.conversations, let chat = chats[id] {
+            if let dialog = chat.dialog, case .permission(let work) = dialog.purpose {
+                // The row answers the dialog its conversation shows, as its Yes or its No would.
+                if let ask = session.ask, let page = dialog.page { chat.answered.insert("\(ask).\(page)") }
+                return choice == .allow ? allowed(id, work) : rejected(id, entry: work.entry, feedback: nil)
+            }
+            // A dialog the conversation can't show: Deny still rejects the call it was about.
+            if choice == .deny, let call = chat.entries.last(where: \.isUnfinished) {
+                return rejected(id, entry: call.n, feedback: nil)
+            }
+        }
         let what = session.permission ?? "Working"
         update(id) { session in
             switch choice {
-            case .allow:
-                session.startWorking(what)
-            case .deny:
-                session.state = .idle
-                session.section = .idle
-                session.waitingFor = nil
-                session.permission = nil
-                session.wait = nil
-                session.detail = nil
-                session.lastMessageAt = Date().timeIntervalSince1970 * 1000
+            case .allow: session.startWorking(what)
+            case .deny: session.becomeIdle()
             }
         }
     }
@@ -510,6 +590,10 @@ public final class FakeHost {
         sessions.append(session)
         terminals[session.id] = FakeTerminal(session: session, projectName: projectName(resumable.project),
                                                fullScreen: options.fullScreenClaude)
+        chats[session.id] = FakeChat(
+            key: "c-\(session.id)",
+            entries: FakeConversation.resumed(title: resumable.title, now: Date().timeIntervalSince1970 * 1000),
+            readTarget: FakeConversation.readTarget(project: resumable.project))
         // As on the Mac, a closed window opens for it.
         if let index = projects.firstIndex(where: { $0.id == resumable.project }) { projects[index].open = true }
         // The resumed session stays where its resumable was.
@@ -666,6 +750,7 @@ public final class FakeHost {
             guard let session = sessions.first(where: { $0.id == id }) else { continue }
             sessions.removeAll { $0.id == id }
             terminals[id] = nil
+            forgetChat(id)
             for entry in links where entry.link?.attached.contains(id) == true {
                 entry.link?.deliver(Self.json(["t": "exit", "id": id]))
             }
@@ -711,6 +796,12 @@ public final class FakeHost {
         }
     }
 
+    /// A session that ended: its conversation is followed no more.
+    private func forgetChat(_ id: String) {
+        chats[id] = nil
+        for link in followers(of: id) { link.following.remove(id) }
+    }
+
     /// A name the device sent, trimmed; nil when blank.
     private static func placeName(_ value: Any?) -> String? {
         guard let trimmed = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty
@@ -721,12 +812,13 @@ public final class FakeHost {
 
 extension Session {
     /// Working on something, as Atelier shows it.
-    fileprivate mutating func startWorking(_ activity: String) {
+    mutating func startWorking(_ activity: String) {
         state = .running
         section = .working
         waitingFor = nil
         permission = nil
         wait = nil
+        ask = nil
         detail = activity
         unread = false
         lastMessageAt = Date().timeIntervalSince1970 * 1000
@@ -744,7 +836,7 @@ extension Session {
     }
 
     /// Stopped to ask the user a question.
-    fileprivate mutating func ask() {
+    fileprivate mutating func askQuestion() {
         state = .waiting
         waitingFor = .question
         section = .needs
@@ -752,6 +844,48 @@ extension Session {
         permission = nil
         wait = nil
         lastMessageAt = Date().timeIntervalSince1970 * 1000
+    }
+
+    /// Waiting for nothing: Claude's prompt is free.
+    mutating func becomeIdle() {
+        state = .idle
+        section = .idle
+        waitingFor = nil
+        permission = nil
+        wait = nil
+        ask = nil
+        detail = nil
+        lastMessageAt = Date().timeIntervalSince1970 * 1000
+    }
+
+    /// Waiting for a permission or a plan's approval; `wait` only for what a row can answer.
+    mutating func startWaiting(ask: String, wait: String? = nil, permission: String? = nil, detail: String) {
+        state = .waiting
+        section = .needs
+        waitingFor = .permission
+        self.ask = ask
+        self.wait = wait
+        self.permission = permission
+        self.detail = detail
+        lastMessageAt = Date().timeIntervalSince1970 * 1000
+    }
+}
+
+/// What the fake host received, by message type: a UI test reads it off the app to know, say, that answering from the
+/// conversation typed nothing into the terminal.
+@MainActor
+@Observable
+public final class FakeHostLog {
+    public private(set) var counts: [String: Int] = [:]
+
+    /// "attach N · input N · resize N · follow N · say N · choose N".
+    public var summary: String {
+        ["attach", "input", "resize", "follow", "say", "choose"].map { "\($0) \(counts[$0] ?? 0)" }
+            .joined(separator: " · ")
+    }
+
+    func record(_ type: String) {
+        counts[type, default: 0] += 1
     }
 }
 
@@ -765,6 +899,10 @@ public final class FakeHostLink: HostLink {
     private var finished = false
     private var secured = false
     var attached: Set<String> = []
+    /// The sessions whose conversation this link follows.
+    var following: Set<String> = []
+    /// The device's size for each terminal attached fitted, taken on its first keystroke.
+    var fitted: [String: TerminalSize] = [:]
 
     public nonisolated init(request: HostLinkRequest, host: FakeHost) {
         self.request = request

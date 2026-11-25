@@ -15,11 +15,12 @@ struct FakeHostTests {
     }
 
     static func model(host: FakeHost, vault: InMemoryVault = InMemoryVault(),
-                      defaults: UserDefaults = UserDefaults(suiteName: "tests.\(UUID().uuidString)")!) -> AppModel {
+                      defaults: UserDefaults = UserDefaults(suiteName: "tests.\(UUID().uuidString)")!,
+                      dialogTiming: DialogTiming = DialogTiming()) -> AppModel {
         AppModel(environment: AppEnvironment(
             vault: vault, linkFactory: FakeHostLinkFactory(host: host),
             deviceHello: DeviceHello(name: "iPhone", model: "iPhone17,1", app: "1.0.0"), defaults: defaults,
-            relayPolicy: .debug, backoff: Backoff(base: 0.02, cap: 0.05)))
+            relayPolicy: .debug, backoff: Backoff(base: 0.02, cap: 0.05), dialogTiming: dialogTiming))
     }
 
     static func pair(_ model: AppModel, code: String) -> PairingFlow {
@@ -104,11 +105,12 @@ struct FakeHostTests {
         }
     }
 
-    static func online(_ adjust: (inout FakeHost.Options) -> Void = { _ in }) async throws -> (FakeHost, ComputerConnection) {
+    static func online(_ adjust: (inout FakeHost.Options) -> Void = { _ in },
+                       dialogTiming: DialogTiming = DialogTiming()) async throws -> (FakeHost, ComputerConnection) {
         var options = Self.options()
         adjust(&options)
         let host = FakeHost(options: options)
-        let model = Self.model(host: host)
+        let model = Self.model(host: host, dialogTiming: dialogTiming)
         let flow = Self.pair(model, code: "7K4Q9MXD2HTR")
         #expect(await eventually { if case .paired = flow.phase { true } else { false } })
         let connection = try #require(model.selectedConnection)
@@ -448,5 +450,377 @@ struct FakeHostTests {
         #expect(model.relayForCodes == "http://192.168.1.20:8787")
         model.relayForCodes = RelayEndpoint.developmentDefault
         #expect(model.environment.defaults.string(forKey: "relayOverride") == nil)
+    }
+
+    // MARK: Conversations
+
+    /// Dialogs read again without waiting, so a test sees each page as soon as the fake shows it.
+    static let fastTiming = DialogTiming(reread: .milliseconds(10), rereadTries: 6, afterCommand: .milliseconds(30))
+
+    /// Online with a fake Claude that works quickly: a prompt's entry 30 ms after its `ok`, its answer 20 ms later.
+    static func conversing(_ change: (inout FakeHost.Options) -> Void = { _ in }) async throws
+        -> (FakeHost, ComputerConnection) {
+        try await Self.online({ options in
+            options.claudeLag = .milliseconds(20)
+            options.olderPageLag = .milliseconds(5)
+            options.promptLag = .milliseconds(30)
+            change(&options)
+        }, dialogTiming: Self.fastTiming)
+    }
+
+    /// A session's conversation, once its newest page shows.
+    static func live(_ connection: ComputerConnection, _ id: String) async -> ConversationStream {
+        let stream = connection.openConversation(id)
+        #expect(await eventually { stream.phase == .live })
+        return stream
+    }
+
+    static func answerCard(_ stream: ConversationStream) -> DialogScreen? {
+        if case .answer(let screen) = stream.dialog.card { screen } else { nil }
+    }
+
+    static func session(_ connection: ComputerConnection, _ id: String) -> Session? {
+        connection.sessions.first { $0.id == id }
+    }
+
+    static func tool(_ stream: ConversationStream, _ n: Int) -> ToolCall? {
+        if case .tool(let call)? = stream.entry(n)?.body { call } else { nil }
+    }
+
+    static func kind(_ body: Entry.Body) -> String {
+        switch body {
+        case .prompt: "prompt"
+        case .reply: "reply"
+        case .tool: "tool"
+        case .agent: "agent"
+        case .question: "question"
+        case .answer: "answer"
+        case .todos: "todos"
+        case .compact: "compact"
+        }
+    }
+
+    @Test("s-refactor's conversation: its newest 40 entries, then older pages back to entry 1, every kind among them")
+    func conversationPagesToItsStart() async throws {
+        let (_, connection) = try await Self.conversing()
+        let stream = await Self.live(connection, "s-refactor")
+        #expect(stream.entries.map(\.n) == Array(121...160))
+        #expect(Self.tool(stream, 160) == ToolCall(tool: "Bash", target: "npm test -- sidebar", status: .running))
+        #expect(!stream.reachedStart)
+        for _ in 0..<8 where !stream.reachedStart {
+            stream.loadOlder()
+            #expect(await eventually { !stream.loadingOlder })
+        }
+        #expect(stream.reachedStart)
+        #expect(stream.entries.map(\.n) == Array(1...160))
+
+        #expect(Set(stream.entries.map { Self.kind($0.body) })
+            == ["prompt", "reply", "tool", "agent", "question", "answer", "todos", "compact"])
+        let summaries = Set(stream.entries.compactMap { entry -> String? in
+            if case .tool(let call) = entry.body { call.summary } else { nil }
+        })
+        #expect(["214 lines", "+12 −4", "3 files", "Rejected", "Interrupted", "Approved"].allSatisfy {
+            summaries.contains($0)
+        })
+        #expect(stream.entries.contains { if case .question(_, .ok) = $0.body { true } else { false } })
+        // A Markdown reply with a heading, a list, a table, a quote and a rule.
+        #expect(stream.entries.contains { entry in
+            guard case .reply(let text) = entry.body else { return false }
+            return ["## ", "\n- ", "\n| ", "\n> ", "\n---\n"].allSatisfy { text.contains($0) }
+        })
+        #expect(stream.entry(1)?.body
+            == .prompt("Split the sidebar into a list and a row component, keep the keyboard behaviour."))
+        if case .reply? = stream.entry(150)?.body {} else { Issue.record("150 is not a reply") }
+        #expect(stream.entry(150)?.interrupted == true)
+        guard case .reply(let fenced)? = stream.entry(152)?.body else {
+            Issue.record("152 is not a reply")
+            return
+        }
+        let lines = fenced.components(separatedBy: "\n")
+        let fence = try #require(lines.firstIndex { $0.hasPrefix("```") })
+        #expect(lines[(fence + 1)...].prefix { !$0.hasPrefix("```") }.contains { $0.count == 200 })
+        let edit = try #require(Self.tool(stream, 154))
+        #expect(edit.tool == "Edit" && edit.target == "src/sidebar/SidebarRow.tsx" && edit.status == .ok)
+        #expect(edit.summary == "+12 −4")
+        let diff = try #require(edit.detail).components(separatedBy: "\n")
+        #expect(diff.filter { $0.hasPrefix("+") }.count == 12 && diff.filter { $0.hasPrefix("-") }.count == 4)
+        #expect(Self.tool(stream, 156) == ToolCall(tool: "Bash", target: "npm test -- --watch", status: .error,
+                                                   summary: "Rejected", feedback: "Run it once, without watch mode."))
+        #expect(stream.entry(159)?.body == .reply("Running the sidebar tests."))
+    }
+
+    @Test("s-refactor's permission: Yes runs the tests, then the reply; on another computer, No with what to do instead")
+    func permissionAnsweredInTheFake() async throws {
+        // Slow enough to see the session work on the call before it finishes.
+        let (_, connection) = try await Self.conversing { $0.claudeLag = .milliseconds(150) }
+        let stream = await Self.live(connection, "s-refactor")
+        #expect(await eventually { Self.answerCard(stream) != nil })
+        let screen = try #require(Self.answerCard(stream))
+        #expect(screen.kind == .permission)
+        #expect(screen.ask == "a-refactor-1.page0001")
+        #expect(screen.rows == ["Bash command", "Run the sidebar tests", "npm test -- sidebar", "Do you want to proceed?"])
+        #expect(screen.options.map(\.label) == ["Yes", "Yes, and don't ask again for npm test commands in this project",
+                                                "Yes, and switch to auto mode", "No"])
+        #expect(stream.dialog.amendOptions.map(\.n) == [4])
+        #expect(screen.entry == 160)
+
+        stream.dialog.choose(screen.options[0])
+        #expect(await eventually { Self.session(connection, "s-refactor")?.state == .running })
+        #expect(Self.session(connection, "s-refactor")?.detail == "Bash npm test -- sidebar")
+        #expect(Self.tool(stream, 160)?.status == .running)
+        #expect(await eventually { stream.entry(161)?.body == .reply("All 42 sidebar tests pass.") })
+        let ran = try #require(Self.tool(stream, 160))
+        #expect(ran.status == .ok && ran.summary == "14 lines")
+        #expect(ran.detail?.hasSuffix("Tests: 42 passed") == true)
+        #expect(await eventually { Self.session(connection, "s-refactor")?.state == .idle })
+        #expect(stream.dialog.card == .none)
+
+        let (_, other) = try await Self.conversing()
+        let amended = await Self.live(other, "s-refactor")
+        #expect(await eventually { Self.answerCard(amended) != nil })
+        let no = try #require(amended.dialog.amendOptions.first)
+        amended.dialog.armAmend(no)
+        try await amended.dialog.send("Run the fast tests")
+        #expect(await eventually { Self.tool(amended, 160)?.status == .error })
+        let rejected = try #require(Self.tool(amended, 160))
+        #expect(rejected.summary == "Rejected" && rejected.feedback == "Run the fast tests")
+        #expect(await eventually { amended.entry(161)?.body == .reply("Understood: Run the fast tests.") })
+        #expect(await eventually { Self.session(other, "s-refactor")?.state == .idle })
+    }
+
+    @Test("s-question asks one question per page, then a review; answered, it goes on, and old pages are refused")
+    func questionsOneAtATime() async throws {
+        let (_, connection) = try await Self.conversing()
+        let stream = await Self.live(connection, "s-question")
+        #expect(await eventually { Self.answerCard(stream)?.ask == "a-question-1.page0001" })
+        let first = try #require(Self.answerCard(stream))
+        #expect(first.kind == .question && first.entry == 4)
+        #expect(first.rows.contains("Which cap should reconnects use?"))
+        #expect(first.options.map(\.label) == ["30 seconds", "2 minutes", "Type something.", "Chat about this"])
+        #expect(first.options.map(\.field) == [false, false, true, false])
+        guard case .question(let questions, .running)? = stream.entry(4)?.body else {
+            Issue.record("4 is not a running question")
+            return
+        }
+        #expect(questions.map(\.header) == ["Cap", "Jitter"])
+        #expect(questions[0].options.map(\.description)
+            == ["Recovers fast; more reconnects at once", "Gentler on the relay; slower back online"])
+
+        stream.dialog.choose(first.options[0])
+        #expect(await eventually { Self.answerCard(stream)?.ask == "a-question-1.page0002" })
+        #expect(Self.session(connection, "s-question")?.ask == "a-question-1")
+        let second = try #require(Self.answerCard(stream))
+        #expect(second.rows.contains("Add jitter to each retry?"))
+        #expect(second.options.map(\.label) == ["Yes, up to 20%", "No", "Type something.", "Chat about this"])
+        // The same wait holds: the page before is answered already.
+        await #expect(throws: RequestError.host(code: .busy, message: "This request was answered already")) {
+            try await connection.choose("s-question", ask: first.ask ?? "", option: first.options[0])
+        }
+
+        let field = try #require(second.options.first { $0.field })
+        stream.dialog.choose(field)
+        try await stream.dialog.send("Yes, at 25%")
+        #expect(await eventually { Self.answerCard(stream)?.ask == "a-question-1.review01" })
+        let review = try #require(Self.answerCard(stream))
+        #expect(review.rows == ["←  ☒ Cap  ☒ Jitter  ✔ Submit  →", "Review your answers",
+                                "● Which cap should reconnects use?", "→ 30 seconds",
+                                "● Add jitter to each retry?", "→ Yes, at 25%"])
+        #expect(review.options.map(\.label) == ["Submit answers", "Cancel"])
+
+        stream.dialog.choose(review.options[0])
+        #expect(await eventually {
+            stream.entry(5)?.body
+                == .answer("Which cap should reconnects use? → 30 seconds\nAdd jitter to each retry? → Yes, at 25%")
+        })
+        if case .question(_, let status)? = stream.entry(4)?.body { #expect(status == .ok) }
+        #expect(await eventually { Self.session(connection, "s-question")?.state != .waiting })
+        // The Session's ask went with the wait: the computer checks it first.
+        await #expect(throws: RequestError.host(code: .busy, message: "The request changed")) {
+            try await connection.choose("s-question", ask: review.ask ?? "", option: review.options[0])
+        }
+        #expect(await eventually {
+            Self.session(connection, "s-question")?.state == .idle
+                && stream.entry(6).map { Self.kind($0.body) } == "reply"
+        })
+    }
+
+    @Test("a prompt shows pending until its entry comes, then a Read and a reply, and the session is idle")
+    func promptConfirmedAndAnswered() async throws {
+        let (_, connection) = try await Self.conversing { $0.promptLag = .milliseconds(250) }
+        let stream = await Self.live(connection, "s-polish")
+        let last = try #require(stream.entries.last?.n)
+        try await stream.say("Add a test")
+        // Typed into Claude's prompt: the transcript writes its entry a moment later, so the prompt stays pending
+        // long enough to be seen.
+        try await Task.sleep(for: .milliseconds(40))
+        #expect(stream.pendingPrompts.map(\.state) == [.sent])
+        #expect(await eventually { stream.pendingPrompts.isEmpty })
+        #expect(stream.entry(last + 1)?.body == .prompt("Add a test"))
+        #expect(await eventually { stream.entry(last + 3).map { Self.kind($0.body) } == "reply" })
+        let read = try #require(Self.tool(stream, last + 2))
+        #expect(read.tool == "Read" && read.status == .ok && read.summary == "214 lines")
+        #expect(await eventually { Self.session(connection, "s-polish")?.state == .idle })
+    }
+
+    @Test("a prompt about steps gets a plan to approve; a slash command opens a menu that closes")
+    func planAndMenuFlows() async throws {
+        let (_, connection) = try await Self.conversing()
+        let stream = await Self.live(connection, "s-polish")
+        let last = try #require(stream.entries.last?.n)
+        try await stream.say("Prepare the steps")
+        #expect(await eventually { Self.answerCard(stream)?.kind == .plan })
+        let plan = try #require(Self.answerCard(stream))
+        #expect(plan.ask == "a-plan-1.page0001")
+        #expect(plan.rows == ["Claude has written up a plan and is ready to execute. Would you like to proceed?"])
+        #expect(plan.options.map(\.label) == ["Yes, and use auto mode", "Yes, manually approve edits",
+                                              "Tell Claude what to change"])
+        #expect(plan.options.map(\.field) == [false, false, true])
+        #expect(plan.entry == last + 3)
+        #expect(Self.tool(stream, last + 2)?.tool == "Write" && Self.tool(stream, last + 2)?.status == .ok)
+        let exit = try #require(Self.tool(stream, last + 3))
+        #expect(exit.tool == "ExitPlanMode" && exit.status == .running && exit.detail?.hasPrefix("# Plan") == true)
+        let waiting = try #require(Self.session(connection, "s-polish"))
+        #expect(waiting.state == .waiting && waiting.waitingFor == .permission)
+        #expect(waiting.ask == "a-plan-1" && waiting.wait == nil)
+
+        stream.dialog.choose(plan.options[1])
+        #expect(await eventually { Self.tool(stream, last + 3)?.status == .ok })
+        #expect(Self.tool(stream, last + 3)?.summary == "Approved")
+        #expect(await eventually { Self.session(connection, "s-polish")?.state == .idle })
+
+        try await stream.say("/agents")
+        #expect(await eventually { stream.entry(last + 4)?.body == .prompt("/agents") })
+        #expect(await eventually { stream.dialog.card == .terminal(.menu) })
+        stream.dialog.closeMenu()
+        #expect(await eventually { stream.dialog.card == .none })
+        // Closed on the computer too.
+        await #expect(throws: RequestError.host(code: .invalid, message: "No menu to close.")) {
+            try await connection.closeMenu("s-polish")
+        }
+    }
+
+    @Test("a prompt about the database finds Claude asking something: the text stays on the computer, a permission shows")
+    func meanwhileLeavesTheText() async throws {
+        let (_, connection) = try await Self.conversing()
+        let stream = await Self.live(connection, "s-polish")
+        let last = try #require(stream.entries.last?.n)
+        await #expect(throws: SayError.leftInClaudesPrompt("Claude asked something meanwhile. Check the terminal.")) {
+            try await stream.say("Check the database")
+        }
+        #expect(stream.pendingPrompts.isEmpty)
+        #expect(await eventually { Self.answerCard(stream)?.kind == .permission })
+        let screen = try #require(Self.answerCard(stream))
+        #expect(screen.ask == "a-db-1.page0001")
+        #expect(screen.rows.contains("npm run db:migrate"))
+        #expect(screen.entry == last + 1)
+        #expect(Self.tool(stream, last + 1) == ToolCall(tool: "Bash", target: "npm run db:migrate", status: .running))
+        #expect(Self.session(connection, "s-polish")?.ask == "a-db-1")
+        #expect(!stream.entries.contains { $0.body == .prompt("Check the database") })
+    }
+
+    @Test("a Claude session started in notes asks to trust the folder first, answered only in its terminal")
+    func trustOnANewSessionInNotes() async throws {
+        let (_, connection) = try await Self.conversing()
+        let id = try await connection.create(project: "p-notes", kind: .claude)
+        #expect(await eventually { Self.session(connection, id)?.starting == true })
+        let stream = await Self.live(connection, id)
+        #expect(stream.awaitingTranscript && stream.entries.isEmpty && stream.reachedStart)
+        #expect(await eventually { stream.dialog.card == .terminal(.trust) })
+        await #expect(throws: SayError.refused("Answer Claude's request first.")) { try await stream.say("Hey") }
+        await #expect(throws: RequestError.host(code: .invalid, message: "Answer in the terminal")) {
+            try await connection.closeMenu(id)
+        }
+
+        let terminal = connection.openTerminal(id)
+        terminal.setViewSize(TerminalSize(cols: 44, rows: 30))
+        #expect(await eventually { terminal.phase == .live })
+        terminal.send("\r")
+        #expect(await eventually { Self.session(connection, id)?.starting == false })
+        #expect(await eventually { stream.dialog.card == .none })
+        #expect(stream.awaitingTranscript)
+    }
+
+    @Test("a prompt or Stop while Claude waits is refused")
+    func sayWhileWaitingIsRefused() async throws {
+        let (_, connection) = try await Self.conversing()
+        let stream = await Self.live(connection, "s-refactor")
+        await #expect(throws: SayError.refused("Answer Claude's request first.")) { try await stream.say("x") }
+        await #expect(throws: RequestError.host(code: .busy, message: "Answer Claude's request first.")) {
+            try await stream.stop()
+        }
+    }
+
+    @Test("Stop interrupts the running tool, and nothing more comes; with Claude idle it is refused")
+    func stopInterrupts() async throws {
+        let (_, connection) = try await Self.conversing { $0.claudeLag = .milliseconds(300) }
+        let stream = await Self.live(connection, "s-polish")
+        let last = try #require(stream.entries.last?.n)
+        await #expect(throws: RequestError.host(code: .invalid, message: "Claude isn't working.")) {
+            try await stream.stop()
+        }
+        try await stream.say("Add a test")
+        #expect(await eventually { Self.tool(stream, last + 2)?.status == .running })
+        try await stream.stop()
+        #expect(await eventually { Self.tool(stream, last + 2)?.status == .error })
+        #expect(Self.tool(stream, last + 2)?.summary == "Interrupted")
+        #expect(stream.entry(last + 2)?.interrupted == true)
+        #expect(await eventually { Self.session(connection, "s-polish")?.state == .idle })
+        // Past the time Claude would have answered: nothing more.
+        try await Task.sleep(for: .milliseconds(450))
+        #expect(stream.entry(last + 3) == nil)
+        #expect(Self.session(connection, "s-polish")?.state == .idle)
+    }
+
+    @Test("a plain terminal isn't a conversation: it shows as its terminal")
+    func followAPlainTerminal() async throws {
+        let (_, connection) = try await Self.conversing()
+        let stream = connection.openConversation("s-zsh")
+        #expect(await eventually { stream.phase == .terminal("This is not a Claude session.") })
+    }
+
+    @Test("a fitted attach of a Claude session keeps the Mac window's size until the phone types")
+    func fittedAttachKeepsTheMacSize() async throws {
+        let (host, connection) = try await Self.conversing()
+        _ = await Self.live(connection, "s-refactor")
+        let stream = connection.openTerminal("s-refactor", fit: true)
+        var screen = ""
+        stream.sink = { event in
+            switch event {
+            case .reset(_, let data): screen = data
+            case .output(let data): screen += data
+            default: break
+            }
+        }
+        stream.setViewSize(TerminalSize(cols: 44, rows: 30))
+        #expect(await eventually { stream.phase == .live })
+        #expect(stream.hostSize == TerminalSize(cols: 118, rows: 34))
+        #expect(!stream.ownsSize)
+        #expect(host.log.counts["resize"] == nil)
+
+        // Typing takes the size: the computer resizes to the phone's size and redraws, without a resize message.
+        stream.send("y")
+        #expect(await eventually { screen.components(separatedBy: "\u{1b}[2J").count == 3 })
+        #expect(stream.ownsSize)
+        #expect(host.log.counts["resize"] == nil)
+        #expect(host.log.summary == "attach 1 · input 1 · resize 0 · follow 1 · say 0 · choose 0")
+    }
+
+    @Test("an Atelier older than conversations: the session shows as its terminal, attached plain; Allow keeps it working")
+    func olderAtelier() async throws {
+        let (_, connection) = try await Self.conversing { $0.conversations = false }
+        #expect(Self.session(connection, "s-refactor")?.ask == nil)
+        let stream = connection.openConversation("s-refactor")
+        #expect(await eventually { stream.phase == .unsupported })
+        let terminal = connection.openTerminal("s-refactor", fit: true)
+        terminal.setViewSize(TerminalSize(cols: 44, rows: 30))
+        #expect(await eventually { terminal.phase == .live })
+        #expect(terminal.ownsSize && terminal.hostSize == TerminalSize(cols: 44, rows: 30))
+
+        let refactor = try #require(Self.session(connection, "s-refactor"))
+        try await connection.answer(refactor, .allow)
+        #expect(await eventually { Self.session(connection, "s-refactor")?.state == .running })
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(Self.session(connection, "s-refactor")?.state == .running)
+        #expect(Self.session(connection, "s-refactor")?.detail == "Bash npm test")
     }
 }
