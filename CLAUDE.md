@@ -176,6 +176,11 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
   the reads find, never by how long they take; count an animation's beats in the app (a probe whose value the
   animation itself sets), not by timing a probe; and check a timed precondition on the app side after the action (a
   probe still there after the tap), so a late action fails instead of passing for want of anything to test.
+- A snapshot gives an element inside a list cell's content the cell's frame (an element in a row background comes back
+  exact), and while a row's other parts are hidden (the launch's rise) even a query can answer with the cell: read
+  such a frame by query once every part shows.
+- `scripts/test.sh ui` adds `-only-testing:AtelierUITests`, which xcodebuild unions with any other `-only-testing`: a
+  focused run is `scripts/test.sh -only-testing:AtelierUITests/<Class>/<test>`, without `ui`.
 - An animator's content closure (`phaseAnimator`, `keyframeAnimator`) runs off the main actor: a `View` helper called
   there is `nonisolated` (`reportsBreath`).
 - Signpost intervals of one name share one ID: a moment begun again ends the interval before first
