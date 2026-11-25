@@ -356,6 +356,15 @@ final class Router {
             && lock?.isLocked != true
     }
 
+    /// The computer has created the session the New session sheet `presentation` started (it came up while `over`
+    /// was open). That sheet goes whenever it is still the one up, the session may open or not: left there, its Start
+    /// would be ready again for a second session. Returns whether the session may take the screen.
+    func newSessionCreated(from presentation: UUID, over: String?) -> Bool {
+        let stayed = stayedForNewSession(from: presentation, over: over)
+        if showsNewSession(presentation) { sheet = nil }
+        return stayed
+    }
+
     /// Shows `toast` over the sessions for a moment, as the list shows its own.
     func announce(_ toast: Toast) {
         self.toast = toast

@@ -99,15 +99,14 @@ struct SessionsStack: View {
         .environment(\.sheetPresenterWidth, sizeClass)
     }
 
-    /// The computer has created the session the New session sheet `presentation` started, however long it took. Only
-    /// if the person stayed where they started it (that sheet still up, or the list with nothing new over it, on the
-    /// same computer) does it take the screen: the sheet goes if it is still up, and the session arrives. Otherwise
-    /// its row simply shows in the list: nothing is dismissed, pushed or opened over where the person went.
+    /// The computer has created the session the New session sheet `presentation` started, however long it took. Its
+    /// sheet goes if it is still the one up. Only if the person stayed where they started it (that sheet, or the list
+    /// with nothing new over it, on the same computer) does the session arrive; otherwise its row simply shows in the
+    /// list: no other sheet is dismissed, and nothing is pushed or opened over where the person went.
     private func created(_ id: String, on connection: ComputerConnection, from plus: String?, sheet presentation: UUID,
                          over: String?) {
-        guard model.selectedConnection === connection,
-              router.stayedForNewSession(from: presentation, over: over) else { return }
-        if router.showsNewSession(presentation) { router.sheet = nil }
+        let stayed = router.newSessionCreated(from: presentation, over: over)
+        guard stayed, model.selectedConnection === connection else { return }
         arrive(id, from: plus)
     }
 
