@@ -24,6 +24,17 @@ struct CueBookTests {
         #expect(b.take("a", at: t0.addingTimeInterval(31)) == nil)
     }
 
+    @Test("a look at whether a cue is owed leaves it on the book; taking it clears the look too")
+    func owesLooksWithoutTaking() {
+        var b = CueBook()
+        b.observe([s("a", .running), s("b", .running)], at: t0, active: true)
+        b.observe([s("a", .waiting), s("b", .running)], at: t0.addingTimeInterval(1), active: true)
+        #expect(b.owes("a") && !b.owes("b") && !b.owes("gone"))
+        #expect(b.owes("a"), "looking took it")
+        #expect(b.take("a", at: t0.addingTimeInterval(2)) == .waiting)
+        #expect(!b.owes("a"))
+    }
+
     @Test func finishingReadGivesNothing() {
         var b = CueBook()
         b.observe([s("a", .running)], at: t0, active: true)

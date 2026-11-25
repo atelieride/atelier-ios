@@ -8,7 +8,8 @@ import XCTest
 /// file stands alone, with no shared helpers: the script drops it into an older checkout to measure the same flows
 /// there. `ATELIER_PERF_SIGNPOSTS` names the moments that build signs, comma-separated, or `none` (all of them when
 /// unset); a moment it doesn't sign is skipped, except entering a session, which every build also measures through the
-/// system's navigation transition (the push), so the two compare.
+/// system's navigation transition (the push), so the two compare. The list's scroll at rest, what every row costs
+/// once nothing animates, is measured through the system's scroll signposts in every build.
 @MainActor
 final class MotionPerformanceTests: XCTestCase {
     private var app: XCUIApplication!
@@ -139,6 +140,23 @@ final class MotionPerformanceTests: XCTestCase {
             confirm.tap()
             play(0.8)
             waitFor(element("split-placeholder"))
+            stopMeasuring()
+        }
+    }
+
+    /// The sessions list scrolled at rest, dragged then gliding, down and back up each run: what every row costs while
+    /// nothing animates (the launch over, no moment under way).
+    func testListScrollHitches() {
+        launch()
+        waitFor(element("session-s-polish"))
+        let list = app.collectionViews.firstMatch
+        measure(metrics: [XCTOSSignpostMetric.scrollDraggingMetric, XCTOSSignpostMetric.scrollDecelerationMetric],
+                options: fiveRuns) {
+            startMeasuring()
+            list.swipeUp(velocity: .fast)
+            play(1.5)
+            list.swipeDown(velocity: .fast)
+            play(1.5)
             stopMeasuring()
         }
     }

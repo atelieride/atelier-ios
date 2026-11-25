@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # The motion's hitches, measured on your own iPhone: MotionPerformanceTests plays each moment five times against the
-# fake host and records its animation signpost; this prints, per moment, the hitch time ratio (milliseconds of hitches
-# per second of animation) and the frame rate, against the bar: under 5 ms/s, Apple's "good". The app is the Debug build
-# (the fake host is in it) compiled with -O, so the numbers are realistic.
+# fake host and records its animation signpost, and scrolls the sessions list (what every row costs at rest); this
+# prints, per moment, the hitch time ratio (milliseconds of hitches per second of animation) and the frame rate, against
+# the bar: under 5 ms/s, Apple's "good". The app is the Debug build (the fake host is in it) compiled with -O, so the
+# numbers are realistic.
 #
 # It is the second way, after try-local.sh --device, to install on a device: it builds the app and its UI test runner,
 # signed for the team in Config/Local.xcconfig, installs both on the named iPhone and no other, and leaves them there
@@ -12,14 +13,16 @@
 # Settings › Developer › Enable UI Automation on, rotation not locked, Low Power Mode off. Hitches and frame rate come
 # only from a device: on a simulator XCTest reports the intervals' durations alone.
 #   scripts/motion-perf.sh --device <UDID or name>
-#                                    today's tree: about 10–15 minutes (a build, then 8 minutes of tests)
+#                                    today's tree: about 10–15 minutes (a build, then 8 minutes of tests). A name is
+#                                    looked up with devicectl (read only) and must name one iPhone
 #   scripts/motion-perf.sh --device <UDID or name> --baseline main
 #                                    and first the same flows on that ref, side by side, about 5 minutes more: a
 #                                    temporary worktree in .scratch/, removed at the end. A moment the ref has no
 #                                    signpost for is left out there; entering a session also compares through the
-#                                    system's navigation transition (the push), which every build has. The bar's
-#                                    second half: no more than 1 ms/s above the ref ("worse"); the table names the
-#                                    moments it couldn't compare
+#                                    system's navigation transition (the push), and the list's scroll through the
+#                                    system's scroll signposts, which every build has. The bar's second half: no more
+#                                    than 1 ms/s above the ref ("worse"); the table names the moments it couldn't
+#                                    compare
 #   scripts/motion-perf.sh --simulator [--baseline <ref>]
 #                                    a free shared test simulator instead (claimed through scripts/simulators.sh): it
 #                                    checks the script and the tests, its numbers aren't the bar
@@ -88,11 +91,17 @@ cur_metrics, cur_tests, base_metrics, base_tests, label, bar_applies, bar, worse
 bar, worse_by = float(bar), float(worse_by)
 bar_applies = bar_applies == "1"
 
-# (row, test, which metrics: the moment's signpost, or the system's navigation transition)
+# (row, test, which metrics: the moment's signpost, the system's navigation transition, or the list's own scroll,
+# dragged and gliding: every row's cost at rest, which every build has)
 ROWS = [("launch", "testLaunchHitches", "signpost"), ("enter", "testEnterHitches", "signpost"),
         ("enter (push)", "testEnterHitches", "push"), ("newSession", "testNewSessionHitches", "signpost"),
         ("state", "testStateHitches", "signpost"), ("sheet", "testSheetHitches", "signpost"),
-        ("split", "testSplitHitches", "signpost"), ("selector", "testSelectorHitches", "signpost")]
+        ("split", "testSplitHitches", "signpost"), ("selector", "testSelectorHitches", "signpost"),
+        ("scroll (drag)", "testListScrollHitches", "drag"), ("scroll (glide)", "testListScrollHitches", "glide")]
+# What a row's metrics are called when it isn't a moment's signpost: the letters its name or identifier holds.
+SYSTEM = {"push": ("navigationtransition",), "drag": ("scroll", "drag"), "glide": ("scroll", "decel")}
+MISSING = {"signpost": "no signpost for it", "push": "no navigation transition", "drag": "no scroll dragging",
+           "glide": "no scroll deceleration"}
 
 
 def load(path):
@@ -141,9 +150,13 @@ def name_of(metric):
 
 
 def mine(found, kind):
-    """The moment's signpost's metrics (`signpost`), or the system's push's (`push`)."""
-    return [m for m in found
-            if (kind == "push") == ("navigationtransition" in letters(m.get("displayName", "") + m.get("identifier", "")))]
+    """The moment's signpost's metrics (`signpost`), or the system's: its push's, the list's scroll dragged or gliding."""
+    def named(metric, parts):
+        text = letters(metric.get("displayName", "") + metric.get("identifier", ""))
+        return all(part in text for part in parts)
+    if kind == "signpost":
+        return [m for m in found if not any(named(m, parts) for parts in SYSTEM.values())]
+    return [m for m in found if named(m, SYSTEM[kind])]
 
 
 def value(found, test):
@@ -166,7 +179,7 @@ def cell(found, outcome, kind):
         message = message.removeprefix("Test skipped - ")
         if result == "Passed":
             # It ran, with nothing to read for this row (a build without the moment's signpost).
-            note = "no signpost for it" if kind == "signpost" else "no navigation transition"
+            note = MISSING[kind]
         else:
             note = f"{result.lower()}: {message}" if message else result.lower()
     elif hitches is None:
@@ -244,14 +257,43 @@ if [[ -n "$device" ]]; then
     Config/Local.xcconfig 2>/dev/null | tail -1 || true)
   [[ -n "$team" && "$team" != ABCDE12345 ]] \
     || fail "No signing team: copy Config/Local.xcconfig.example to Config/Local.xcconfig and set DEVELOPMENT_TEAM."
-  # A device by its UDID (00008110-001A2B3C4D5E801E, or 40 hex digits on older iPhones) or its name: platform=iOS
-  # never matches a simulator, and xcodebuild touches only the device it names.
-  if [[ "$device" =~ ^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}$ || "$device" =~ ^[0-9A-Fa-f]{40}$ ]]; then
-    destination="platform=iOS,id=$device"
-  else
-    destination="platform=iOS,name=$device"
-  fi
+  # A device by its UDID (00008110-001A2B3C4D5E801E, or 40 hex digits on older iPhones) or its name, which is
+  # looked up in CoreDevice's list (only read) and turned into that one iPhone's UDID: two named alike are refused
+  # rather than one picked. platform=iOS with an id never matches a simulator, and xcodebuild touches only the
+  # device it names.
   where="\"$device\""
+  if [[ ! "$device" =~ ^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}$ && ! "$device" =~ ^[0-9A-Fa-f]{40}$ ]]; then
+    mkdir -p "$OUT"
+    xcrun devicectl list devices --quiet --timeout 30 --json-output "$OUT/devices.json" >/dev/null 2>&1 \
+      || fail "devicectl couldn't list the devices: pass the iPhone's UDID (Xcode › Devices) with --device."
+    resolved=$(/usr/bin/python3 -I - "$OUT/devices.json" "$device" <<'PY'
+import json, sys
+
+path, wanted = sys.argv[1:3]
+with open(path) as f:
+    devices = json.load(f).get("result", {}).get("devices", [])
+found = []
+for device in devices:
+    # The `properties` dictionary, or the older keys it replaces.
+    props = device.get("properties") or {}
+    hardware = props.get("hardware") or device.get("hardwareProperties") or {}
+    name = (props.get("state") or {}).get("name") or (device.get("deviceProperties") or {}).get("name") or ""
+    if hardware.get("reality") == "physical" and hardware.get("platform") == "iOS" \
+            and name.casefold() == wanted.casefold() and hardware.get("udid"):
+        found.append(hardware["udid"])
+if len(found) != 1:
+    print("error: " + (f"no iPhone named \"{wanted}\" is known to this Mac" if not found else
+                       f"{len(found)} iPhones are named \"{wanted}\" ({', '.join(found)}): pass one's UDID"),
+          file=sys.stderr)
+    sys.exit(1)
+print(found[0])
+PY
+    ) || fail "Which iPhone? --device <UDID or name> (as Xcode › Devices shows it)."
+    say "\"$device\" is the iPhone $resolved."
+    where="\"$device\" ($resolved)"
+    device="$resolved"
+  fi
+  destination="platform=iOS,id=$device"
   # Automatic signing may create the test runner's App ID and profile and register the device.
   provisioning=(-allowProvisioningUpdates -allowProvisioningDeviceRegistration)
 else

@@ -84,14 +84,17 @@ private struct LaunchSurface: ViewModifier {
     @Environment(LaunchCoordinator.self) private var launch: LaunchCoordinator?
 
     func body(content: Content) -> some View {
-        let tracks = launch?.tracks(id) ?? false
         content
             .modifier(LaunchRise(step: step, still: launch?.landedOn.contains(id) ?? false))
             // Measured outside its own rise: the frame where it rests, not where it waits 6 pt low. Only while the
-            // plates need it: afterwards the transform is a constant and nothing runs as the list scrolls.
-            .onGeometryChange(for: CGRect.self) { tracks ? $0.frame(in: .global) : .null } action: { frame in
-                guard !frame.isNull else { return }
-                launch?.registerSurface(id, part: part, frame: frame, look: look)
+            // plates need it: afterwards nothing measures it, so nothing runs as the list scrolls.
+            .background {
+                if let launch, launch.tracks(id) {
+                    Color.clear
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                            launch.registerSurface(id, part: part, frame: frame, look: look)
+                        }
+                }
             }
             // Where it rests while the parts rise, for UI tests to compare with where the plates landed.
             .motionProbe("surface-\(id)", active: launch?.phase == .landing)
@@ -105,11 +108,15 @@ private struct LaunchMark: ViewModifier {
     @Environment(LaunchCoordinator.self) private var launch: LaunchCoordinator?
 
     func body(content: Content) -> some View {
-        let tracks = launch?.isCollecting ?? false
         content
-            .onGeometryChange(for: CGRect.self) { tracks ? $0.frame(in: .global) : .null } action: { frame in
-                guard !frame.isNull else { return }
-                launch?.registerMark(kind, frame: frame)
+            // Only while the plates choose where to go: afterwards nothing measures it.
+            .background {
+                if let launch, launch.isCollecting {
+                    Color.clear
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                            launch.registerMark(kind, frame: frame)
+                        }
+                }
             }
             .modifier(LaunchRise(step: 0, still: true))
     }

@@ -15,8 +15,11 @@ final class SelectionGlide {
     }
 
     private(set) var flight: Flight?
-    /// The window frames of the rows that take part, while they do.
+    /// The window frames of a flight's two rows, while it is on: the pill follows them should the list scroll.
     private(set) var frames: [String: CGRect] = [:]
+    /// The window frame of the row with the selection, where the next flight leaves from: kept out of observation,
+    /// so a list scrolling at rest redraws nothing.
+    @ObservationIgnored private var resting: [String: CGRect] = [:]
     @ObservationIgnored private var startedAt: ContinuousClock.Instant?
     @ObservationIgnored private var interval: MotionInterval?
 
@@ -26,9 +29,11 @@ final class SelectionGlide {
         id == owner || id == flight?.from || id == flight?.to
     }
 
-    /// A row's frame in the window, or `.null` once it no longer takes part.
+    /// A row's frame in the window, or `.null` once it no longer takes part. Only a flight's rows are observed.
     func report(_ id: String, frame: CGRect) {
         let frame: CGRect? = frame.isNull ? nil : frame
+        resting[id] = frame
+        guard id == flight?.from || id == flight?.to else { return }
         if frames[id] != frame { frames[id] = frame }
     }
 
@@ -38,13 +43,16 @@ final class SelectionGlide {
     func fly(from: String, to: String) {
         let start = flight.flatMap(place)
         end()
-        guard start != nil || frames[from] != nil else {
+        guard start != nil || resting[from] != nil else {
             flight = nil
+            frames = [:]
             return
         }
         interval = MotionSignposts.interval(.enter)
         startedAt = .now
         let flight = Flight(from: from, to: to, start: start)
+        // The two rows' places as last reported; they are observed from now on, for the pill to follow them.
+        frames = [from: resting[from], to: resting[to]].compactMapValues { $0 }
         self.flight = flight
         // Should the pill never land (the list gone meanwhile), the row still gets its box.
         Task { [weak self] in
@@ -57,12 +65,14 @@ final class SelectionGlide {
     func land(_ flight: Flight) {
         guard self.flight == flight else { return }
         withAnimation(Motion.standard(EnterTiming.handOff)) { self.flight = nil }
+        frames = [:]
         end()
     }
 
     /// The selection moved on another way: the flight stops at once.
     func cancel() {
         flight = nil
+        frames = [:]
         end()
     }
 

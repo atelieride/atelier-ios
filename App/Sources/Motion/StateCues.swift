@@ -96,6 +96,13 @@ final class StateCues {
         return viewer == .row ? rows.take(id, at: Date()) : bars.take(id, at: Date())
     }
 
+    /// Whether a cue is on the book for the session where `viewer` shows it, without taking it: a view coming into
+    /// sight asks first, so the many with nothing owed do nothing more. It catches up with the connection first too.
+    func owes(_ id: String, for viewer: Viewer = .row) -> Bool {
+        sync()
+        return viewer == .row ? rows.owes(id) : bars.owes(id)
+    }
+
     /// Whether the session's move to `section` was seen as it happened, for its row to show it. Asked while the row
     /// is drawn, so it catches up with the connection first too.
     func movedLive(_ id: String, to section: SessionSection) -> Bool {
@@ -187,6 +194,8 @@ struct StateCueStage: ViewModifier {
     /// still there and in sight: one that only passes by (a row the list shows a moment while it scrolls, a screen
     /// on its way out) leaves the cue owed.
     private func claim(changed: Bool) {
+        // Coming into sight with nothing owed (most rows, as the list scrolls), there is nothing to decide.
+        guard changed || cues?.owes(id, for: viewer) == true else { return }
         let reduced = reduced
         Task { @MainActor in
             guard appeared, sight, let cues, let cue = cues.take(id, for: viewer) else { return }

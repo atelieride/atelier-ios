@@ -59,6 +59,11 @@ public struct CueBook: Sendable {
         entries = next
     }
 
+    /// Whether the session has a cue on the book, without taking it: a cheap look before deciding to take it.
+    public func owes(_ id: String) -> Bool {
+        entries[id]?.cue != nil
+    }
+
     /// The live cue for a session, once: taking it (or finding it expired, or a finished session read since) removes
     /// it.
     public mutating func take(_ id: String, at now: Date) -> StateCue? {
