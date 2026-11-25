@@ -63,12 +63,27 @@ public final class SessionDialog {
         public let placeholder: String
     }
 
+    /// Why `send` sent nothing; the composer keeps its text.
+    public enum SendError: Error, Equatable, Sendable {
+        /// No option of the card takes text now: it was disarmed, or the card changed.
+        case notArmed
+        /// Another answer is on its way.
+        case answering
+    }
+
     public nonisolated let id: String
     public private(set) var card: Card = .none
     public private(set) var busy: Busy?
     /// Why the last answer or Close the menu didn't go through.
     public private(set) var problem: RequestError?
     public private(set) var field: Field?
+    /// The `ask` of the page answered from here last, until another page shows, the wait changes or the re-reads
+    /// are spent.
+    private var answeredAsk: String?
+
+    /// The card shows the page just answered, while the next one is read: its options take no tap, so a second tap
+    /// never goes out as another answer.
+    public var isAnswered: Bool { answeredAsk != nil && shownScreen?.ask == answeredAsk }
 
     /// The card's options that can carry feedback.
     public var amendOptions: [DialogScreen.Option] { shownScreen?.amendOptions ?? [] }
@@ -107,7 +122,8 @@ public final class SessionDialog {
     @ObservationIgnored private var wanted: Read?
     /// A read asked for after a wait.
     @ObservationIgnored private var later: Task<Void, Never>?
-    /// Bumped per read and per answer: what comes back for an earlier one, or from a lost link, changes nothing.
+    /// Bumped per read and per answer, and when the link drops or the wait changes: what comes back for an earlier
+    /// one changes nothing.
     @ObservationIgnored private var readToken = 0
     @ObservationIgnored private var actionToken = 0
 
@@ -122,8 +138,10 @@ public final class SessionDialog {
     /// Chooses an option of the card. A field option arms instead (its text comes from the composer); an amend option
     /// is chosen as it is, without feedback.
     public func choose(_ option: DialogScreen.Option) {
-        // One answer at a time: a second tap before the computer answered could land on what the dialog shows next.
-        guard busy == nil, let screen = shownScreen, let ask = screen.ask, screen.options.contains(option) else {
+        // One answer per page: a second tap, before the computer answered or before the next page shows, could land
+        // on what the dialog shows next.
+        guard busy == nil, !isAnswered, let screen = shownScreen, let ask = screen.ask,
+              screen.options.contains(option) else {
             return
         }
         if option.field {
@@ -155,15 +173,15 @@ public final class SessionDialog {
         field = nil
     }
 
-    /// Answers the armed option with `text`, as one line. Throws `SayError.empty` or `.tooLong` before anything is
-    /// sent, and the computer's refusal once it is also on the card.
+    /// Answers the armed option with `text`, as one line. Throws before anything is sent: `SayError.empty` or
+    /// `.tooLong`, `SendError` when nothing takes the text now; and the computer's refusal once it is also on the card.
     public func send(_ text: String) async throws {
-        guard let field, let screen = shownScreen, let ask = screen.ask else { throw RequestError.unexpectedReply }
+        guard let field, offers(field.option), let ask = shownScreen?.ask else { throw SendError.notArmed }
         let line = DeviceMessage.fieldText(text)
         guard !line.isEmpty else { throw SayError.empty }
         guard line.utf8.count <= DeviceMessage.fieldLimitBytes else { throw SayError.tooLong }
-        // A second Send while the answer is on its way sends nothing.
-        guard busy == nil else { return }
+        // A second Send while an answer is on its way sends nothing.
+        guard busy == nil else { throw SendError.answering }
         guard let connection else { throw RequestError.notConnected }
         let token = begin(.choosing(field.option.n))
         let id = id
@@ -196,6 +214,7 @@ public final class SessionDialog {
         switch result {
         case .success:
             field = nil
+            answeredAsk = ask
             // While the session still waits, its dialog shows the next page or the next request.
             if heardKey != nil { want(Read(answered: ask, tries: max(0, timing.rereadTries - 1))) }
         case .failure(let error):
@@ -251,7 +270,10 @@ public final class SessionDialog {
             readFor = nil
             later?.cancel()
             later = nil
-            // The card answered the request before, or no request is left.
+            // The card was for the request before, or no request is left: so is an answer still on its way, whose
+            // refusal must not land on the next request's card.
+            actionToken += 1
+            busy = nil
             problem = nil
             setCard(.none)
         }
@@ -286,21 +308,23 @@ public final class SessionDialog {
         want(Read())
     }
 
-    /// The link dropped: nothing is on its way any more, and once followed again the wait is read again.
+    /// The link dropped: nothing is on its way any more, and once followed again the wait is read again, its card
+    /// taking taps (the answer may not have gone).
     func connectionLost() {
         live = false
         reading = false
         readToken += 1
+        actionToken += 1
         readFor = nil
         wanted = nil
         later?.cancel()
         later = nil
         busy = nil
+        answeredAsk = nil
     }
 
     func closed() {
         connectionLost()
-        actionToken += 1
         connection = nil
     }
 
@@ -360,6 +384,8 @@ public final class SessionDialog {
             if let answered = read.answered, screen.ask == answered, read.tries > 0 {
                 again(Read(answered: answered, tries: read.tries - 1), after: timing.reread)
             } else {
+                // The re-reads after an answer are spent: the page shown takes taps again, whatever its ask.
+                if read.answered != nil { answeredAsk = nil }
                 show(screen, waiting: key != nil)
             }
         case .failure(let error):
@@ -402,17 +428,23 @@ public final class SessionDialog {
     }
 
     private func setCard(_ new: Card) {
+        let before = shownScreen?.ask
         card = new
-        // An armed field goes with its option.
-        if let field, !offers(field.option) { self.field = nil }
+        let shown = shownScreen?.ask
+        // Another page: the one answered from here is gone.
+        if shown != answeredAsk { answeredAsk = nil }
+        // An armed field goes with its option, and with its page: text typed for one question never answers the
+        // next, even where the next has the same option.
+        if let field, shown != before || !offers(field.option) { self.field = nil }
     }
 
     private var shownScreen: DialogScreen? {
         if case .answer(let screen) = card { screen } else { nil }
     }
 
+    /// The card offers `option` now: not on the page just answered.
     private func offers(_ option: DialogScreen.Option) -> Bool {
-        shownScreen?.options.contains(option) ?? false
+        !isAnswered && shownScreen?.options.contains(option) ?? false
     }
 
     private static func terminalWords(_ message: String) -> String {

@@ -541,8 +541,123 @@ struct SessionDialogTests {
         let rid = try await Self.read(1, on: next)
         next.host(.dialog(rid: rid, screen: Self.bash))
         #expect(await eventually { dialog.card == .answer(Self.bash) })
+        // The answer lost with the link says nothing on the card read again: it can be tapped again.
+        #expect(dialog.problem == nil)
         dialog.choose(Self.bash.options[0])
         _ = try await Self.choice(1, on: next)
+    }
+
+    @Test("the page just answered takes no tap until the next one shows")
+    func anAnsweredPageTakesNoTap() async throws {
+        let shown = try await Self.card()
+        let (link, dialog) = (shown.link, shown.stream.dialog)
+        dialog.choose(Self.bash.options[0])
+        let first = try await Self.choice(1, on: link)
+        #expect(!dialog.isAnswered)
+        link.host(.ok(rid: first.rid))
+        let second = try await Self.read(2, on: link)
+        #expect(dialog.isAnswered)
+
+        // The second touch of a double tap, after a fast ok: nothing goes, nothing is said.
+        dialog.choose(Self.bash.options[0])
+        dialog.choose(Self.bash.options[1])
+        dialog.choose(Self.bash.options[2])
+        dialog.armAmend(Self.bash.options[3])
+        try await ConversationStreamTests.settle(shown.connection, link)
+        #expect(Self.chooses(link).count == 1)
+        #expect(dialog.field == nil)
+        #expect(dialog.problem == nil)
+        #expect(dialog.busy == nil)
+
+        // Drawn again, the page answered still takes no tap; the next page does.
+        link.host(.dialog(rid: second, screen: Self.bash))
+        let third = try await Self.read(3, on: link)
+        #expect(dialog.isAnswered)
+        var next = Self.bash
+        next.ask = "a1.Nx7pQ2aB"
+        link.host(.dialog(rid: third, screen: next))
+        #expect(await eventually { dialog.card == .answer(next) })
+        #expect(!dialog.isAnswered)
+        dialog.choose(next.options[0])
+        let again = try await Self.choice(2, on: link)
+        link.host(.ok(rid: again.rid))
+        let fourth = try await Self.read(4, on: link)
+        #expect(dialog.isAnswered)
+
+        // The wait ends; a new one's card takes taps.
+        link.host(Self.state(Self.running()))
+        #expect(await eventually { dialog.card == .none })
+        #expect(!dialog.isAnswered)
+        link.host(.dialog(rid: fourth, screen: next))
+        link.host(Self.state(Self.waiting(ask: "a2")))
+        let fifth = try await Self.read(5, on: link)
+        var other = Self.bash
+        other.ask = "a2.Pg3x_9Qz"
+        link.host(.dialog(rid: fifth, screen: other))
+        #expect(await eventually { dialog.card == .answer(other) })
+        dialog.choose(other.options[0])
+        _ = try await Self.choice(3, on: link)
+    }
+
+    @Test("an answer to the request before, refused late, changes nothing on the next request's card")
+    func aLateRefusalOfTheRequestBefore() async throws {
+        let shown = try await Self.card()
+        let (link, dialog) = (shown.link, shown.stream.dialog)
+        dialog.choose(Self.bash.options[0])
+        let first = try await Self.choice(1, on: link)
+        // Answered on the computer meanwhile: the next request is listed before the phone's answer comes back.
+        link.host(Self.state(Self.waiting(ask: "a2")))
+        let second = try await Self.read(2, on: link)
+        #expect(dialog.busy == nil)
+        var next = Self.bash
+        next.ask = "a2.Pg3x_9Qz"
+        link.host(.dialog(rid: second, screen: next))
+        #expect(await eventually { dialog.card == .answer(next) })
+
+        link.host(.error(rid: first.rid, code: .busy, message: "This request was answered already"))
+        try await ConversationStreamTests.settle(shown.connection, link)
+        #expect(dialog.card == .answer(next))
+        #expect(dialog.problem == nil)
+        #expect(Self.reads(link).count == 2)
+    }
+
+    @Test("a text that can't go is refused before anything is sent, so the composer keeps it")
+    func aTextThatCantGoIsRefused() async throws {
+        let shown = try await Self.card(Self.question, waiting: Self.waiting(for: .question))
+        let (link, dialog) = (shown.link, shown.stream.dialog)
+        await #expect(throws: SessionDialog.SendError.notArmed) { try await dialog.send("Mango") }
+        dialog.arm(Self.question.options[2])
+        dialog.choose(Self.question.options[0])
+        await #expect(throws: SessionDialog.SendError.answering) { try await dialog.send("Mango") }
+        let first = try await Self.choice(1, on: link)
+        try await ConversationStreamTests.settle(shown.connection, link)
+        #expect(Self.chooses(link).count == 1)
+        #expect(first.message == .choose(rid: first.rid, id: "t1", ask: "a1.Pg3x_9Qz", n: 1, label: "Apple"))
+    }
+
+    @Test("an armed field goes with its page, even where the next page has the same option")
+    func aFieldGoesWithItsPage() async throws {
+        let shown = try await Self.card(Self.question, waiting: Self.waiting(for: .question))
+        let (link, dialog) = (shown.link, shown.stream.dialog)
+        let typeSomething = Self.question.options[2]
+        dialog.arm(typeSomething)
+        let sending = Task { try await dialog.send("Mango") }
+        let first = try await Self.choice(1, on: link)
+        link.host(.error(rid: first.rid, code: .busy, message: "The request changed"))
+        await #expect(throws: RequestError.host(code: .busy, message: "The request changed")) {
+            try await sending.value
+        }
+        #expect(dialog.field?.option == typeSomething)
+
+        // The next question ends with the same "Type something." field.
+        var next = Self.question
+        next.ask = "a1.Nx7pQ2aB"
+        next.rows = ["Which drink?"]
+        let rid = try await Self.read(2, on: link)
+        link.host(.dialog(rid: rid, screen: next))
+        #expect(await eventually { dialog.card == .answer(next) })
+        #expect(next.options.contains(typeSomething))
+        #expect(dialog.field == nil)
     }
 
     @Test("a read the computer is too busy for keeps the card and is tried again")
