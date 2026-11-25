@@ -73,7 +73,7 @@ struct NewSessionCreatedTests {
     func anotherSessionInFront() {
         let sheet = UUID()
         let router = Router()
-        router.openTerminal("s-dev")
+        router.openSession("s-dev")
         #expect(!router.newSessionCreated(from: sheet, over: nil))
         #expect(router.openSessionID == "s-dev")
     }

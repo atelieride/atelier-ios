@@ -8,6 +8,11 @@ import SwiftUI
 struct TerminalScreen: View {
     let connection: ComputerConnection
     let sessionID: String
+    /// The computer's window keeps its size until the phone types (a Claude session's terminal, opened from its
+    /// conversation or standing in for it).
+    var fit = false
+    /// Why the terminal shows instead of the conversation: one quiet line under the session bar.
+    var notice: String?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.actionRail) private var actionRail
     @Environment(\.isSplit) private var isSplit
@@ -20,7 +25,7 @@ struct TerminalScreen: View {
     /// risen into place.
     @State private var enteredAt = ContinuousClock.now
     @State private var entering = true
-    /// This screen, among the terminal screens on screen.
+    /// This screen, among the session screens on screen.
     @State private var screen = UUID()
 
     private var session: Session? { connection.sessions.first { $0.id == sessionID } }
@@ -79,11 +84,11 @@ struct TerminalScreen: View {
         .toolbarBackground(Aurora.bg1, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .onAppear {
-            router.terminalAppeared(screen)
-            if stream == nil { stream = connection.openTerminal(sessionID) }
+            router.sessionScreenAppeared(screen)
+            if stream == nil { stream = connection.openTerminal(sessionID, fit: fit) }
         }
         .onDisappear {
-            router.terminalDisappeared(screen)
+            router.sessionScreenDisappeared(screen)
             if let stream { connection.closeTerminal(stream) }
         }
         .task { await enter() }
@@ -101,6 +106,16 @@ struct TerminalScreen: View {
                     respond(session, choice)
                 }
                 .transition(.opacity)
+            }
+            if let notice {
+                Text(notice)
+                    .font(AuroraFont.ui(13, relativeTo: .footnote))
+                    .foregroundStyle(Aurora.text4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Aurora.bg0)
+                    .accessibilityIdentifier("conversation-notice")
             }
             ZStack {
                 // The terminal's own background, so its margins and the moment before it attaches are one surface.
@@ -260,7 +275,14 @@ struct TerminalScreen: View {
     }
 
     private func leave() {
-        if isSplit { router.openSessionID = nil } else { dismiss() }
+        if router.showsTerminal, router.openSessionID == sessionID {
+            // The live terminal: back to the conversation under it, which keeps the session open beside the list.
+            router.showsTerminal = false
+        } else if isSplit {
+            router.openSessionID = nil
+        } else {
+            dismiss()
+        }
     }
 
     /// The entry's interval, from the first frame until the last part is in place.
@@ -426,6 +448,32 @@ extension View {
     }
 }
 
+extension Session {
+    /// What the session is doing, as the session bar words it: its own detail, else its state in a few words.
+    var detailLine: String? {
+        if let detail { return detail }
+        if starting { return "Starting…" }
+        return switch state {
+        case .running: "Working"
+        case .waiting: waitingFor == .question ? "Has a question" : "Waiting for you"
+        case .done: "Done"
+        case .error: "Stopped"
+        case .idle, .unknown: claude ? "Ready" : command.map { "Running \($0)" }
+        }
+    }
+
+    /// The detail line's colour: a wait in its amber, a stop in the error tone.
+    var detailTone: Color {
+        switch state {
+        case .waiting: Aurora.waiting
+        case .error: Aurora.textError
+        default: Aurora.text3
+        }
+    }
+
+    var detailWeight: AuroraFont.Weight { state == .waiting ? .medium : .regular }
+}
+
 /// Above the terminal: what the session is doing and its context, as Atelier's session bar shows them; Deny and
 /// Allow while it waits for a permission. With the title too where there is no navigation bar to show it (the action
 /// rail); on a phone and beside the list the title is the navigation bar's. The session finishing meanwhile, a wave
@@ -461,18 +509,6 @@ private struct SessionBar: View {
         1 + (hasExtras(session, account: account) ? 1 : 0) + (asks(session, feedback: feedback) ? 1 : 0)
     }
 
-    private var detail: String? {
-        if let detail = session.detail { return detail }
-        if session.starting { return "Starting…" }
-        return switch session.state {
-        case .running: "Working"
-        case .waiting: session.waitingFor == .question ? "Has a question" : "Waiting for you"
-        case .done: "Done"
-        case .error: "Stopped"
-        case .idle, .unknown: session.claude ? "Ready" : session.command.map { "Running \($0)" }
-        }
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 10) {
@@ -488,14 +524,12 @@ private struct SessionBar: View {
                             .lineLimit(1)
                             .accessibilityIdentifier("terminal-title")
                     }
-                    if let detail {
+                    if let detail = session.detailLine {
                         HStack(spacing: 6) {
                             if !showsTitle { StateDot(state: session.state, size: 7, pulse: .cued(dotBreaths)) }
                             Text(detail)
-                                .font(AuroraFont.ui(13.5, session.state == .waiting ? .medium : .regular,
-                                                    relativeTo: .footnote))
-                                .foregroundStyle(session.state == .waiting ? Aurora.waiting
-                                                 : session.state == .error ? Aurora.textError : Aurora.text3)
+                                .font(AuroraFont.ui(13.5, session.detailWeight, relativeTo: .footnote))
+                                .foregroundStyle(session.detailTone)
                                 .lineLimit(1)
                         }
                         .accessibilityElement(children: .combine)

@@ -48,7 +48,7 @@ struct MotionAppTests {
         let router = Router()
         router.lingering = "s-polish"
         router.listCameBack(after: .milliseconds(50))
-        router.openTerminal("s-polish")
+        router.openSession("s-polish")
         try await Task.sleep(for: .milliseconds(300))
         #expect(router.lingering == "s-polish")
     }

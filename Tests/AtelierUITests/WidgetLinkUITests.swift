@@ -13,11 +13,14 @@ final class WidgetLinkUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launch(_ extra: [String] = []) {
+    /// `olderAtelier`: the fake computer's Atelier predates conversations, so a Claude session opens as its terminal
+    /// and an allowed request leaves it working, as these link tests expect; off, it opens as its conversation.
+    private func launch(_ extra: [String] = [], olderAtelier: Bool = true) {
         app = XCUIApplication()
         app.launchArguments = ["-UseFakeHost", "YES", "-FakeHostPaired", "YES", "-FakeHostFast", "YES",
                                "-DisableNotifications", "YES", "-FakeHostComputerID", computer,
                                "-LaunchAnimation", "NO"] + extra
+        if olderAtelier { app.launchArguments += ["-FakeHostOldAtelier", "YES"] }
         app.launch()
     }
 
@@ -89,6 +92,55 @@ final class WidgetLinkUITests: XCTestCase {
         waitUntil({ (self.element("terminal").value as? String)?.contains("Allow this command?") == true },
                   "the session's screen didn't show")
         shot("60-link-open")
+    }
+
+    /// With an Atelier that knows conversations, the same link opens the session's conversation.
+    func testOpenLinkOpensTheConversation() throws {
+        launch(olderAtelier: false)
+        waitFor(element("session-s-polish"), timeout: 10)
+        try follow("atelier://open?c=\(computer)&s=s-refactor")
+        let title = element("conversation-title")
+        waitFor(title, timeout: 10)
+        waitUntil({ title.label.contains("Refactor the sidebar") }, "not that session's conversation: \(title.label)")
+    }
+
+    /// The conversation keeps following under Open Terminal's live terminal. A link that opens another session
+    /// straight from that terminal leaves the conversation out of sight: it must stop following all the same.
+    func testALinkFromTheLiveTerminalStopsTheConversationUnderIt() throws {
+        launch(["-FakeHostProbe", "YES"], olderAtelier: false)
+        waitFor(element("session-s-polish"), timeout: 10)
+        try follow("atelier://open?c=\(computer)&s=s-refactor")
+        waitFor(element("conversation-title"), timeout: 10)
+        waitUntil({ self.probe()["follow"] == 1 }, "not followed once: \(probeLabel)")
+        element("conversation-more").tap()
+        let openTerminal = app.buttons["Open Terminal"]
+        waitFor(openTerminal)
+        openTerminal.tap()
+        waitFor(element("terminal"), timeout: 10)
+        XCTAssertEqual(probe()["unfollow"], 0, "the conversation stopped under the terminal: \(probeLabel)")
+        // A plain terminal: nothing of its own to follow.
+        try followInPlace("atelier://open?c=\(computer)&s=s-zsh")
+        waitUntil({ self.element("terminal-title").exists && self.element("terminal-title").label.contains("zsh") },
+                  "the link didn't open the other session")
+        waitUntil({ self.probe()["unfollow"] == 1 }, "the conversation is still followed: \(probeLabel)")
+        XCTAssertEqual(probe()["follow"], 1, probeLabel)
+    }
+
+    /// What the fake host received so far, by message type (`-FakeHostProbe YES`), read field by field.
+    private func probe() -> [String: Int] {
+        let probe = element("fake-host-probe")
+        guard probe.exists else { return [:] }
+        var counts: [String: Int] = [:]
+        for field in probe.label.components(separatedBy: " · ") {
+            let parts = field.split(separator: " ")
+            if parts.count == 2, let count = Int(parts[1]) { counts[String(parts[0])] = count }
+        }
+        return counts
+    }
+
+    private var probeLabel: String {
+        let probe = element("fake-host-probe")
+        return probe.exists ? probe.label : "no probe"
     }
 
     /// A widget's tap while the app isn't running: the link arrives before the app has finished starting.

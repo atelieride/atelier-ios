@@ -22,6 +22,24 @@ final class AtelierUITests: AtelierUITestCase {
     /// The text field of the alert on screen.
     private var alertField: XCUIElement { app.alerts.textFields.firstMatch }
 
+    /// What the fake host received so far, by message type (`-FakeHostProbe YES`): its summary
+    /// "attach N · input N · …" read field by field, so "follow 1" never matches "follow 12".
+    private func probe() -> [String: Int] {
+        let probe = element("fake-host-probe")
+        guard probe.exists else { return [:] }
+        var counts: [String: Int] = [:]
+        for field in probe.label.components(separatedBy: " · ") {
+            let parts = field.split(separator: " ")
+            if parts.count == 2, let count = Int(parts[1]) { counts[String(parts[0])] = count }
+        }
+        return counts
+    }
+
+    private var probeLabel: String {
+        let probe = element("fake-host-probe")
+        return probe.exists ? probe.label : "no probe"
+    }
+
     // MARK: Pairing
 
     func testPairingByCode() {
@@ -362,7 +380,7 @@ final class AtelierUITests: AtelierUITestCase {
     }
 
     func testAllowFromTheList() {
-        openSessions()
+        openSessions(extra: ["-FakeHostOldAtelier", "YES"])
         scrollTo("allow-s-refactor").tap()
         waitFor(element("toast"))
         XCTAssertTrue(element("toast").label.contains("Allowed"))
@@ -374,7 +392,7 @@ final class AtelierUITests: AtelierUITestCase {
     }
 
     func testARequestThatChangedSaysSo() {
-        openSessions()
+        openSessions(extra: ["-FakeHostOldAtelier", "YES"])
         scrollTo("deny-s-migrate").tap()
         let error = element("answer-error-s-migrate")
         waitFor(error)
@@ -449,7 +467,7 @@ final class AtelierUITests: AtelierUITestCase {
     }
 
     func testResumeAndDismiss() {
-        openSessions()
+        openSessions(extra: ["-FakeHostOldAtelier", "YES"])
         element("resume-r-auth").tap()
         let terminal = element("terminal")
         waitFor(terminal, timeout: 10)
@@ -640,7 +658,7 @@ final class AtelierUITests: AtelierUITestCase {
     }
 
     func testClaudeSessionScreen() {
-        openSessions()
+        openSessions(extra: ["-FakeHostOldAtelier", "YES"])
         scrollTo("session-s-refactor").tap()
         let terminal = element("terminal")
         waitFor(terminal)
@@ -657,7 +675,7 @@ final class AtelierUITests: AtelierUITestCase {
     }
 
     func testTerminalShowsWhatTheSessionDoes() {
-        openSessions()
+        openSessions(extra: ["-FakeHostOldAtelier", "YES"])
         scrollTo("session-s-tests").tap()
         waitFor(element("terminal-detail"))
         XCTAssertTrue(element("terminal-detail").label.contains("Edit SidebarRow.test.tsx"))
@@ -672,7 +690,7 @@ final class AtelierUITests: AtelierUITestCase {
     /// Full-screen Claude Code tracks the mouse, so the phone scrolls it with wheel notches. A drag that stops before
     /// the finger lifts moves it by the finger's travel; a flick keeps it gliding after the lift, as a list does.
     func testFlickGlidesFullScreenClaude() {
-        openSessions(extra: ["-FakeHostFullScreenClaude", "YES"])
+        openSessions(extra: ["-FakeHostFullScreenClaude", "YES", "-FakeHostOldAtelier", "YES"])
         scrollTo("session-s-refactor").tap()
         let terminal = element("terminal")
         waitFor(terminal)
@@ -724,6 +742,49 @@ final class AtelierUITests: AtelierUITestCase {
         shot("23-terminal-fitted")
     }
 
+    // MARK: Conversations
+
+    /// The computer's Atelier predates conversations: a Claude session opens its terminal, with one quiet line
+    /// saying why.
+    func testOlderAtelierOpensTheTerminal() {
+        openSessions(extra: ["-FakeHostOldAtelier", "YES"])
+        scrollTo("session-s-refactor").tap()
+        waitFor(element("terminal"), timeout: 10)
+        let notice = element("conversation-notice")
+        waitFor(notice)
+        XCTAssertEqual(notice.label, "The conversation needs a newer Atelier on the computer.")
+        XCTAssertFalse(element("conversation-title").exists, "the conversation stayed over the terminal")
+        shot("59-older-atelier")
+    }
+
+    /// A Claude session opens its conversation, followed and never attached. ··· › Open Terminal attaches fitted: the
+    /// Mac window keeps its size (Fit to iPhone shows) and nothing resizes it; back, the conversation was followed all
+    /// along underneath, never asked for again.
+    func testOpenTerminalFromTheConversationIsFitted() {
+        openSessions(extra: ["-FakeHostProbe", "YES"])
+        scrollTo("session-s-refactor").tap()
+        let title = element("conversation-title")
+        waitFor(title, timeout: 10)
+        XCTAssertTrue(title.label.contains("Refactor the sidebar"), title.label)
+        waitUntil({ self.probe()["follow"] == 1 }, "not followed once: \(probeLabel)")
+        XCTAssertEqual(probe()["attach"], 0, "the conversation attached the terminal: \(probeLabel)")
+        shot("57-conversation-header")
+        element("conversation-more").tap()
+        let openTerminal = app.buttons["Open Terminal"]
+        waitFor(openTerminal)
+        shot("57b-conversation-more")
+        openTerminal.tap()
+        waitFor(element("fit-to-device"), timeout: 10)
+        XCTAssertEqual(probe()["attach"], 1, probeLabel)
+        XCTAssertEqual(probe()["resize"], 0, "the Mac window was resized: \(probeLabel)")
+        shot("58-open-terminal-fitted")
+        back()
+        waitFor(title)
+        XCTAssertTrue(title.label.contains("Refactor the sidebar"), title.label)
+        XCTAssertEqual(probe()["follow"], 1, "the conversation was followed again: \(probeLabel)")
+        XCTAssertEqual(probe()["resize"], 0, "the Mac window was resized: \(probeLabel)")
+    }
+
     // MARK: New sessions
 
     /// The bar's "+" (the rail's on a folded Duo) offers what a project's does: a terminal from it.
@@ -765,7 +826,7 @@ final class AtelierUITests: AtelierUITestCase {
         scrollTo("account-a-work", in: app.scrollViews.firstMatch).tap()
         shot("25-new-session-place-account")
         element("new-session-start").tap()
-        waitFor(element("terminal"), timeout: 10)
+        waitFor(element("conversation-title"), timeout: 10)
         back()
         let created = scrollTo("session-s-new-101")
         XCTAssertTrue(created.label.contains("account Work"))
@@ -1176,7 +1237,7 @@ final class AtelierUITests: AtelierUITestCase {
     /// On a folded iPhone Duo the sessions screen's actions sit in the rail under the clock, and the content fills
     /// the rest; elsewhere they are in the navigation bar.
     func testActionsFollowTheWindow() {
-        openSessions()
+        openSessions(extra: ["-FakeHostOldAtelier", "YES"])
         let window = app.windows.firstMatch.frame
         let settings = element("open-settings").frame
         let plus = element("new-session").frame

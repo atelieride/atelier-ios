@@ -44,7 +44,7 @@ struct LinkActionsTests {
         let (model, _) = Self.paired()
         let router = Router()
         router.sheet = .settings
-        router.openSessionID = "s-zsh"
+        router.openSession("s-zsh")
         await router.handle(.needs(computer: nil), model: model)
         #expect(router.sheet == nil)
         #expect(router.openSessionID == nil)
@@ -55,7 +55,7 @@ struct LinkActionsTests {
     func usageShowsTheLimits() async {
         let (model, id) = Self.paired()
         let router = Router()
-        router.openSessionID = "s-zsh"
+        router.openSession("s-zsh")
         await router.handle(.usage(computer: id), model: model)
         #expect(router.sheet?.id == "usage")
         #expect(router.alert == nil)
@@ -259,7 +259,7 @@ struct LinkActionsTests {
     @Test("new, slow: another session opened meanwhile stays in front; the new one only joins the list")
     func slowNewLinkLeavesAnotherSessionInFront() async throws {
         let slow = try await Self.slowNewLink()
-        slow.router.openTerminal("s-dev")
+        slow.router.openSession("s-dev")
         #expect(await slow.answer())
         #expect(slow.router.openSessionID == "s-dev", "the new session took over")
         #expect(await eventually { slow.created != nil }, "the session wasn't started")
@@ -324,7 +324,7 @@ struct LinkActionsTests {
     @Test("new, slow: back on the list from another session before the answer, the new session opens")
     func slowNewLinkOpensOnceThePersonCameBack() async throws {
         let slow = try await Self.slowNewLink()
-        slow.router.openTerminal("s-dev")
+        slow.router.openSession("s-dev")
         slow.router.openSessionID = nil
         #expect(await slow.answer())
         #expect(slow.router.openSessionID?.hasPrefix("s-new") == true, "the new session didn't open")
@@ -334,7 +334,7 @@ struct LinkActionsTests {
     @Test("new, slow: the screen as the link left it, a session open, is where the person stayed; the new one opens")
     func slowNewLinkReplacesTheSessionItLeftOpen() async throws {
         let slow = try await Self.slowNewLink { router in
-            router.openTerminal("s-dev")
+            router.openSession("s-dev")
             router.sheet = .settings
         }
         #expect(slow.router.sheet == nil, "the link didn't take the sheet down")
@@ -379,7 +379,7 @@ struct LinkActionsTests {
         // Settings up as the link comes: its going is the link taking over.
         let slow = try Self.followSlowNewLink(started: false) { $0.sheet = .settings }
         #expect(await eventually { slow.router.sheet == nil }, "the link didn't take over")
-        slow.router.openTerminal("s-dev")
+        slow.router.openSession("s-dev")
         slow.model.startSelected()
         #expect(await slow.held(), "the create never went out")
         #expect(await slow.answer())
@@ -392,7 +392,7 @@ struct LinkActionsTests {
     @Test("new, slow: the same link again takes the screen over again; the session opens there, and only one starts")
     func slowNewLinkAgainTakesOverAgain() async throws {
         let slow = try await Self.slowNewLink()
-        slow.router.openTerminal("s-dev")
+        slow.router.openSession("s-dev")
         slow.router.sheet = .settings
         slow.router.open(slow.link.url, model: slow.model)
         #expect(slow.router.sheet == nil, "the link again didn't take the sheet down")

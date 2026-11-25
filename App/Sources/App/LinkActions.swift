@@ -16,7 +16,7 @@ extension Router {
         sheet = nil
         guard let connection = connection(for: link.computer, model: model) else { return }
         if model.selectedComputerID != connection.id {
-            // Another computer's terminal doesn't stay over this one's list.
+            // Another computer's session doesn't stay over this one's list.
             openSessionID = nil
             model.select(connection.id)
         }
@@ -114,7 +114,7 @@ extension Router {
             return
         }
         sheet = nil
-        openTerminal(session)
+        openSession(session)
     }
 
     /// Starts a session as the New session sheet does: only in a project the computer lists, and on an account it
@@ -163,7 +163,7 @@ extension Router {
             // Moved on (another session, a sheet, an alert…): nothing is dismissed or pushed over where they went. A
             // slow computer may answer long after the link took over, or after the same link again took over anew.
             guard stayedForLinkSession(from: startingOrigin ?? origin) else { return }
-            openTerminal(id)
+            openSession(id)
         } catch {
             guard !Task.isCancelled else { return }
             let message = switch error {

@@ -64,8 +64,8 @@ final class PushCheckTests: XCTestCase {
         add(label)
         banner.tap()
 
-        // The tap opens that computer's session.
-        let title = app.descendants(matching: .any)["terminal-title"].firstMatch
+        // The tap opens that computer's session: its conversation.
+        let title = app.descendants(matching: .any)["conversation-title"].firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 10), "the session didn't open")
         XCTAssertTrue(title.label.contains("Refactor the sidebar"))
         let opened = XCTAttachment(screenshot: XCUIScreen.main.screenshot())

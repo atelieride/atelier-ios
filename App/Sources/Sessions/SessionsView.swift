@@ -1,9 +1,10 @@
 import AtelierCore
 import SwiftUI
 
-/// The sessions and their terminals. Compact width: a stack, the list then a terminal. Regular width (an unfolded
-/// iPhone Duo, an iPad): the list and the terminal side by side. Where the window's safe area holds the system's
-/// status column on the trailing side (a folded iPhone Duo), toolbar actions become that column's vertical rail.
+/// The sessions and their screens. Compact width: a stack, the list then a session (its conversation or its terminal),
+/// then Open Terminal's live terminal. Regular width (an unfolded iPhone Duo, an iPad): the list and the session side
+/// by side. Where the window's safe area holds the system's status column on the trailing side (a folded iPhone Duo),
+/// toolbar actions become that column's vertical rail.
 struct SessionsStack: View {
     @Environment(AppModel.self) private var model
     @Environment(Router.self) private var router
@@ -66,9 +67,9 @@ struct SessionsStack: View {
                         AnswerSheet(request: request, connection: connection) {
                             router.sheet = nil
                             Task {
-                                // Let the sheet go before showing the terminal.
+                                // Let the sheet go before showing the session.
                                 try? await Task.sleep(for: .milliseconds(350))
-                                router.openTerminal(request.session)
+                                router.openSession(request.session)
                             }
                         }
                     } else {
@@ -118,7 +119,7 @@ struct SessionsStack: View {
             sideBySide || router.listIsBack
         } open: { sparked in
             if sparked, !sideBySide { router.lingering = id }
-            router.openTerminal(id)
+            router.openSession(id)
         }
     }
 }
@@ -138,10 +139,12 @@ private struct StackedSessions: View {
                 }
             }
             .navigationDestination(for: Router.SessionsRoute.self) { route in
-                switch route {
-                case .terminal(let id):
-                    if let connection = model.selectedConnection {
-                        TerminalScreen(connection: connection, sessionID: id)
+                if let connection = model.selectedConnection {
+                    switch route {
+                    case .session(let id):
+                        SessionScreen(connection: connection, sessionID: id)
+                    case .terminal(let id):
+                        TerminalScreen(connection: connection, sessionID: id, fit: true)
                     }
                 }
             }
@@ -149,7 +152,7 @@ private struct StackedSessions: View {
     }
 }
 
-/// The list beside the open terminal.
+/// The list beside the open session; Open Terminal pushes the live terminal over the session, beside the list.
 private struct SplitSessions: View {
     @Environment(AppModel.self) private var model
     @Environment(Router.self) private var router
@@ -227,6 +230,10 @@ private struct SplitSessions: View {
                 .background(Aurora.bg0.ignoresSafeArea())
                 .id(id)
                 .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                .navigationDestination(isPresented: Binding(get: { router.showsTerminal },
+                                                            set: { router.showsTerminal = $0 })) {
+                    TerminalScreen(connection: connection, sessionID: id, fit: true)
+                }
         } else {
             SplitPlaceholder()
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { placeholderFrame = $0 }
@@ -269,7 +276,7 @@ struct SplitPlaceholder: View {
 
     static var message: some View {
         MessageView(symbol: "rectangle.split.2x1", title: "Pick a session",
-                    message: "Its terminal opens here, beside the list.")
+                    message: "It opens here, beside the list.")
     }
 }
 
@@ -862,11 +869,11 @@ struct SessionsView: View {
     private func enter(_ id: String) {
         guard isSplit else {
             router.lingering = id
-            router.openTerminal(id)
+            router.openSession(id)
             return
         }
         let from = router.openSessionID
-        router.openTerminal(id)
+        router.openSession(id)
         guard let from, from != id else {
             selectionOwner = id
             return
@@ -1014,7 +1021,7 @@ struct SessionsView: View {
             do {
                 let id = try await connection.resume(resumable.id)
                 resuming.remove(resumable.id)
-                router.openTerminal(id)
+                router.openSession(id)
             } catch {
                 resuming.remove(resumable.id)
                 show(Toast(symbol: "exclamationmark.triangle.fill", tint: Aurora.textError,

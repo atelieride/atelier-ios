@@ -97,7 +97,7 @@ final class Notifications: NSObject {
         guard let route = route(userInfo), model.connections[route.computer] != nil else { return }
         model.select(route.computer)
         router.sheet = nil
-        router.openTerminal(route.terminal)
+        router.openSession(route.terminal)
     }
 
     /// The session the notification is about is the one on screen: no banner.

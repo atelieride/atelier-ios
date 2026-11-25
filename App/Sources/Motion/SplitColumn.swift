@@ -10,10 +10,10 @@ enum SplitTiming {
     static let distance: CGFloat = 48
 }
 
-/// The terminal in the split's column, entering as `entry` says. Leaving the placeholder it enters from 48 pt to the
-/// right on the elastic curve while it fades in (opacity alone under Reduce Motion); a new session's is still while
-/// the column opens in a circle over it; otherwise it rises as one block, as always. Offset and opacity only: the
-/// terminal is never resized.
+/// The session in the split's column (its conversation or its terminal), entering as `entry` says. Leaving the
+/// placeholder it enters from 48 pt to the right on the elastic curve while it fades in (opacity alone under Reduce
+/// Motion); a new session's is still while the column opens in a circle over it; otherwise it rises as one block, as
+/// always. Offset and opacity only: a terminal is never resized.
 struct SplitTerminal: View {
     enum Entry: Equatable {
         /// Between sessions: it rises as one block, at once.
@@ -45,7 +45,7 @@ struct SplitTerminal: View {
     }
 
     var body: some View {
-        TerminalScreen(connection: connection, sessionID: sessionID)
+        SessionScreen(connection: connection, sessionID: sessionID)
             .enterRise(step: 0, lead: EnterTiming.columnLead, if: entry == .rise)
             .opacity(visible ? 1 : 0)
             .offset(x: arrived || reduced ? 0 : SplitTiming.distance)

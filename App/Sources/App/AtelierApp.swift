@@ -53,6 +53,7 @@ struct AtelierApp: App {
                         .environment(router)
                         .environment(delegate.notifications)
                         .environment(\.forceSplit, options.forceSplit)
+                        .overlay(alignment: .topLeading) { probe }
                 } else {
                     Aurora.bg0.ignoresSafeArea()
                         .onAppear {
@@ -136,6 +137,16 @@ struct AtelierApp: App {
         }
     }
 
+    /// What the fake host received, for a UI test to read (`-FakeHostProbe YES`, Debug only).
+    @ViewBuilder
+    private var probe: some View {
+        #if DEBUG
+        if options.fakeHostProbe, let host = AppServices.fakeHost {
+            FakeHostProbe(log: host.log)
+        }
+        #endif
+    }
+
     #if DEBUG
     /// Runs Start a session in `project` as the system does for Shortcuts or a control: in the app, as it launches.
     private func runStartSessionIntent(in project: String) {
@@ -188,7 +199,8 @@ private struct MotionEnvironment: ViewModifier {
     }
 }
 
-/// Where the app is: onboarding or sessions, the open terminal, sheets and alerts, and which groups are folded.
+/// Where the app is: onboarding or sessions, the open session and its live terminal, sheets and alerts, and which
+/// groups are folded.
 @MainActor
 @Observable
 final class Router {
@@ -199,6 +211,9 @@ final class Router {
     }
 
     enum SessionsRoute: Hashable {
+        /// The session's own screen: a Claude session's conversation, or a terminal.
+        case session(String)
+        /// Open Terminal: the session's live terminal, over its conversation.
         case terminal(String)
     }
 
@@ -247,17 +262,32 @@ final class Router {
     /// No computer yet (or the last one was unpaired): the onboarding stack is the root.
     var showsOnboarding = true
     var onboardingPath: [PairingRoute] = []
-    /// The terminal on screen: pushed on a phone, beside the list on a wide screen.
-    var openSessionID: String?
+    /// The session on screen: pushed on a phone, beside the list on a wide screen.
+    var openSessionID: String? {
+        didSet {
+            guard openSessionID != oldValue else { return }
+            showsTerminal = false
+            // Left straight from the live terminal: the conversation that followed under it stops.
+            let covered = coveredConversation
+            coveredConversation = nil
+            covered?.close()
+        }
+    }
+    /// Open Terminal: the open session's live terminal over its conversation. Another session, or none, takes it away.
+    var showsTerminal = false
+    /// The conversation that keeps following under the live terminal, and how to close it: the session screen under
+    /// the terminal is out of sight, so it can't close it itself when the session is left from the terminal.
+    @ObservationIgnored var coveredConversation: (session: String, close: () -> Void)?
     /// On a phone, the row a tap entered: its card keeps the selection fill through the push and a moment after
     /// the return. The row clears it once the fill has faded; opening any other session clears it at once.
     var lingering: String?
     /// The lingering row on screen, letting go of its box by itself.
     @ObservationIgnored var lettingGo: String?
     @ObservationIgnored private var lingerRelease: Task<Void, Never>?
-    /// The terminal screens on screen, each by its own token. None, with no session open, is the list back in full:
-    /// a phone's pop has ended. A set, so a screen told twice that it appeared still counts once.
-    private(set) var terminalsOnScreen: Set<UUID> = []
+    /// The session screens on screen (a session's conversation or terminal, and Open Terminal's live terminal),
+    /// each by its own token. None, with no session open, is the list back in full: a phone's pop has
+    /// ended. A set, so a screen told twice that it appeared still counts once.
+    private(set) var sessionScreensOnScreen: Set<UUID> = []
     var sheet: Sheet?
     /// The sheets up as bottom sheets below full height, each by its own token: the app still shows above them, and
     /// the sessions screen recedes while there is any.
@@ -309,11 +339,23 @@ final class Router {
     /// layout says.
     var folds: [String: Bool] = [:]
 
-    /// The phone's stack: the list, then the open terminal.
+    /// The phone's stack: the list, the open session, then its live terminal.
     var sessionsPath: [SessionsRoute] {
-        get { openSessionID.map { [.terminal($0)] } ?? [] }
+        get {
+            guard let id = openSessionID else { return [] }
+            return showsTerminal ? [.session(id), .terminal(id)] : [.session(id)]
+        }
         set {
-            if case .terminal(let id)? = newValue.last { openSessionID = id } else { openSessionID = nil }
+            switch newValue.last {
+            case .terminal(let id)?:
+                openSessionID = id
+                showsTerminal = true
+            case .session(let id)?:
+                openSessionID = id
+                showsTerminal = false
+            case nil:
+                openSessionID = nil
+            }
         }
     }
 
@@ -354,7 +396,8 @@ final class Router {
         following = nil
     }
 
-    func openTerminal(_ id: String) {
+    /// A session's screen: its conversation for a Claude session, else its terminal.
+    func openSession(_ id: String) {
         // Another session opens (a row, a notification, a new session): no card keeps an old session's fill.
         if lingering != id { lingering = nil }
         openSessionID = id
@@ -409,6 +452,12 @@ final class Router {
         return stayed
     }
 
+    /// Open Terminal, from the conversation on screen: the live terminal over it, which keeps following underneath.
+    func openLiveTerminal() {
+        guard openSessionID != nil else { return }
+        showsTerminal = true
+    }
+
     /// Shows `toast` over the sessions for a moment, as the list shows its own.
     func announce(_ toast: Toast) {
         self.toast = toast
@@ -418,8 +467,8 @@ final class Router {
         }
     }
 
-    /// The list is on screen again after a terminal, nothing in front of it.
-    var listIsBack: Bool { openSessionID == nil && terminalsOnScreen.isEmpty }
+    /// The list is on screen again after a session, nothing in front of it.
+    var listIsBack: Bool { openSessionID == nil && sessionScreensOnScreen.isEmpty }
 
     /// The list is back: the row the person came from lets go of its box once `delay` (its hold and fade) is over.
     /// On screen it does so itself; otherwise (the list moved it away meanwhile, a session that finished under its
@@ -434,9 +483,9 @@ final class Router {
         }
     }
 
-    func terminalAppeared(_ screen: UUID) { terminalsOnScreen.insert(screen) }
+    func sessionScreenAppeared(_ screen: UUID) { sessionScreensOnScreen.insert(screen) }
 
-    func terminalDisappeared(_ screen: UUID) { terminalsOnScreen.remove(screen) }
+    func sessionScreenDisappeared(_ screen: UUID) { sessionScreensOnScreen.remove(screen) }
 
     func pairingFinished(model: AppModel, firstComputer: Bool, askNotifications: Bool) {
         model.endPairing()

@@ -23,6 +23,11 @@ import UIKit
 ///   -FakeHostDueSoon YES        a session's wake-up and the Personal account's limits fall due 12 s after launch
 ///   -FakeHostWorkspacesEverywhere YES   the fake computer has Workspaces in every project on
 ///   -FakeHostActivitiesOff YES  the fake computer has Activities inside workspaces off
+///   -FakeHostOldAtelier YES     the fake computer's Atelier predates conversations: Claude sessions open as their
+///                               terminal, with a line saying so
+///   -FakeHostProbe YES          what the fake host received, by message type, as the label of `fake-host-probe`
+///                               (a nearly transparent point over the app)
+///   -FakeHostClaudeLag <ms>     how long the fake Claude works on a prompt, in milliseconds, instead of 900
 ///   -LinkWaitSeconds <s>        how long a link from outside waits for its computer, instead of 15 seconds
 ///   -OpenLinkAtLaunch <url>     a link handed over as the app starts, as when a widget's tap launches it
 ///   -RunStartSessionIntent <project>   runs Start a session (Claude) in that project id as the app starts, as when
@@ -75,6 +80,9 @@ struct LaunchOptions {
     /// The terminal's caret never blinks (`-SteadyCaret YES`): XCTest waits for an idle app, which a blinking caret
     /// never is. The UI tests pass it whenever a computer's look may ask for blinking.
     var steadyCaret = false
+    var fakeHostOldAtelier = false
+    var fakeHostProbe = false
+    var fakeHostClaudeLag: Duration?
     var linkWait = Router.linkWait
     var openLinkAtLaunch: URL?
     var runStartSessionIntent: String?
@@ -131,6 +139,11 @@ struct LaunchOptions {
         options.fakeHostTheme = defaults.string(forKey: "FakeHostTheme")
         options.fakeHostTerminalsDark = defaults.bool(forKey: "FakeHostTerminalsDark")
         options.steadyCaret = defaults.bool(forKey: "SteadyCaret")
+        options.fakeHostOldAtelier = defaults.bool(forKey: "FakeHostOldAtelier")
+        options.fakeHostProbe = defaults.bool(forKey: "FakeHostProbe")
+        if let milliseconds = defaults.string(forKey: "FakeHostClaudeLag").flatMap(Double.init) {
+            options.fakeHostClaudeLag = .milliseconds(milliseconds)
+        }
         if let seconds = defaults.string(forKey: "LinkWaitSeconds").flatMap(Double.init) {
             options.linkWait = .seconds(seconds)
         }
@@ -241,6 +254,9 @@ enum AppServices {
     }
 
     #if DEBUG
+    /// The in-app fake host of this launch, kept for the probe (`-FakeHostProbe YES`).
+    private(set) static var fakeHost: FakeHost?
+
     /// Everything in memory, so each UI test starts from scratch.
     private static func fakeModel(_ options: LaunchOptions) -> AppModel {
         var hostOptions = FakeHost.Options()
@@ -262,7 +278,10 @@ enum AppServices {
         hostOptions.script = options.fakeHostScript.flatMap(FakeHost.Options.Script.init(rawValue:))
         if let delay = options.fakeHostScriptDelay { hostOptions.scriptDelay = .milliseconds(delay) }
         hostOptions.scriptSignal = options.fakeHostScriptSignal
+        hostOptions.conversations = !options.fakeHostOldAtelier
+        if let lag = options.fakeHostClaudeLag { hostOptions.claudeLag = lag }
         let host = FakeHost(options: hostOptions)
+        fakeHost = host
         let defaults = Self.defaults(options)
         var records: [VaultRecord] = []
         let computerID = options.fakeComputerID ?? UUID()
