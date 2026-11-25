@@ -592,9 +592,10 @@ public final class ComputerConnection: Identifiable {
     // MARK: Terminals
 
     /// The stream for a session's terminal; it attaches once the view reports its size and the computer is online.
-    public func openTerminal(_ id: String) -> TerminalStream {
+    /// `fit` asks for the computer's own size (the phone scales it) when the computer can do that for a Claude session.
+    public func openTerminal(_ id: String, fit: Bool = false) -> TerminalStream {
         if let open = terminals[id] { return open }
-        let stream = TerminalStream(id: id, connection: self)
+        let stream = TerminalStream(id: id, fit: fit, connection: self)
         terminals[id] = stream
         return stream
     }
@@ -718,8 +719,10 @@ public final class ComputerConnection: Identifiable {
         let rid = nextRequestID
         nextRequestID += 1
         pendingAttach[rid] = stream.id
-        stream.attaching(size: size)
-        post(.attach(rid: rid, id: stream.id, cols: size.cols, rows: size.rows))
+        // Only a computer that answered `follow` knows `fit`, and only a Claude session keeps its size parallel.
+        let fit = stream.fit && conversationSupport == .supported && sessions.first { $0.id == stream.id }?.claude == true
+        stream.attaching(size: size, fit: fit)
+        post(.attach(rid: rid, id: stream.id, cols: size.cols, rows: size.rows, fit: fit))
     }
 
     func send(_ message: DeviceMessage) {

@@ -46,8 +46,13 @@ public final class TerminalStream: Identifiable {
     @ObservationIgnored private var lastSentSize: TerminalSize?
     @ObservationIgnored private(set) var everAttached = false
 
-    init(id: String, connection: ComputerConnection) {
+    /// Whether the view asked to attach fitted: to see the terminal at the computer's size, without resizing it until
+    /// the person types. The connection decides whether the computer is told so.
+    public nonisolated let fit: Bool
+
+    init(id: String, fit: Bool = false, connection: ComputerConnection) {
         self.id = id
+        self.fit = fit
         self.connection = connection
     }
 
@@ -100,12 +105,13 @@ public final class TerminalStream: Identifiable {
 
     // MARK: From the connection
 
-    func attaching(size: TerminalSize) {
+    /// `fit`: the host keeps its own size, so the size is not ours until the snapshot says so or the person types.
+    func attaching(size: TerminalSize, fit: Bool = false) {
         phase = .attaching
         everAttached = true
         lastSentSize = size
-        hostSize = size
-        ownsSize = true
+        hostSize = fit ? nil : size
+        ownsSize = !fit
     }
 
     func attached() {
