@@ -3,6 +3,44 @@ import Observation
 
 /// One Claude session's conversation as this device follows it (protocol §6.6): the newest page, older pages on
 /// request and the entries added or changed since, kept one per `n` in ascending order, across reconnects.
+/// A prompt typed on this device and shown in the conversation before the transcript has it.
+public struct PendingPrompt: Sendable, Hashable, Identifiable {
+    public enum State: Sendable, Hashable {
+        /// Handed to the computer, which hasn't answered yet.
+        case sending
+        /// The computer typed it into Claude's prompt; its transcript entry is awaited.
+        case sent
+    }
+
+    public let id: UUID
+    public let text: String
+    public internal(set) var state: State
+    /// A slash command: Claude may answer with a screen of its own rather than a reply.
+    public let isCommand: Bool
+    /// The last entry `n` shown when it was said: only a prompt entry after it can be this prompt's.
+    var after: Int?
+
+    init(text: String, isCommand: Bool, after: Int?) {
+        self.id = UUID()
+        self.text = text
+        self.state = .sending
+        self.isCommand = isCommand
+        self.after = after
+    }
+}
+
+/// Why a prompt wasn't sent, or didn't reach Claude.
+public enum SayError: Error, Equatable, Sendable {
+    /// Nothing but whitespace.
+    case empty
+    /// More than the computer takes.
+    case tooLong
+    /// The computer refused, with its words; the text stays with the user.
+    case refused(String)
+    /// The text waits unsent in Claude's prompt on the computer, with the computer's words about why.
+    case leftInClaudesPrompt(String)
+}
+
 @MainActor
 @Observable
 public final class ConversationStream: Identifiable {
@@ -35,6 +73,15 @@ public final class ConversationStream: Identifiable {
     /// What is shown replaced another conversation shown here before (`/clear`, a resume in place, a rewind).
     public private(set) var startedOver = false
 
+    /// Prompts said here and not yet in the transcript, oldest first.
+    public private(set) var pendingPrompts: [PendingPrompt] = []
+    /// The message of a `say` whose text waits unsent in Claude's prompt on the computer; the next `say` clears it.
+    public private(set) var leftOnComputer: String?
+    /// Entries that already confirmed a pending prompt: a change to one of them confirms no other.
+    @ObservationIgnored private var confirming: Set<Int> = []
+
+    static let leftMeanwhile = "Claude asked something meanwhile. Check the terminal."
+
     @ObservationIgnored private weak var connection: ComputerConnection?
     /// Whether the computer sent this stream a `chat` on the current link, so it follows the session there.
     @ObservationIgnored private(set) var hearsChats = false
@@ -65,6 +112,44 @@ public final class ConversationStream: Identifiable {
         guard case .failed = phase else { return }
         phase = .waiting
         connection?.followIfPossible(self)
+    }
+
+    /// Sends a prompt. It shows at once as pending and is confirmed by its entry in the transcript.
+    public func say(_ text: String) async throws {
+        let text = DeviceMessage.sayText(text)
+        guard !text.isEmpty else { throw SayError.empty }
+        guard text.utf8.count <= DeviceMessage.sayLimitBytes else { throw SayError.tooLong }
+        guard let connection else { throw RequestError.notConnected }
+        leftOnComputer = nil
+        let pending = PendingPrompt(text: text, isCommand: text.hasPrefix("/"), after: entries.last?.n)
+        pendingPrompts.append(pending)
+        do {
+            try await connection.say(id, text: text)
+        } catch let error as RequestError {
+            pendingPrompts.removeAll { $0.id == pending.id }
+            if case .host(let code, let message) = error, code == .busy || code == .failed {
+                if message == Self.leftMeanwhile {
+                    leftOnComputer = message
+                    throw SayError.leftInClaudesPrompt(message)
+                }
+                throw SayError.refused(message)
+            }
+            throw error
+        }
+        // Its entry may have arrived before the answer, and confirmed it already.
+        if let index = pendingPrompts.firstIndex(where: { $0.id == pending.id }) {
+            pendingPrompts[index].state = .sent
+        }
+    }
+
+    /// Interrupts Claude while it works.
+    public func stop() async throws {
+        guard let connection else { throw RequestError.notConnected }
+        try await connection.interrupt(id)
+    }
+
+    public func dismissLeftOnComputer() {
+        leftOnComputer = nil
     }
 
     // MARK: From the connection
@@ -116,6 +201,7 @@ public final class ConversationStream: Identifiable {
         guard page.conversation == conversation else {
             // The conversation changed before the computer answered: start over from the new one's newest page.
             if !entries.isEmpty { startedOver = true }
+            forgetSentPrompts()
             entries = []
             conversation = page.conversation
             reachedStart = false
@@ -194,9 +280,16 @@ public final class ConversationStream: Identifiable {
         return first <= last && !entries.contains { $0.n < first && $0.isUnfinished }
     }
 
+    /// Prompts sent to a conversation that is replaced will never show in the new one.
+    private func forgetSentPrompts() {
+        pendingPrompts.removeAll { $0.state == .sent }
+        confirming = []
+    }
+
     private func replace(with update: ChatUpdate, newConversation: Bool) {
         // Marked only when something was shown.
         if newConversation, !entries.isEmpty { startedOver = true }
+        if newConversation { forgetSentPrompts() }
         conversation = update.conversation
         entries = []
         merge(update.entries)
@@ -215,6 +308,26 @@ public final class ConversationStream: Identifiable {
             }
         }
         entries = list
+        confirmPending(by: incoming)
+    }
+
+    /// A prompt entry after the last one shown when a prompt was said, with the same words, is that prompt.
+    private func confirmPending(by incoming: [Entry]) {
+        guard !pendingPrompts.isEmpty else { return }
+        for entry in incoming {
+            guard case .prompt(let text) = entry.body, !confirming.contains(entry.n) else { continue }
+            let words = Self.normalized(text)
+            guard let index = pendingPrompts.firstIndex(where: {
+                Self.normalized($0.text) == words && $0.after.map { entry.n > $0 } ?? true
+            }) else { continue }
+            pendingPrompts.remove(at: index)
+            confirming.insert(entry.n)
+        }
+    }
+
+    /// Trimmed, every run of whitespace one space.
+    private static func normalized(_ text: String) -> String {
+        text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
     /// Where entry `n` is in an ascending list, or where it would go.

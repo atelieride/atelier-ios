@@ -446,6 +446,17 @@ public final class ComputerConnection: Identifiable {
         try await expectOK { .answer(rid: $0, id: session.id, wait: wait, choice: choice) }
     }
 
+    /// Types a prompt into the session's Claude, as the computer's own Return would send it.
+    public func say(_ id: String, text: String) async throws {
+        try await expectOK { .say(rid: $0, id: id, text: text) }
+    }
+
+    /// Interrupts Claude (Esc) while it works. The wire message is `stop`; the name differs from `stop()`, which
+    /// closes this link for good.
+    public func interrupt(_ id: String) async throws {
+        try await expectOK { .stop(rid: $0, id: id) }
+    }
+
     /// Renames a session or terminal as Atelier's Rename does; `""` gives back the automatic name.
     public func rename(_ id: String, to name: String) async throws {
         try await expectOK { .rename(rid: $0, id: id, name: name) }
