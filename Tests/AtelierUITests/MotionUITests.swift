@@ -241,7 +241,10 @@ final class MotionUITests: AtelierUITestCase {
         let rows = ["s-refactor", "s-docs", "s-limits", "s-question", "s-flaky", "s-logs", "s-pairing", "s-migrate"]
             .map { element("session-\($0)") }
             .filter { $0.exists && visible.contains($0.frame) }
-            .map { ($0.identifier, $0.frame) }
+            // Read inside the list's margins, where the row's own content is: the list's scroll indicator, still
+            // showing after the swipe, runs down its trailing edge across the cells' frames (what a query answers
+            // with while a row's parts are hidden).
+            .map { ($0.identifier, $0.frame.insetBy(dx: 16, dy: 0)) }
         XCTAssertFalse(rows.isEmpty, "no row came in")
         // Hidden, a row shows only the backdrop, (8, 8, 15); shown, its title is near white.
         for (id, frame) in rows {
