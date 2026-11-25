@@ -1,6 +1,7 @@
 #if DEBUG
 import CryptoKit
 import Foundation
+import notify
 
 /// An Atelier that lives inside the app (Debug builds only): it speaks the protocol's application layer (§6) so
 /// UI tests, previews and demos run without a relay or a computer. Messages still go through the JSON coding of
@@ -43,6 +44,10 @@ public final class FakeHost {
         public var script: Script?
         /// How long after the first `state` the script's first change comes.
         public var scriptDelay: Duration = .seconds(2)
+        /// The name of a Darwin notification: with one, `scriptDelay` counts from when it is posted (`notify_post`)
+        /// rather than from the first `state`, so a UI test starts the script once it has the screen it watches,
+        /// however long its launch took.
+        public var scriptSignal: String?
         public init() {}
 
         public enum Script: String, Sendable {
@@ -179,10 +184,20 @@ public final class FakeHost {
         broadcastState()
     }
 
-    /// A link sent its first `state`: the script, if there is one, starts counting.
+    /// A link sent its first `state`: the script, if there is one, starts counting, or waits for its signal.
     func stateSent() {
         guard let script = options.script, !scriptStarted else { return }
         scriptStarted = true
+        guard let signal = options.scriptSignal else { return play(script) }
+        var token: Int32 = 0
+        notify_register_dispatch(signal, &token, .main) { [weak self] token in
+            notify_cancel(token)
+            MainActor.assumeIsolated { self?.play(script) }
+        }
+    }
+
+    /// The script's changes, the first `scriptDelay` from now.
+    private func play(_ script: Options.Script) {
         let delay = options.scriptDelay
         switch script {
         case .states:

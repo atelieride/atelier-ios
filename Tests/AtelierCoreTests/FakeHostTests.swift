@@ -1,4 +1,5 @@
 import Foundation
+import notify
 import Testing
 @testable import AtelierCore
 
@@ -373,6 +374,22 @@ struct FakeHostTests {
         #expect(connection.status == .paused)
         model.setActive(true)
         #expect(await eventually { connection.status == .online })
+    }
+
+    @Test("a script armed by a signal counts its delay from the signal, however late it comes after the first state")
+    func scriptStartsOnItsSignal() async throws {
+        var options = Self.options()
+        options.script = .states
+        options.scriptDelay = .milliseconds(20)
+        let signal = "dev.useatelier.ios.tests.script.\(UUID().uuidString)"
+        options.scriptSignal = signal
+        let host = FakeHost(options: options)
+        let tests = { host.sessions.first { $0.id == "s-tests" }?.state }
+        host.stateSent()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(tests() == .running)
+        notify_post(signal)
+        #expect(await eventually { tests() == .done })
     }
 
     @Test("the Debug relay override is used for typed codes")

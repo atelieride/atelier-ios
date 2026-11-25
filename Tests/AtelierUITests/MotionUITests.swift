@@ -1,3 +1,4 @@
+import notify
 import XCTest
 
 /// The motion layer: its switches and the setting, the launch, and entering a session.
@@ -1210,11 +1211,23 @@ final class MotionUITests: AtelierUITestCase {
 
     // MARK: A session finishes or waits
 
+    /// The Darwin notification that starts this launch's state script (`startScript`).
+    private var scriptSignal = ""
+
     /// The list with the fake host's state script: "Snapshot tests for rows" (`s-tests`, near the top) finishes
-    /// `delay` ms after the computer's first state, and "Rate limits per room" (`s-limits`, further down) starts
-    /// waiting 2 s later.
+    /// `delay` ms after the test calls `startScript()`, and "Rate limits per room" (`s-limits`, further down) starts
+    /// waiting 2 s later. Counted from the test's call, not from the computer's first state: XCTest's launch takes
+    /// anywhere from 2 to over 15 s, so a change timed from the first state could come before the test had the screen
+    /// it watches.
     private func launchStates(scale: Int, delay: Int, extra: [String] = []) {
-        launchList(scale: scale, extra: ["-FakeHostScript", "states", "-FakeHostScriptDelay", "\(delay)"] + extra)
+        scriptSignal = "dev.useatelier.ios.ui-tests.script.\(UUID().uuidString)"
+        launchList(scale: scale, extra: ["-FakeHostScript", "states", "-FakeHostScriptDelay", "\(delay)",
+                                         "-FakeHostScriptSignal", scriptSignal] + extra)
+    }
+
+    /// Starts the state script's countdown.
+    private func startScript() {
+        notify_post(scriptSignal)
     }
 
     /// The state cues' probes on screen.
@@ -1282,10 +1295,11 @@ final class MotionUITests: AtelierUITestCase {
     /// then both go, once, and the row rests done.
     func testFinishedRowGetsTheWave() {
         // Four times slower: the wave sets off 1.2 s in and crosses for 3.3 s; the ring is gone 5.7 s in. The session
-        // finishes 6 s after the first state, once its row is on screen.
-        launchStates(scale: 4, delay: 6000)
+        // finishes a second after the script starts, once its row is on screen.
+        launchStates(scale: 4, delay: 1000)
         let row = scrollTo("session-s-tests")
         XCTAssertTrue(row.label.contains("working"), "the session finished before its row was on screen: \(row.label)")
+        startScript()
         let wave = element("motion-wave")
         waitFor(wave, timeout: 12)
         expect(wave, on: "session-s-tests")
@@ -1298,11 +1312,12 @@ final class MotionUITests: AtelierUITestCase {
     /// A row whose session changes section on screen: the list puts it in its new place at once, and it fades in
     /// there.
     func testARowChangingSectionFadesInAtItsNewPlace() {
-        // Twelve times slower: the fade lasts 3.8 s. The session finishes 14 s after the first state, well after its
+        // Twelve times slower: the fade lasts 3.8 s. The session finishes a second after the script starts, once its
         // row, at the screen's foot, is found there.
-        launchStates(scale: 12, delay: 14000)
+        launchStates(scale: 12, delay: 1000)
         let row = scrollTo("session-s-tests")
         XCTAssertTrue(row.label.contains("working"), "the session finished before its row was on screen: \(row.label)")
+        startScript()
         let move = element("motion-move")
         waitFor(move, timeout: 12)
         expect(move, on: "session-s-tests")
@@ -1312,12 +1327,13 @@ final class MotionUITests: AtelierUITestCase {
     /// A session finishing while a terminal covers the list (its own: its session bar gets the wave then): the row
     /// keeps its cue and plays it once the list is back, and never again.
     func testCueWaitsForTheRowToComeBack() {
-        // Three times slower: a wave lasts 3.4 s. The session finishes 9 s after the first state, once its terminal is
-        // open.
-        launchStates(scale: 3, delay: 9000)
+        // Three times slower: a wave lasts 3.4 s. The session finishes a second after the script starts, once its
+        // terminal is open.
+        launchStates(scale: 3, delay: 1000)
         scrollTo("session-s-tests").tap()
         let bar = element("session-bar")
         waitFor(bar)
+        startScript()
         let wave = element("motion-wave")
         waitFor(wave, timeout: 14)
         expect(wave, on: "session-bar")
@@ -1341,11 +1357,12 @@ final class MotionUITests: AtelierUITestCase {
 
     /// A session starting to wait: its amber ring breathes twice, then rests, steady.
     func testWaitingBreathesTwiceThenRests() {
-        // At full speed: two breaths last 4.4 s. The session asks 14 s after the first state, once its row, further
-        // down, is on screen (each swipe waits for the list to settle).
-        launchStates(scale: 1, delay: 12000)
+        // At full speed: two breaths last 4.4 s. The session asks 2.5 s after the script starts, once its row, further
+        // down, is on screen.
+        launchStates(scale: 1, delay: 500)
         let row = scrollOnScreen("session-s-limits")
         XCTAssertTrue(row.label.contains("working"), "the session asked before its row was on screen: \(row.label)")
+        startScript()
         let breath = element("motion-breath")
         let lasted = presence(of: breath, within: 16, lastingAtMost: 8)
         XCTAssertNotNil(lasted, "the ring never breathed")
@@ -1375,11 +1392,12 @@ final class MotionUITests: AtelierUITestCase {
 
     /// Reduce Motion: a session finishing on screen changes its colours with a short dissolve; no wave, no ring.
     func testReducedStateCuesOnlyDissolve() {
-        // Eight times slower: the dissolve lasts 1.9 s. The session finishes 6 s after the first state, once its row
-        // is on screen.
-        launchStates(scale: 8, delay: 6000, extra: ["-ReduceMotion", "YES"])
+        // Eight times slower: the dissolve lasts 1.9 s. The session finishes a second after the script starts, once its
+        // row is on screen.
+        launchStates(scale: 8, delay: 1000, extra: ["-ReduceMotion", "YES"])
         let row = scrollTo("session-s-tests")
         XCTAssertTrue(row.label.contains("working"), "the session finished before its row was on screen: \(row.label)")
+        startScript()
         let dissolve = element("motion-state-dissolve")
         let deadline = Date().addingTimeInterval(14)
         while !dissolve.exists, Date() < deadline {
@@ -1395,12 +1413,13 @@ final class MotionUITests: AtelierUITestCase {
 
     /// A session finishing while the app is in the background: back in front, its row shows it done, silently.
     func testChangesWhileAwayStaySilent() {
-        // Six times slower: a cue would last 8.5 s. The session finishes 7 s after the first state, while the app is
-        // away.
-        launchStates(scale: 6, delay: 7000)
+        // Six times slower: a cue would last 8.5 s. The session finishes a second after the script starts, once the app
+        // is away.
+        launchStates(scale: 6, delay: 1000)
         let row = scrollTo("session-s-tests")
         XCTAssertTrue(row.label.contains("working"), "the session finished before the app went away: \(row.label)")
         XCUIDevice.shared.press(.home)
+        startScript()
         RunLoop.current.run(until: Date().addingTimeInterval(8))
         app.activate()
         expectNoStateCues(for: 4)
@@ -1410,13 +1429,14 @@ final class MotionUITests: AtelierUITestCase {
     /// A sheet over the list: the cue of a session that finishes meanwhile stays owed, and plays once the sheet has
     /// gone.
     func testCuesWaitWhileASheetCoversTheList() {
-        // Three times slower: the cue lasts 4.3 s. The session finishes 8 s after the first state, while Settings is
-        // up, and Settings stays up well past the cue's length.
-        launchStates(scale: 3, delay: 8000)
+        // Three times slower: the cue lasts 4.3 s. The session finishes a second after the script starts, while
+        // Settings is up, and Settings stays up well past the cue's length.
+        launchStates(scale: 3, delay: 1000)
         let row = scrollTo("session-s-tests")
         XCTAssertTrue(row.label.contains("working"), "the session finished before the sheet was up: \(row.label)")
         element("open-settings").tap()
         waitFor(element("settings-done"))
+        startScript()
         RunLoop.current.run(until: Date().addingTimeInterval(12))
         element("settings-done").tap()
         let wave = element("motion-wave")
@@ -1428,10 +1448,9 @@ final class MotionUITests: AtelierUITestCase {
     /// A confirmation over the list (here Rename's alert): the cue of a session that finishes meanwhile stays owed,
     /// and plays once the alert has gone.
     func testCuesWaitWhileAnAlertCoversTheList() {
-        // Three times slower: the cue lasts 4.3 s. The session finishes 20 s after the first state, while the alert is
-        // up (opening it takes a while: the swipe and the alert each wait for the app to settle), and the alert stays
-        // up past the change and the cue's length.
-        launchStates(scale: 3, delay: 20000)
+        // Three times slower: the cue lasts 4.3 s. The session finishes a second after the script starts, once the
+        // alert is up, and the alert stays up past the change and the cue's length.
+        launchStates(scale: 3, delay: 1000)
         let row = scrollTo("session-s-tests")
         XCTAssertTrue(row.label.contains("working"), "the session finished before the alert was up: \(row.label)")
         element("session-s-polish").swipeLeft()
@@ -1439,7 +1458,8 @@ final class MotionUITests: AtelierUITestCase {
         element("swipe-rename-s-polish").tap()
         // An alert's text field drops its identifier: the alert itself says it is up.
         waitFor(app.alerts.firstMatch)
-        RunLoop.current.run(until: Date().addingTimeInterval(16))
+        startScript()
+        RunLoop.current.run(until: Date().addingTimeInterval(8))
         app.alerts.buttons["Cancel"].tap()
         let wave = element("motion-wave")
         waitFor(wave, timeout: 6)
@@ -1451,11 +1471,12 @@ final class MotionUITests: AtelierUITestCase {
     /// pulses) starts to wait: the session bar's dot visibly breathes twice in amber. Its probe follows the dot's own
     /// animation, so it shows only while a breath is really drawn.
     func testTheBarsDotBreathesAfterALongTurn() {
-        // At full speed: the working dot pulses 12.8 s from the terminal's opening; the session asks 28 s after the
-        // first state, long after. The two breaths take 3.2 s.
-        launchStates(scale: 1, delay: 26000)
+        // At full speed: the working dot pulses 12.8 s from the terminal's opening; the session asks 20 s after the
+        // script starts, with the terminal open, long after. The two breaths take 3.2 s.
+        launchStates(scale: 1, delay: 18000)
         scrollOnScreen("session-s-limits").tap()
         waitFor(element("session-bar"))
+        startScript()
         let breath = element("motion-dot-breath")
         let lasted = presence(of: breath, within: 40, lastingAtMost: 8) {
             for take in 1...3 {
@@ -1472,17 +1493,21 @@ final class MotionUITests: AtelierUITestCase {
     /// On a phone, a session starting to wait while its terminal is open: the session bar's state dot breathes
     /// twice, and the bar's cue lasts as long as those two pulses (3.2 s), not the avatar's breaths (4.4 s).
     func testTheSessionBarsDotBreathesTwice() {
-        // Twice slower: the dot's two pulses last 6.4 s (the avatar's breaths would last 8.8 s). The session asks 14 s
-        // after the first state, once its terminal is open.
-        launchStates(scale: 2, delay: 12000)
+        // Twice slower: the dot's two pulses last 6.4 s (the avatar's breaths would last 8.8 s). The session asks 3 s
+        // after the script starts, once its terminal is open.
+        launchStates(scale: 2, delay: 1000)
         scrollOnScreen("session-s-limits").tap()
         waitFor(element("session-bar"))
+        startScript()
         let breath = element("motion-breath")
         // The working dot was still pulsing: the waiting breath takes over from it, drawn in amber. A few shots through
         // the first pulse: the bar's dot spreads its ring, the title's stays still.
         var dotBreathed = false
         let lasted = presence(of: breath, within: 20, lastingAtMost: 12) {
-            dotBreathed = element("motion-dot-breath").exists
+            // The dot sets off a turn or two after the cue, once the cue is claimed; XCTest's reads hold the app's
+            // main thread meanwhile, so a single read just as the cue shows can come before it. Within the cue's
+            // first seconds, though, it must breathe.
+            dotBreathed = element("motion-dot-breath").waitForExistence(timeout: 2)
             for take in 1...3 {
                 shot("motion-43-bar-dot-breath-\(take)")
                 RunLoop.current.run(until: Date().addingTimeInterval(0.5))
@@ -1517,13 +1542,14 @@ final class MotionUITests: AtelierUITestCase {
     }
 
     /// Slow motion, six times: a session finishing with its row in the middle of the screen, its section label
-    /// changing, the wave crossing it, its avatar's ring drawing itself and fading. The burst spans the change (9 s
-    /// after the first state) and the cue's 8.5 s.
+    /// changing, the wave crossing it, its avatar's ring drawing itself and fading. The burst spans the change (2 s
+    /// after the script starts) and the cue's 8.5 s.
     func testStateDoneSlowMotionShots() {
-        launchStates(scale: 6, delay: 9000)
+        launchStates(scale: 6, delay: 2000)
         scrollTo("session-s-tests")
         centre("session-s-tests")
         shot("motion-37-state-before")
+        startScript()
         burst("motion-38-state-done", for: 14, every: 0.3)
         // The other session, just below, breathes far longer at this pace.
         waitUntil(timeout: 12, { !self.element("motion-wave").exists && !self.element("motion-ring-draw").exists },
@@ -1532,13 +1558,14 @@ final class MotionUITests: AtelierUITestCase {
     }
 
     /// Slow motion, six times: a session starting to wait with its row in the middle of the screen, the row moving
-    /// from Working to Needs you, then its ring breathing (6.6 s each way). The burst spans the change (14 s after the
-    /// first state) and the first breath.
+    /// from Working to Needs you, then its ring breathing (6.6 s each way). The burst spans the change (3 s after the
+    /// script starts) and the first breath.
     func testStateWaitingSlowMotionShots() {
-        launchStates(scale: 6, delay: 12000)
+        launchStates(scale: 6, delay: 1000)
         scrollOnScreen("session-s-limits")
         centre("session-s-limits")
         shot("motion-40-state-waiting-before")
+        startScript()
         burst("motion-41-state-waiting", for: 20, every: 0.4)
         let breath = element("motion-breath")
         waitUntil(timeout: 30, { !breath.exists }, "the breaths never ended")
