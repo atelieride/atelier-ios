@@ -17,6 +17,15 @@ enum SheetTiming {
 
     /// When the row at `step` starts rising, counted from the sheet's appearance.
     static func delay(_ step: Int) -> Double { arrival + Double(step) * stagger }
+
+    /// Whether a sheet up at `detent` leaves the app showing above it, and so recedes it: below full height, as a
+    /// bottom sheet. `presenter`: the width of the screen that presents it; a wide one (an iPad, an unfolded Duo)
+    /// presents a form sheet, compact inside (`sheetWidth`, its own) but floating over the app, which stays put.
+    /// `vertical`: the sheet's own height class; compact, a phone on its side, where the sheet covers the screen.
+    static func recedes(detent: PresentationDetent, presenter: UserInterfaceSizeClass?,
+                        sheetWidth: UserInterfaceSizeClass?, vertical: UserInterfaceSizeClass?) -> Bool {
+        detent != .large && (presenter ?? sheetWidth) == .compact && vertical == .regular
+    }
 }
 
 /// One presented sheet: when it appeared, how many of its rows are still rising, and the signpost interval of its
@@ -65,6 +74,9 @@ final class SheetArrival {
 extension EnvironmentValues {
     /// The sheet a view is in, for its rows' cascade; none outside a sheet.
     @Entry var sheetArrival: SheetArrival?
+    /// The width of the screen that presents the sheets below, which a sheet's own size class doesn't tell: set by
+    /// the sessions screen. Unknown elsewhere, where the sheet's own width decides.
+    @Entry var sheetPresenterWidth: UserInterfaceSizeClass?
 }
 
 private struct SheetDepth: ViewModifier {
@@ -73,6 +85,7 @@ private struct SheetDepth: ViewModifier {
     @Environment(\.isPresented) private var isPresented
     @Environment(\.horizontalSizeClass) private var horizontal
     @Environment(\.verticalSizeClass) private var vertical
+    @Environment(\.sheetPresenterWidth) private var presenter
     @State private var detent: PresentationDetent
     @State private var arrival = SheetArrival()
     @State private var token = UUID()
@@ -83,9 +96,10 @@ private struct SheetDepth: ViewModifier {
     }
 
     /// The sheet is up as a bottom sheet with the app still showing above it: not full height, and not a form sheet
-    /// or full-screen cover (regular width, or a phone on its side).
+    /// or full-screen cover (a wide screen, or a phone on its side).
     private var receding: Bool {
-        isPresented && detent != .large && horizontal == .compact && vertical == .regular
+        isPresented
+            && SheetTiming.recedes(detent: detent, presenter: presenter, sheetWidth: horizontal, vertical: vertical)
     }
 
     func body(content: Content) -> some View {

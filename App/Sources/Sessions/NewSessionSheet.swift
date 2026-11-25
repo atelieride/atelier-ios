@@ -99,7 +99,8 @@ struct NewSessionSheet: View {
                                             .foregroundStyle(Aurora.text4)
                                     }
                                 }
-                                .sheetCascade(step: index)
+                                // One cascade down the sheet: on from the projects above.
+                                .sheetCascade(step: projects.count + index)
                             }
                         }
                         .transition(.opacity)

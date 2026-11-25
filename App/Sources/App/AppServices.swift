@@ -174,13 +174,39 @@ enum DeviceInfo {
 /// Builds the app model for this launch.
 @MainActor
 enum AppServices {
+    /// Whether the opening animation plays in this process: the setting (or this launch's switch) allows it, and never
+    /// while hosting the unit tests or showing the widget gallery (no app beneath to land on).
+    static func playsLaunch(_ options: LaunchOptions) -> Bool {
+        !options.isUnitTestHost && !options.widgetGallery
+            && (options.launchAnimation ?? LaunchAnimationSetting.isOn(in: defaults(options)))
+    }
+
+    /// Where this launch keeps its settings: the standard defaults, or with the fake host a suite of its own, emptied
+    /// once per process before anything reads it, so a UI test's toggle never outlives its launch. The launch reads
+    /// its setting here, and the model hands these same defaults to Settings, which writes it.
+    static func defaults(_ options: LaunchOptions) -> UserDefaults {
+        #if DEBUG
+        if options.useFakeHost { return fakeDefaults }
+        #endif
+        return .standard
+    }
+
+    #if DEBUG
+    private static let fakeDefaults: UserDefaults = {
+        let suite = "dev.useatelier.ios.fake-host"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        return defaults
+    }()
+    #endif
+
     static func makeModel(_ options: LaunchOptions) -> AppModel {
         #if DEBUG
         if options.useFakeHost { return fakeModel(options) }
         #endif
         return AppModel(environment: AppEnvironment(
             vault: KeychainVault(), linkFactory: RelayLinkFactory(), deviceHello: DeviceInfo.hello,
-            defaults: .standard, pushKeys: KeychainPushKeyStore(accessGroup: SharedGroup.identifier)))
+            defaults: defaults(options), pushKeys: KeychainPushKeyStore(accessGroup: SharedGroup.identifier)))
     }
 
     /// Where the widget snapshot goes: the App Group container, read by the widgets; nil without one. With the fake
@@ -218,9 +244,7 @@ enum AppServices {
         if let delay = options.fakeHostScriptDelay { hostOptions.scriptDelay = .milliseconds(delay) }
         hostOptions.scriptSignal = options.fakeHostScriptSignal
         let host = FakeHost(options: hostOptions)
-        let suite = "dev.useatelier.ios.fake-host"
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
+        let defaults = Self.defaults(options)
         var records: [VaultRecord] = []
         let computerID = options.fakeComputerID ?? UUID()
         if options.fakeHostPaired {

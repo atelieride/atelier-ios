@@ -311,7 +311,7 @@ struct SessionRowView: View {
     let account: Account?
     let pinned: Bool
     let selection: RowSelection
-    /// The list is seen (no terminal, sheet or lock over it): the row's cues may play.
+    /// The list is seen (no terminal, sheet, lock or launch over it): the row's cues may play.
     let inSight: Bool
     let feedback: AnswerFeedback?
     let open: () -> Void

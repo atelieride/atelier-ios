@@ -80,7 +80,11 @@ final class SparkCoordinator {
     /// The arrival has opened its terminal.
     @ObservationIgnored private var opened = false
     @ObservationIgnored private var task: Task<Void, Never>?
-    @ObservationIgnored private var signpost: MotionInterval?
+    @ObservationIgnored private var signpost: MotionInterval? {
+        didSet { if signing != (signpost != nil) { signing = signpost != nil } }
+    }
+    /// Whether the arrival's signpost interval is open, for UI tests (`motion-signpost-new-session`).
+    private(set) var signing = false
 
     /// The toolbar's "+": where a dot sets off when the "+" that opened the sheet is unknown or gone.
     static let toolbarPlus = "new-session"
@@ -143,6 +147,13 @@ final class SparkCoordinator {
         cancel()
     }
 
+    /// Beside the list, the column has begun to open in a circle onto the new session's terminal. With no dot before
+    /// it, the circle is the moment's only motion of the app's own: signed from now until it has opened.
+    func circleOpens() {
+        guard pending != nil, signpost == nil else { return }
+        signpost = MotionSignposts.interval(.newSession)
+    }
+
     /// Stops whatever is under way at once: nothing of it stays on screen, and the terminal it was to open doesn't.
     func cancel() {
         task?.cancel()
@@ -167,11 +178,10 @@ final class SparkCoordinator {
     }
 
     /// No dot: the terminal opens now; beside the list, over the placeholder, the column opens in a circle from its
-    /// middle.
+    /// middle (signed by `circleOpens`). On a phone the system's push is all that moves: nothing is signed.
     private func openWithoutSpark(_ id: String, open: (Bool) -> Void) async {
         if awaited != nil { awaited = nil }
         if target != nil { target = nil }
-        signpost = MotionSignposts.interval(.newSession)
         opening = Opening(session: id, y: nil)
         opens(open, sparked: false)
         guard await wait(until: SparkTiming.circle, from: 0) else { return }
@@ -236,6 +246,7 @@ struct SparkLayer: View {
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
+        .cornerProbe("signpost-new-session", active: spark.signing)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { spark.window = $0 }
     }
 }

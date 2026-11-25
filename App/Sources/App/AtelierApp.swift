@@ -21,11 +21,8 @@ struct AtelierApp: App {
         self.options = options
         // Before the first frame: the launch's timeline is scaled from it.
         Motion.scale = options.motionScale
-        // Decided once per process, before anything is drawn: the setting (or this launch's switch) allows it, and
-        // never while hosting the unit tests or showing the widget gallery (no app beneath to land on).
-        let plays = !options.isUnitTestHost && !options.widgetGallery
-            && (options.launchAnimation ?? LaunchAnimationSetting.isOn(in: .standard))
-        _launch = State(initialValue: LaunchCoordinator(plays: plays,
+        // Decided once per process, before anything is drawn.
+        _launch = State(initialValue: LaunchCoordinator(plays: AppServices.playsLaunch(options),
                                                         placementLag: .milliseconds(options.launchPlacementLag)))
     }
 
@@ -92,7 +89,8 @@ struct AtelierApp: App {
 
     private func boot() {
         let model = AppServices.makeModel(options)
-        // The model's defaults: the fake host's are wiped at each launch, so a UI test's toggle never outlives it.
+        // The model's defaults (`AppServices.defaults`): the fake host's are wiped at each launch, so a UI test's toggle
+        // never outlives it.
         let lock = AppLock(defaults: model.environment.defaults, suppressed: options.disableAppLock,
                            paired: !model.computers.isEmpty, authenticator: options.authenticator,
                            relockAfter: options.relockAfter)
@@ -227,6 +225,9 @@ final class Router {
     /// On a phone, the row a tap entered: its card keeps the selection fill through the push and a moment after
     /// the return. The row clears it once the fill has faded; opening any other session clears it at once.
     var lingering: String?
+    /// The lingering row on screen, letting go of its box by itself.
+    @ObservationIgnored var lettingGo: String?
+    @ObservationIgnored private var lingerRelease: Task<Void, Never>?
     /// The terminal screens on screen, each by its own token. None, with no session open, is the list back in full:
     /// a phone's pop has ended. A set, so a screen told twice that it appeared still counts once.
     private(set) var terminalsOnScreen: Set<UUID> = []
@@ -337,6 +338,19 @@ final class Router {
 
     /// The list is on screen again after a terminal, nothing in front of it.
     var listIsBack: Bool { openSessionID == nil && terminalsOnScreen.isEmpty }
+
+    /// The list is back: the row the person came from lets go of its box once `delay` (its hold and fade) is over.
+    /// On screen it does so itself; otherwise (the list moved it away meanwhile, a session that finished under its
+    /// terminal) the router lets it go then, so it doesn't light up whenever it comes back.
+    func listCameBack(after delay: Duration) {
+        lingerRelease?.cancel()
+        guard let id = lingering else { return }
+        lingerRelease = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard let self, !Task.isCancelled, listIsBack, lingering == id, lettingGo != id else { return }
+            lingering = nil
+        }
+    }
 
     func terminalAppeared(_ screen: UUID) { terminalsOnScreen.insert(screen) }
 

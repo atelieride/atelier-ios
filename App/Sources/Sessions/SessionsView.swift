@@ -90,6 +90,8 @@ struct SessionsStack: View {
         }
         .animation(Aurora.slow, value: router.toast)
         .sensoryFeedback(.success, trigger: router.toast) { _, new in new != nil }
+        // Its sheets and the list's know whether they come up as bottom sheets or as form sheets over a wide screen.
+        .environment(\.sheetPresenterWidth, sizeClass)
     }
 
     /// A session just created from the sheet opened by the "+" `plus`: its spark, then its terminal. On a phone a row
@@ -192,6 +194,7 @@ private struct SplitSessions: View {
                 opened = opening.session
             }
             .id(opening.session)
+            .onAppear { spark.circleOpens() }
         }
     }
 
@@ -263,6 +266,7 @@ struct SessionsView: View {
     @Environment(\.isSplit) private var isSplit
     @Environment(\.motionReduced) private var reduced
     @Environment(SparkCoordinator.self) private var spark: SparkCoordinator?
+    @Environment(LaunchCoordinator.self) private var launch: LaunchCoordinator?
     /// Beside the terminal: the row that wears the selection, and the selection on its way to it from a tap.
     @State private var selectionOwner: String?
     @State private var glide = SelectionGlide()
@@ -320,10 +324,15 @@ struct SessionsView: View {
             glide.cancel()
             selectionOwner = id
         }
-        // Back on the list, a lit row whose session closed meanwhile has nothing left to let go.
+        // Back on the list, a lit row whose session closed meanwhile has nothing left to let go; one that isn't on screen
+        // is let go once its time is up.
         .onChange(of: router.listIsBack) { _, back in
-            guard back, let id = router.lingering, !connection.sessions.contains(where: { $0.id == id }) else { return }
-            router.lingering = nil
+            guard back, let id = router.lingering else { return }
+            guard connection.sessions.contains(where: { $0.id == id }) else {
+                router.lingering = nil
+                return
+            }
+            router.listCameBack(after: .seconds(Motion.seconds(EnterTiming.lingerHold + EnterTiming.lingerFade)))
         }
         .scrollContentBackground(.hidden)
         .environment(\.defaultMinListRowHeight, 1)
@@ -569,9 +578,9 @@ struct SessionsView: View {
         }
     }
 
-    /// The list is seen: no terminal over it (on a phone), and no sheet, alert or lock.
+    /// The list is seen: no terminal over it (on a phone), no sheet, alert or lock, and the launch over.
     private var listInSight: Bool {
-        (isSplit || router.listIsBack) && !router.coversSessions
+        (isSplit || router.listIsBack) && !router.coversSessions && (launch?.phase ?? .done) == .done
     }
 
     /// One of the list's own sheets, alerts or confirmations is up.

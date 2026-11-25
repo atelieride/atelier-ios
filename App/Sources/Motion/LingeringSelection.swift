@@ -32,8 +32,11 @@ struct LingeringSelection<Row: View>: View {
             .onDisappear { if self.phase == .back { router.lingering = nil } }
     }
 
-    /// Back on the list: held, then faded; then the router lets the row go.
+    /// Back on the list: held, then faded; then the router lets the row go. Meanwhile the router knows the row is on
+    /// screen letting go by itself.
     private func letGo() async {
+        router.lettingGo = id
+        defer { if router.lettingGo == id { router.lettingGo = nil } }
         try? await Task.sleep(for: .seconds(Motion.seconds(EnterTiming.lingerHold)))
         guard !Task.isCancelled else { return }
         withAnimation(Motion.standard(EnterTiming.lingerFade)) { lettingGo = true }

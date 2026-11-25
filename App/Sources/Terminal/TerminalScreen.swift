@@ -11,6 +11,7 @@ struct TerminalScreen: View {
     @Environment(\.actionRail) private var actionRail
     @Environment(\.isSplit) private var isSplit
     @Environment(Router.self) private var router
+    @Environment(LaunchCoordinator.self) private var launch: LaunchCoordinator?
     @State private var stream: TerminalStream?
     @State private var controller = TerminalController()
     @State private var answer: AnswerFeedback?
@@ -38,7 +39,7 @@ struct TerminalScreen: View {
             if let session {
                 SessionBar(session: session, project: project, account: chipAccount(session.account),
                            showsTitle: actionRail || isSplit, feedback: answer, rises: partsRise,
-                           inSight: !router.coversSessions) { choice in
+                           inSight: !router.coversSessions && (launch?.phase ?? .done) == .done) { choice in
                     respond(session, choice)
                 }
                 .transition(.opacity)
@@ -393,7 +394,7 @@ private struct SessionBar: View {
     let feedback: AnswerFeedback?
     /// Its parts rise one after another as the screen enters.
     let rises: Bool
-    /// No sheet or lock over it: its cues may play.
+    /// No sheet, lock or launch over it: its cues may play.
     let inSight: Bool
     let answer: (PermissionChoice) -> Void
     @Environment(\.motionReduced) private var reduced

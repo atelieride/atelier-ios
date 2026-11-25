@@ -1004,7 +1004,7 @@ final class MotionUITests: AtelierUITestCase {
     }
 
     /// No row on screen to fly to (the default place is below the fold): no dot, and the terminal opens as the sheet
-    /// goes, as it did before the spark.
+    /// goes, as it did before the spark. Nothing of the app's own moves, so nothing is signed.
     func testNewSessionOffScreenOpensAtOnce() {
         // Ten times slower: a dot would open the terminal 5.2 s after the sheet has gone; without one it opens as the
         // sheet goes (0.35 s, not slowed) and the system's push takes half a second.
@@ -1021,6 +1021,7 @@ final class MotionUITests: AtelierUITestCase {
             let began = Date()
             let now = framesNow()
             XCTAssertNil(now["motion-spark"], "a dot flew to a row off screen")
+            XCTAssertNil(now["motion-signpost-new-session"], "the open was signed with nothing of the app's moving")
             opened = now["terminal-title"] != nil
             if !opened, sheetGone != nil { lastMiss = began }
             if sheetGone == nil, now["new-session-start"] == nil { sheetGone = Date() }
@@ -1031,6 +1032,7 @@ final class MotionUITests: AtelierUITestCase {
             let late = lastMiss.timeIntervalSince(sheetGone)
             XCTAssertLessThan(late, 3.5, "the terminal was still shut \(late) s after the sheet had gone")
         }
+        expectAbsent("motion-signpost-new-session", for: 2)
     }
 
     /// Reduce Motion: no dot and no ring; the terminal opens all the same. The row lands on screen (checked on the
@@ -1139,6 +1141,7 @@ final class MotionUITests: AtelierUITestCase {
             XCTAssertFalse(element("motion-spark").exists, "a dot flew to a row off screen")
         }
         XCTAssertTrue(circle.exists, "the column never opened in a circle")
+        XCTAssertTrue(element("motion-signpost-new-session").exists, "the circle opening isn't signed")
         let center = circle.frame
         let window = app.windows.firstMatch.frame
         XCTAssertEqual(center.midY, window.midY, accuracy: 30, "the circle didn't open at the column's middle: \(center)")
@@ -1437,6 +1440,32 @@ final class MotionUITests: AtelierUITestCase {
         waitUntil(timeout: 8, { !dissolve.exists }, "the dissolve never ended")
         XCTAssertTrue(row.label.contains("done"), "the row doesn't show the session done: \(row.label)")
         expectNoStateCues(for: 2)
+    }
+
+    /// A session finishing while the launch still covers the list: its row's cue stays owed, and plays once the launch
+    /// has gone, never under it.
+    func testACueUnderTheLaunchWaitsForItsEnd() {
+        // Twenty times slower: the launch lasts about 33 s; the session finishes half a second after the script starts,
+        // as soon as XCTest has the app.
+        scriptSignal = "dev.useatelier.ios.ui-tests.script.\(UUID().uuidString)"
+        launchAnimated(extra: ["-MotionScale", "20", "-FakeHostScript", "states", "-FakeHostScriptDelay", "500",
+                               "-FakeHostScriptSignal", scriptSignal])
+        waitFor(element("motion-launch"), timeout: 2)
+        startScript()
+        // Each look while the launch is up: no cue plays; and the row is seen done under it, so a cue was owed then.
+        var doneUnder = false
+        let deadline = Date().addingTimeInterval(60)
+        while Date() < deadline {
+            let now = seenNow()
+            guard now["motion-launch"] != nil else { break }
+            let playing = stateCues.filter { now[$0] != nil }
+            XCTAssertTrue(playing.isEmpty, "a cue played under the launch: \(playing)")
+            if now["session-s-tests"]?.first?.label.contains("done") == true { doneUnder = true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        XCTAssertTrue(doneUnder, "the session finished only after the launch: no cue was owed under it")
+        waitFor(element("motion-wave"), timeout: 10)
+        expect("motion-wave", on: "session-s-tests")
     }
 
     /// A session finishing while the app is in the background: back in front, its row shows it done, silently.
