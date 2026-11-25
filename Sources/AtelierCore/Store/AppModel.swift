@@ -14,11 +14,13 @@ public struct AppEnvironment {
     public var pushKeys: any PushKeyStore
     /// Where this build's push token is valid.
     public var pushEnvironment: PushEnvironment
+    /// How each conversation's dialog paces its reads (fast against the fake host in tests).
+    public var dialogTiming: DialogTiming
 
     public init(vault: any ComputerVault, linkFactory: any HostLinkFactory, deviceHello: DeviceHello,
                 defaults: UserDefaults, relayPolicy: RelayPolicy = .current, backoff: Backoff = Backoff(),
                 pushKeys: any PushKeyStore = InMemoryPushKeyStore(),
-                pushEnvironment: PushEnvironment = .current) {
+                pushEnvironment: PushEnvironment = .current, dialogTiming: DialogTiming = DialogTiming()) {
         self.vault = vault
         self.linkFactory = linkFactory
         self.deviceHello = deviceHello
@@ -27,6 +29,7 @@ public struct AppEnvironment {
         self.backoff = backoff
         self.pushKeys = pushKeys
         self.pushEnvironment = pushEnvironment
+        self.dialogTiming = dialogTiming
     }
 }
 
@@ -112,7 +115,7 @@ public final class AppModel {
     private func add(_ record: VaultRecord) -> ComputerConnection {
         let connection = ComputerConnection(
             record: record, factory: environment.linkFactory, deviceHello: environment.deviceHello,
-            backoff: environment.backoff
+            backoff: environment.backoff, dialogTiming: environment.dialogTiming
         ) { [weak self] computer in
             self?.computerChanged(computer, deviceKey: record.deviceKey)
         }

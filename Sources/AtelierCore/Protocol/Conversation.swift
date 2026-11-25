@@ -326,6 +326,9 @@ public struct DialogScreen: Sendable, Hashable, Decodable {
         }
     }
 
+    /// The options that can carry feedback (Tab to amend): chosen with text, they say what to do differently.
+    public var amendOptions: [Option] { options.filter(\.amend) }
+
     private enum Key: String, CodingKey {
         case id, ask, kind, rows, options, several, entry, trust
     }

@@ -59,7 +59,11 @@ public final class ConversationStream: Identifiable {
     }
 
     public nonisolated let id: String
-    public private(set) var phase: Phase = .waiting
+    public private(set) var phase: Phase = .waiting {
+        didSet { dialog.conversationChanged(live: phase == .live, pending: awaitingTranscript) }
+    }
+    /// The dialog at the bottom of the session's screen, read and answered from the conversation.
+    public let dialog: SessionDialog
     /// Ascending, one per `n`.
     public private(set) var entries: [Entry] = []
     /// The key of the conversation shown; nil until its first page.
@@ -67,7 +71,9 @@ public final class ConversationStream: Identifiable {
     /// Entry 1 is loaded: nothing is older.
     public private(set) var reachedStart = false
     /// The session has no transcript yet (it is starting, or no prompt was sent): entries come under the same key.
-    public private(set) var awaitingTranscript = false
+    public private(set) var awaitingTranscript = false {
+        didSet { dialog.conversationChanged(live: phase == .live, pending: awaitingTranscript) }
+    }
     /// An older page is on its way.
     public private(set) var loadingOlder = false
     /// What is shown replaced another conversation shown here before (`/clear`, a resume in place, a rewind).
@@ -94,6 +100,7 @@ public final class ConversationStream: Identifiable {
     init(id: String, connection: ComputerConnection) {
         self.id = id
         self.connection = connection
+        dialog = SessionDialog(id: id, connection: connection, timing: connection.dialogTiming)
     }
 
     public func entry(_ n: Int) -> Entry? {
@@ -130,6 +137,7 @@ public final class ConversationStream: Identifiable {
             if case .host(let code, let message) = error, code == .busy || code == .failed {
                 if message == Self.leftMeanwhile {
                     leftOnComputer = message
+                    dialog.askedMeanwhile()
                     throw SayError.leftInClaudesPrompt(message)
                 }
                 throw SayError.refused(message)
@@ -140,6 +148,8 @@ public final class ConversationStream: Identifiable {
         if let index = pendingPrompts.firstIndex(where: { $0.id == pending.id }) {
             pendingPrompts[index].state = .sent
         }
+        // A slash command may open a screen of its own (a menu) rather than get a reply.
+        if pending.isCommand { dialog.commandSent() }
     }
 
     /// Interrupts Claude while it works.
@@ -262,12 +272,14 @@ public final class ConversationStream: Identifiable {
         hearsChats = false
         loadingOlder = false
         if phase == .loading || phase == .live { phase = .waiting }
+        dialog.connectionLost()
     }
 
     func closed() {
         connection = nil
         hearsChats = false
         loadingOlder = false
+        dialog.closed()
     }
 
     // MARK: Entries by n
