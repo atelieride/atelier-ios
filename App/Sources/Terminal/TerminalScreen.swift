@@ -38,7 +38,7 @@ struct TerminalScreen: View {
         VStack(spacing: 0) {
             if let session {
                 SessionBar(session: session, project: project, account: chipAccount(session.account),
-                           showsTitle: actionRail || isSplit, feedback: answer, rises: partsRise,
+                           showsTitle: actionRail, feedback: answer, rises: partsRise,
                            inSight: !router.coversSessions && (launch?.phase ?? .done) == .done) { choice in
                     respond(session, choice)
                 }
@@ -385,9 +385,10 @@ extension View {
 }
 
 /// Above the terminal: what the session is doing and its context, as Atelier's session bar shows them; Deny and
-/// Allow while it waits for a permission. With the title too where the navigation bar has none (the action rail, the
-/// split view). The session finishing meanwhile, a wave crosses it (and its avatar's ring draws itself); starting to
-/// wait, its state dot or its avatar's ring breathes twice.
+/// Allow while it waits for a permission. With the title too where there is no navigation bar to show it (the action
+/// rail); on a phone and beside the list the title is the navigation bar's. The session finishing meanwhile, a wave
+/// crosses it (and its avatar's ring draws itself); starting to wait, its state dot or its avatar's ring breathes
+/// twice.
 private struct SessionBar: View {
     let session: Session
     let project: Project?
@@ -511,7 +512,7 @@ private struct SessionBar: View {
         .accessibilityIdentifier("session-bar")
         .modifier(StateCueStage(id: session.id, state: session.state, viewer: .bar, inSight: inSight,
                                 onDot: !showsTitle, playing: $cue))
-        // Beside the list, its avatar's ring breathing, breath by breath as its animation draws them.
+        // In the action rail, its avatar's ring breathing, breath by breath as its animation draws them.
         .breathProbe("ring-breath", key: RingBreathKey.self)
         .onChange(of: cue?.id) { if cue?.breathes == true, !showsTitle { dotBreaths += 1 } }
     }

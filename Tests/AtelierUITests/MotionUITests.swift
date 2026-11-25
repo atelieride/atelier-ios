@@ -714,6 +714,44 @@ final class MotionUITests: AtelierUITestCase {
         }
     }
 
+    /// The open session's title shows once over its terminal: on a phone, and beside the list once turned on its side.
+    func testTheTerminalShowsItsTitleOnce() {
+        launchList(scale: 1, extra: ["-ForceSplit", "YES"])
+        element("session-s-polish").tap()
+        let bar = element("session-bar")
+        waitFor(bar, timeout: 10)
+        waitUntil(timeout: 10, { self.movingProbes.count == 0 }, "the entry never ended")
+        shot("motion-45-title-once-phone")
+        let phone = titlesOverTheTerminal("Polish empty states")
+        XCTAssertEqual(phone.count, 1, "on a phone: \(phone)")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        // Side by side: the list's bar is on screen beside the terminal.
+        waitUntil(timeout: 10, { self.element("open-settings").isHittable && bar.exists }, "no split")
+        waitUntil(timeout: 10, { self.movingProbes.count == 0 }, "the split never settled")
+        shot("motion-46-title-once-split")
+        let split = titlesOverTheTerminal("Polish empty states")
+        XCTAssertEqual(split.count, 1, "beside the list: \(split)")
+    }
+
+    /// Where `title` shows above the terminal, in its column: the navigation bar and the session bar, from the bar's
+    /// leading edge (the list's rows, beside it, don't count) down to the bar's bottom. A match inside another one is
+    /// the same place (the navigation bar's title also lists its text alone). Each as its identifier, label and frame.
+    private func titlesOverTheTerminal(_ title: String) -> [String] {
+        let bar = element("session-bar").frame
+        let found = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", title))
+            .allElementsBoundByIndex
+            .map { (frame: $0.frame, text: "\($0.identifier): \($0.label)") }
+            .filter { !$0.frame.isEmpty && $0.frame.minX >= bar.minX - 1 && $0.frame.maxY <= bar.maxY + 1 }
+        return found.enumerated()
+            .filter { index, match in
+                !found.enumerated().contains { other, outer in
+                    other != index && outer.frame.insetBy(dx: -1, dy: -1).contains(match.frame)
+                        && (outer.frame != match.frame || other < index)
+                }
+            }
+            .map { "\($0.element.text) \($0.element.frame)" }
+    }
+
     /// Closing the open session dissolves back to the placeholder.
     func testSplitBackToThePlaceholderDissolves() {
         let (polish, _) = launchSplit(scale: 10)
