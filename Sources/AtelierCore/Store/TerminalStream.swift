@@ -47,8 +47,10 @@ public final class TerminalStream: Identifiable {
     @ObservationIgnored private(set) var everAttached = false
 
     /// Whether the view asked to attach fitted: to see the terminal at the computer's size, without resizing it until
-    /// the person types. The connection decides whether the computer is told so.
-    public nonisolated let fit: Bool
+    /// the person types. The connection decides whether the computer is told so; the newest `openTerminal` sets it.
+    public internal(set) var fit: Bool
+    /// Whether the attach in force asked the computer to keep its size.
+    @ObservationIgnored private(set) var attachedFit = false
 
     init(id: String, fit: Bool = false, connection: ComputerConnection) {
         self.id = id
@@ -110,6 +112,7 @@ public final class TerminalStream: Identifiable {
         phase = .attaching
         everAttached = true
         lastSentSize = size
+        attachedFit = fit
         hostSize = fit ? nil : size
         ownsSize = !fit
     }
@@ -141,6 +144,11 @@ public final class TerminalStream: Identifiable {
 
     func failed(_ message: String) {
         phase = .failed(message)
+    }
+
+    /// Back to not attached, to attach again (fitted, after a plain attach).
+    func detachedForReattach() {
+        phase = .waiting
     }
 
     func connectionLost() {

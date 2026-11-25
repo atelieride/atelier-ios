@@ -594,10 +594,32 @@ public final class ComputerConnection: Identifiable {
     /// The stream for a session's terminal; it attaches once the view reports its size and the computer is online.
     /// `fit` asks for the computer's own size (the phone scales it) when the computer can do that for a Claude session.
     public func openTerminal(_ id: String, fit: Bool = false) -> TerminalStream {
-        if let open = terminals[id] { return open }
+        if let open = terminals[id] {
+            adopt(fit, on: open)
+            return open
+        }
         let stream = TerminalStream(id: id, fit: fit, connection: self)
         terminals[id] = stream
         return stream
+    }
+
+    /// An open stream gets the newest request's `fit`. Attached plain and now asked fitted, it attaches again, so the
+    /// computer gets its size back; attached fitted and now asked plain, it stays fitted (the computer's size is the
+    /// one thing not to disturb).
+    private func adopt(_ fit: Bool, on stream: TerminalStream) {
+        switch stream.phase {
+        case .waiting, .ended, .failed:
+            stream.fit = fit
+        case .attaching, .live:
+            guard fit, !stream.attachedFit else { return }
+            stream.fit = true
+            guard canFit(stream) else { return }
+            // The plain attach's answer must not reach the new one.
+            pendingAttach = pendingAttach.filter { $0.value != stream.id }
+            post(.detach(id: stream.id))
+            stream.detachedForReattach()
+            attachIfPossible(stream)
+        }
     }
 
     public func closeTerminal(_ stream: TerminalStream) {
@@ -713,14 +735,19 @@ public final class ComputerConnection: Identifiable {
         supportLearnedFrom = hostApp
     }
 
+    /// Only a computer that answered `follow` knows `fit`, and only a Claude session keeps its size parallel.
+    private func canFit(_ stream: TerminalStream) -> Bool {
+        let isClaude = sessions.first { $0.id == stream.id }?.claude == true
+        return stream.fit && conversationSupport == .supported && isClaude
+    }
+
     func attachIfPossible(_ stream: TerminalStream) {
         guard status == .online, outbound != nil, let size = stream.viewSize, stream.phase == .waiting,
               terminals[stream.id] === stream else { return }
         let rid = nextRequestID
         nextRequestID += 1
         pendingAttach[rid] = stream.id
-        // Only a computer that answered `follow` knows `fit`, and only a Claude session keeps its size parallel.
-        let fit = stream.fit && conversationSupport == .supported && sessions.first { $0.id == stream.id }?.claude == true
+        let fit = canFit(stream)
         stream.attaching(size: size, fit: fit)
         post(.attach(rid: rid, id: stream.id, cols: size.cols, rows: size.rows, fit: fit))
     }
