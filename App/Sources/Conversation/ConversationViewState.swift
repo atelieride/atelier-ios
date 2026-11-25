@@ -1,0 +1,25 @@
+import Observation
+
+/// What the reader opened in a conversation: the tool rows unfolded (by entry `n`) and the long code blocks shown
+/// whole (by their identifier, `entry-<n>-code-<i>`). It lives as long as the screen, so a row scrolled away and back
+/// is as it was left.
+@MainActor
+@Observable
+final class ConversationViewState {
+    var unfolded: Set<Int> = []
+    var expandedCode: Set<String> = []
+
+    /// Told the row's id (`entry-<n>`) just before the reader unfolds or folds something in it, so the list keeps
+    /// that row where it is rather than the bottom.
+    @ObservationIgnored var willChange: ((String) -> Void)?
+
+    func toggleUnfolded(_ n: Int) {
+        willChange?("entry-\(n)")
+        if unfolded.remove(n) == nil { unfolded.insert(n) }
+    }
+
+    func toggleCode(_ id: String) {
+        if let row = id.components(separatedBy: "-code-").first { willChange?(row) }
+        if expandedCode.remove(id) == nil { expandedCode.insert(id) }
+    }
+}

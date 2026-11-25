@@ -40,6 +40,81 @@ final class AtelierUITests: AtelierUITestCase {
         return probe.exists ? probe.label : "no probe"
     }
 
+    // MARK: Conversation helpers
+
+    private var conversationList: XCUIElement { app.collectionViews["conversation-list"] }
+
+    /// Opens a session from the list and waits for its conversation.
+    @discardableResult
+    private func openConversation(_ id: String, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        scrollTo("session-\(id)", file: file, line: line).tap()
+        waitFor(conversationList, timeout: 10, file: file, line: line)
+        return conversationList
+    }
+
+    /// On screen and hittable. A row the list hasn't laid out yet has no frame, and asking whether it can be hit then
+    /// fails the test instead of answering no.
+    private func isOnScreen(_ target: XCUIElement) -> Bool {
+        guard target.exists else { return false }
+        let frame = target.frame
+        let window = app.windows.firstMatch.frame
+        return !frame.isEmpty && window.contains(CGPoint(x: frame.midX, y: frame.midY)) && target.isHittable
+    }
+
+    /// The conversation's `entry-<n>` elements (not their details or code blocks) and where they are, read in one
+    /// look at the list.
+    private func entryFrames() -> [String: CGRect] {
+        guard conversationList.exists, let snapshot = try? conversationList.snapshot() else { return [:] }
+        var frames: [String: CGRect] = [:]
+        var stack = [snapshot]
+        while let next = stack.popLast() {
+            if next.identifier.wholeMatch(of: /entry-\d+/) != nil { frames[next.identifier] = next.frame }
+            stack += next.children
+        }
+        return frames
+    }
+
+    /// The numbers of the entries the reader can see: the hittable `entry-<n>` elements.
+    private func visibleEntries() -> [Int] {
+        let window = app.windows.firstMatch.frame
+        return entryFrames()
+            .filter { _, frame in !frame.isEmpty && window.contains(CGPoint(x: frame.midX, y: frame.midY)) }
+            .compactMap { id, _ in element(id).isHittable ? Int(id.dropFirst("entry-".count)) : nil }
+            .sorted()
+    }
+
+    /// Waits for the conversation to stop moving: two looks in a row find the same entries in the same places.
+    private func settleConversation() {
+        var last = entryFrames()
+        for _ in 0..<30 {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+            let now = entryFrames()
+            if now == last { return }
+            last = now
+        }
+    }
+
+    /// The conversation is lazy: swipes it down (toward older entries), or up when the entry is past the ones on
+    /// screen, until the entry can be hit, then waits for the list to stop.
+    @discardableResult
+    private func scrollToEntry(_ id: String, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let target = element(id)
+        let n = Int(id.dropFirst("entry-".count).prefix { $0.isNumber }) ?? 0
+        var swipes = 0
+        while !isOnScreen(target), swipes < 30 {
+            if let newest = visibleEntries().max(), n > newest {
+                conversationList.swipeUp(velocity: .slow)
+            } else {
+                conversationList.swipeDown(velocity: .slow)
+            }
+            settleConversation()
+            swipes += 1
+        }
+        XCTAssertTrue(isOnScreen(target), "\(id) never came into view", file: file, line: line)
+        settleConversation()
+        return target
+    }
+
     // MARK: Pairing
 
     func testPairingByCode() {
@@ -783,6 +858,100 @@ final class AtelierUITests: AtelierUITestCase {
         XCTAssertTrue(title.label.contains("Refactor the sidebar"), title.label)
         XCTAssertEqual(probe()["follow"], 1, "the conversation was followed again: \(probeLabel)")
         XCTAssertEqual(probe()["resize"], 0, "the Mac window was resized: \(probeLabel)")
+    }
+
+    /// The conversation opens at its newest entry, and one flick glides it far up as a list does, while the
+    /// computer's terminal is never attached, typed into or resized.
+    func testConversationOpensAtTheBottomAndFlickScrolls() {
+        openSessions(arguments: ["-FakeHostProbe", "YES"])
+        let list = openConversation("s-refactor")
+        let newest = element("entry-160")
+        waitFor(newest, timeout: 10)
+        waitUntil({ self.isOnScreen(newest) }, "the conversation didn't open at its newest entry")
+        shot("50-conversation")
+        list.swipeDown(velocity: .fast)
+        settleConversation()
+        XCTAssertFalse(isOnScreen(newest), "a flick didn't move the conversation")
+        let visible = visibleEntries()
+        XCTAssertLessThanOrEqual(visible.min() ?? .max, 146, "a flick didn't glide: \(visible)")
+        XCTAssertEqual(probe()["attach"], 0, "the conversation attached the terminal: \(probeLabel)")
+        XCTAssertEqual(probe()["input"], 0, "the conversation typed into the terminal: \(probeLabel)")
+        XCTAssertEqual(probe()["resize"], 0, "the Mac window was resized: \(probeLabel)")
+    }
+
+    /// An older page comes in above the reader without moving what they read.
+    func testOlderPagesKeepTheReadersPlace() {
+        openSessions()
+        openConversation("s-refactor")
+        waitFor(element("entry-160"), timeout: 10)
+        // Entry 121 is the oldest of the first page: nearing it asks for the page before, which comes in above while
+        // the reader scrolls up. Reading upward, older entries show only after 121 has.
+        let reader = element("entry-121")
+        var swipes = 0
+        while !isOnScreen(reader), swipes < 30 {
+            conversationList.swipeDown(velocity: .slow)
+            settleConversation()
+            let visible = visibleEntries()
+            XCTAssertFalse(visible.contains { $0 < 121 } && !visible.contains(121),
+                           "the older page moved the reader past entry 121: \(visible)")
+            swipes += 1
+        }
+        XCTAssertTrue(isOnScreen(reader), "entry-121 never came into view")
+        settleConversation()
+        let before = reader.frame
+        waitFor(element("entry-120"), timeout: 10)
+        settleConversation()
+        XCTAssertLessThan(abs(reader.frame.minY - before.minY), 40,
+                          "the older page moved the reader: \(before.minY) → \(reader.frame.minY)")
+    }
+
+    /// A tool row unfolds its detail with a tap; a rejection says what was said instead; a wide code block scrolls
+    /// sideways inside the reply, the list staying put; an interrupted reply says so.
+    func testAToolRowUnfolds() {
+        openSessions()
+        let list = openConversation("s-refactor")
+        waitFor(element("entry-160"), timeout: 10)
+        let edit = scrollToEntry("entry-154")
+        XCTAssertEqual(edit.value as? String, "folded")
+        edit.tap()
+        waitFor(element("entry-154-detail"))
+        XCTAssertEqual(edit.value as? String, "unfolded")
+        shot("50b-tool-unfolded")
+        let rejected = scrollToEntry("entry-156")
+        XCTAssertTrue(rejected.label.contains("you said: Run it once"), rejected.label)
+
+        scrollToEntry("entry-152")
+        let code = element("entry-152-code-0")
+        waitFor(code)
+        // The end of its 200-column line, past the screen's edge until the block scrolls.
+        let lineEnd = element("entry-152-code-0-end")
+        XCTAssertFalse(isOnScreen(lineEnd), "the long line fits on screen")
+        let frame = list.frame
+        let entries = visibleEntries()
+        for _ in 0..<4 where !isOnScreen(lineEnd) {
+            code.swipeLeft()
+            settleConversation()
+        }
+        XCTAssertTrue(isOnScreen(lineEnd), "the code block didn't scroll sideways")
+        XCTAssertEqual(list.frame, frame, "the list moved sideways")
+        XCTAssertEqual(visibleEntries(), entries, "the list scrolled")
+        shot("50d-wide-code")
+
+        let interrupted = scrollToEntry("entry-150")
+        XCTAssertTrue(interrupted.label.hasSuffix("interrupted"), interrupted.label)
+    }
+
+    /// The largest text: the conversation still opens at its newest entry.
+    func testConversationAtLargeText() {
+        launch(paired: true,
+               arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        waitFor(element("connection-status"), timeout: 10)
+        waitUntil({ self.element("connection-status").label.contains("Online") }, "not online")
+        openConversation("s-refactor")
+        let newest = element("entry-160")
+        waitFor(newest, timeout: 10)
+        waitUntil({ self.isOnScreen(newest) }, "the conversation didn't open at its newest entry")
+        shot("50c-conversation-large-text")
     }
 
     // MARK: New sessions

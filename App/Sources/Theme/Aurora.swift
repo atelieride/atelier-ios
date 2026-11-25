@@ -153,6 +153,8 @@ enum Aurora {
     static let radiusSmall: CGFloat = 6
     static let radius: CGFloat = 10
     static let radiusLarge: CGFloat = 14
+    /// The conversation's answer cards and the prompt bubble.
+    static let radiusSheet: CGFloat = 18
 
     // Motion: --ease with --t-fast/med/slow.
     static let fast = Animation.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.12)
