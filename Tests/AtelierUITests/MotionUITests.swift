@@ -129,34 +129,33 @@ final class MotionUITests: AtelierUITestCase {
     }
 
     /// Plays the launch and checks where the plates land, back plate to front: the usage bars, the waiting banner,
-    /// then the Review activity's band (the rows are flat: no surface of theirs). Read once the plates have landed,
-    /// as the parts rise: the targets the plates last flew to (a surface laid out a moment late, the usage after the
-    /// sessions, re-aims them) beside the surfaces as the app shows them. The usage bars are an element of their own;
-    /// the banner's background and the band (one part behind each row it spans) carry probes while the parts rise.
+    /// then the Review activity's band (the rows are flat: no surface of theirs). The targets the plates last flew to
+    /// (a surface laid out a moment late, the usage after the sessions, re-aims them) are read as they land, where
+    /// they stay until the parts have risen; the surfaces, which a plate landed on and so stay put, once the launch is
+    /// over: while a row's other parts are still hidden, XCTest can take its list cell for its one shown element, with
+    /// the cell's frame. The usage bars are an element of their own; the banner's background and the band (one part
+    /// behind each row it spans) carry a probe once a plate has landed on them.
     private func expectThePlatesLandOnTheSurfaces(extra: [String], file: StaticString = #filePath,
                                                   line: UInt = #line) {
         launchAnimated(extra: extra)
         waitFor(element("motion-launch-landing"), timeout: 30, file: file, line: line)
-        // The targets and the band's parts from one snapshot. A snapshot gives an element inside a list cell the
-        // cell's frame, though, so the usage bars and the banner are asked for one by one: they stay put meanwhile.
-        let now = framesNow(file: file, line: line)
-        let targets = (0..<3).compactMap { now["motion-launch-target-\($0)"]?.first }
-        let surfaces = [("usage-summary", element("usage-summary").frame),
-                        ("waiting-banner", element("motion-surface-waiting-banner").frame),
-                        ("band-a-review", (now["motion-surface-band-a-review"] ?? []).reduce(CGRect.null) { $0.union($1) })]
-        XCTAssertTrue(element("motion-launch-landing").exists, "the parts had risen before the surfaces were read",
-                      file: file, line: line)
+        let landing = framesNow(file: file, line: line)
+        let targets = (0..<3).compactMap { landing["motion-launch-target-\($0)"]?.first }
         XCTAssertEqual(targets.count, 3, "the plates' targets weren't there as they landed", file: file, line: line)
+        waitUntil(timeout: 12, { !self.element("motion-launch").exists }, "the launch never left", file: file,
+                  line: line)
+        let band = (framesNow(file: file, line: line)["motion-surface-band-a-review"] ?? []).reduce(CGRect.null) {
+            $0.union($1)
+        }
+        let surfaces = [("usage-summary", element("usage-summary").frame),
+                        ("waiting-banner", element("motion-surface-waiting-banner").frame), ("band-a-review", band)]
         let misses = zip(targets, surfaces).filter { target, surface in
             surface.1.isNull || [target.minX - surface.1.minX, target.minY - surface.1.minY,
                                  target.width - surface.1.width, target.height - surface.1.height]
                 .contains { abs($0) > 0.5 }
         }
         XCTAssertTrue(misses.isEmpty, misses.map { "\($0.1.0): plate on \($0.0), surface at \($0.1.1)" }
-            .joined(separator: "; ") + " (the banner's element: \(element("waiting-banner").frame))",
-                      file: file, line: line)
-        waitUntil(timeout: 12, { !self.element("motion-launch").exists }, "the launch never left", file: file,
-                  line: line)
+            .joined(separator: "; "), file: file, line: line)
     }
 
     /// Nothing of the app shows while the plates travel: the toolbar's buttons (glass included) stay under the
