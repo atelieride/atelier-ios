@@ -41,6 +41,8 @@ import UIKit
 ///                               "Connecting…" that long
 ///   -FakeHostUsageLag <ms>      with the fake host: the accounts' usage comes that long after the first state, as a
 ///                               computer that reads the limits later sends it
+///   -FakeHostCreateLag <ms>     with the fake host: it answers a new session's `created` that long after the request,
+///                               as a computer slow to start it does
 ///   -FakeHostCreatedStateLag <ms>   with the fake host: a new session shows in the state that long after `created`
 ///   -FakeHostScript states      with the fake host: a working session finishes 2 s after the first state, another
 ///                               starts waiting 2 s later (the state cues)
@@ -87,6 +89,8 @@ struct LaunchOptions {
     var connectDelay: Int?
     /// Milliseconds between the fake host's first state and its usage.
     var usageLag: Int?
+    /// Milliseconds between a create reaching the fake host and its `created`.
+    var createLag: Int?
     /// Milliseconds between the fake host's `created` and the state with the new session.
     var createdStateLag: Int?
     /// The fake host's script, by name; nil plays none.
@@ -144,6 +148,7 @@ struct LaunchOptions {
         options.forceSplit = defaults.bool(forKey: "ForceSplit")
         options.connectDelay = defaults.string(forKey: "FakeHostConnectDelay").flatMap(Int.init)
         options.usageLag = defaults.string(forKey: "FakeHostUsageLag").flatMap(Int.init)
+        options.createLag = defaults.string(forKey: "FakeHostCreateLag").flatMap(Int.init)
         options.createdStateLag = defaults.string(forKey: "FakeHostCreatedStateLag").flatMap(Int.init)
         options.fakeHostScript = defaults.string(forKey: "FakeHostScript")
         options.fakeHostScriptDelay = defaults.string(forKey: "FakeHostScriptDelay").flatMap(Int.init)
@@ -251,6 +256,7 @@ enum AppServices {
         if options.fakeHostTerminalsDark { hostOptions.terminalColors = .dark }
         if let delay = options.connectDelay { hostOptions.connectDelay = .milliseconds(delay) }
         if let lag = options.usageLag { hostOptions.usageLag = .milliseconds(lag) }
+        if let lag = options.createLag { hostOptions.createLag = .milliseconds(lag) }
         if let lag = options.createdStateLag { hostOptions.createdStateLag = .milliseconds(lag) }
         hostOptions.script = options.fakeHostScript.flatMap(FakeHost.Options.Script.init(rawValue:))
         if let delay = options.fakeHostScriptDelay { hostOptions.scriptDelay = .milliseconds(delay) }

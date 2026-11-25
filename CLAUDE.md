@@ -164,7 +164,8 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
   `-ExposeMotion YES` (the probes), `-ForceSplit YES` (side by side on a phone in landscape), and for the fake host
   `-FakeHostConnectDelay <ms>`, `-FakeHostUsageLag <ms>`, `-FakeHostCreatedStateLag <ms>`, `-FakeHostScript states`
   with `-FakeHostScriptDelay <ms>` and `-FakeHostScriptSignal <name>`; `-LaunchPlacementLag <ms>` tells every part of
-  the landing late.
+  the landing late. `-FakeHostCreateLag <ms>` delays `created` itself (a computer slow to start a session: the person
+  can go elsewhere before it lands); `-FakeHostCreatedStateLag` only the state after it.
 - Motion probes are accessibility elements `motion-<name>` (`.motionProbe`), there only in Debug with `-ExposeMotion
   YES`: what a test reads of an animation (its moment under way, a signpost interval open, a breath's number as the
   animation draws it). A full-size probe over something people tap misdirects XCTest's taps (a phone on its side): such

@@ -203,7 +203,8 @@ final class Router {
     }
 
     enum Sheet: Identifiable {
-        case newSession(NewSessionTarget)
+        /// `presentation` tells this sheet apart from any other New session sheet shown before or after it.
+        case newSession(NewSessionTarget, presentation: UUID = UUID())
         case settings
         /// Every account's limits; the account the screen shows is marked.
         case usage(String?)
@@ -337,6 +338,22 @@ final class Router {
         // Another session opens (a row, a notification, a new session): no card keeps an old session's fill.
         if lingering != id { lingering = nil }
         openSessionID = id
+    }
+
+    /// Whether the New session sheet `presentation` is the sheet up.
+    func showsNewSession(_ presentation: UUID) -> Bool {
+        if case .newSession(_, let shown)? = sheet { shown == presentation } else { false }
+    }
+
+    /// A session started from the New session sheet `presentation`, which came up while the session `over` was open
+    /// (nil: none), has been created: whether the person is still where they started it, so its terminal may open.
+    /// They are while that sheet is still up, or once they let it go and stayed on the list; not once another sheet,
+    /// an alert, the lock or another session's terminal has come over it.
+    func stayedForNewSession(from presentation: UUID, over: String?) -> Bool {
+        let sheetStayed = sheet == nil || showsNewSession(presentation)
+        let sessionStayed = openSessionID == nil || openSessionID == over
+        return sheetStayed && sessionStayed && alert == nil && !listCovers && !pairingAnother && !notificationIntro
+            && lock?.isLocked != true
     }
 
     /// Shows `toast` over the sessions for a moment, as the list shows its own.

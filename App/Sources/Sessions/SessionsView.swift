@@ -46,11 +46,13 @@ struct SessionsStack: View {
         .sheet(item: Binding(get: { router.sheet }, set: { router.sheet = $0 })) { sheet in
             Group {
                 switch sheet {
-                case .newSession(let target):
+                case .newSession(let target, let presentation):
                     if let connection = model.selectedConnection {
+                        // The session open as the sheet came up: nothing opens another while the sheet is up without
+                        // taking it down.
+                        let over = router.openSessionID
                         NewSessionSheet(connection: connection, target: target) { id in
-                            router.sheet = nil
-                            arrive(id, from: target.origin)
+                            created(id, on: connection, from: target.origin, sheet: presentation, over: over)
                         }
                     }
                 case .settings:
@@ -95,6 +97,18 @@ struct SessionsStack: View {
         .sensoryFeedback(.success, trigger: router.toast) { _, new in new != nil }
         // Its sheets and the list's know whether they come up as bottom sheets or as form sheets over a wide screen.
         .environment(\.sheetPresenterWidth, sizeClass)
+    }
+
+    /// The computer has created the session the New session sheet `presentation` started, however long it took. Only
+    /// if the person stayed where they started it (that sheet still up, or the list with nothing new over it, on the
+    /// same computer) does it take the screen: the sheet goes if it is still up, and the session arrives. Otherwise
+    /// its row simply shows in the list: nothing is dismissed, pushed or opened over where the person went.
+    private func created(_ id: String, on connection: ComputerConnection, from plus: String?, sheet presentation: UUID,
+                         over: String?) {
+        guard model.selectedConnection === connection,
+              router.stayedForNewSession(from: presentation, over: over) else { return }
+        if router.showsNewSession(presentation) { router.sheet = nil }
+        arrive(id, from: plus)
     }
 
     /// A session just created from the sheet opened by the "+" `plus`: its spark, then its terminal. On a phone a row

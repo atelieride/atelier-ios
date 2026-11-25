@@ -18,6 +18,8 @@ struct NewSessionTarget: Hashable {
 struct NewSessionSheet: View {
     let connection: ComputerConnection
     let target: NewSessionTarget
+    /// The new session's id, once the computer has created it: told even after the sheet has gone (the request was
+    /// out), so the caller decides whether the sheet goes and the session opens. A failure shows in the sheet alone.
     let onCreated: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var kind = SessionKind.claude

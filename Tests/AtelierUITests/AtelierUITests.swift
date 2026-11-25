@@ -677,6 +677,112 @@ final class AtelierUITests: AtelierUITestCase {
         XCTAssertTrue(element("activity-a-review").exists)
     }
 
+    /// How long the slow computer takes to answer a new session's `created`: long enough to go somewhere else first.
+    private static let slowCreate: TimeInterval = 12
+
+    /// Opens the New session sheet from the bar's "+" and starts a Claude session in the first project, on a computer
+    /// that answers `slowCreate` later; returns when Start was tapped. The answer can't come earlier than that.
+    @discardableResult
+    private func startSlowSession() -> Date {
+        openSessions(extra: ["-FakeHostCreateLag", "\(Int(Self.slowCreate * 1000))"])
+        element("new-session").tap()
+        waitFor(app.buttons["New Session"])
+        app.buttons["New Session"].tap()
+        let start = element("new-session-start")
+        waitFor(start)
+        waitUntil({ start.isEnabled }, "Start stayed disabled")
+        let tapped = Date()
+        start.tap()
+        waitUntil({ start.label.contains("Starting") }, "the sheet isn't starting the session")
+        return tapped
+    }
+
+    /// The New session sheet let go while its session is still starting.
+    private func cancelStartingSheet() {
+        app.buttons["Cancel"].tap()
+        waitUntil({ !self.element("new-session-start").exists }, "the new session sheet stayed")
+    }
+
+    /// Checks that the person got where they went before the computer answered (`tapped`: Start's tap), then that
+    /// `stays` holds until well after the answer came.
+    private func expectStays(_ what: String, sinceStart tapped: Date, _ stays: @escaping () -> Bool) {
+        XCTAssertLessThan(Date().timeIntervalSince(tapped), Self.slowCreate,
+                          "the computer may have answered before \(what) came: nothing tested")
+        while Date() < tapped.addingTimeInterval(Self.slowCreate + 4) {
+            XCTAssertTrue(stays(), "the new session took over \(what)")
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+    }
+
+    /// A slow computer answers once the person has opened another session: that one stays in front, and the new
+    /// session's row shows in the list.
+    func testASlowNewSessionLeavesAnotherSessionInFront() {
+        let tapped = startSlowSession()
+        cancelStartingSheet()
+        element("session-s-dev").tap()
+        let title = element("terminal-title")
+        waitUntil({ title.exists && title.label.contains("dev server") }, "dev server's terminal didn't open")
+        expectStays("dev server's terminal", sinceStart: tapped) {
+            title.exists && title.label.contains("dev server")
+        }
+        shot("25b-slow-new-session-other-in-front")
+        back()
+        scrollTo("session-s-new-101")
+    }
+
+    /// A slow computer answers while Settings is up: Settings stays, nothing opens behind it or once it closes, and
+    /// the new session's row shows in the list.
+    func testASlowNewSessionLeavesSettingsUp() {
+        let tapped = startSlowSession()
+        cancelStartingSheet()
+        element("open-settings").tap()
+        let done = element("settings-done")
+        waitFor(done)
+        expectStays("Settings", sinceStart: tapped) { done.exists && !self.element("terminal-title").exists }
+        done.tap()
+        waitUntil({ !done.exists }, "Settings stayed")
+        XCTAssertFalse(element("terminal-title").waitForExistence(timeout: 2), "the new session opened later")
+        scrollTo("session-s-new-101")
+    }
+
+    /// A slow computer answers while the list's own naming sheet is up: it stays, nothing opens behind it or once it
+    /// closes.
+    func testASlowNewSessionLeavesTheNamingSheetUp() {
+        let tapped = startSlowSession()
+        cancelStartingSheet()
+        element("plus-w-main").tap()
+        waitFor(app.buttons["New Activity…"])
+        app.buttons["New Activity…"].tap()
+        waitFor(placeName)
+        expectStays("the naming sheet", sinceStart: tapped) {
+            self.placeName.exists && !self.element("terminal-title").exists
+        }
+        element("place-name-cancel").tap()
+        waitUntil({ !self.placeName.exists }, "the naming sheet stayed")
+        XCTAssertFalse(element("terminal-title").waitForExistence(timeout: 2), "the new session opened later")
+        scrollTo("session-s-new-101")
+    }
+
+    /// Staying on the sheet while a slow computer starts the session: when it answers, the sheet goes and the new
+    /// session's terminal opens.
+    func testASlowNewSessionOpensWhenThePersonWaited() {
+        startSlowSession()
+        let title = element("terminal-title")
+        waitUntil(timeout: Self.slowCreate + 6, { title.exists && title.label.contains("New session") },
+                  "the new session's terminal didn't open")
+        XCTAssertFalse(element("new-session-start").exists, "the sheet stayed")
+    }
+
+    /// Letting the sheet go while a slow computer starts the session, and staying on the list: the new session's
+    /// terminal opens when it answers, as it would have from the sheet.
+    func testASlowNewSessionOpensOverTheListThePersonStayedOn() {
+        startSlowSession()
+        cancelStartingSheet()
+        let title = element("terminal-title")
+        waitUntil(timeout: Self.slowCreate + 6, { title.exists && title.label.contains("New session") },
+                  "the new session's terminal didn't open")
+    }
+
     // MARK: Workspaces and activities
 
     /// The naming sheet's field.
