@@ -131,8 +131,8 @@ Pairing by account was set aside for later; QR and typed code first (decided wit
 ## Local end-to-end check (the milestone)
 
 1. `atelier-relay`: `npm run dev` (relay on port 8787).
-2. A dev Atelier from the Atelier worktree with its own temporary `ATELIER_HOME`, relay set to
-   `http://localhost:8787`, remote access on.
+2. A dev Atelier from Atelier's current `origin/main` (the live scripts' own clone in `.scratch/live-atelier`, or
+   `ATELIER_DIR`) with its own temporary `ATELIER_HOME`, relay set to `http://localhost:8787`, remote access on.
 3. The app in a dedicated Simulator (never the existing ones): Enter code → Allow on the computer → sessions appear →
    open one → type → it shows in Atelier; Atelier shows the pill and the badge. Screenshots of both sides.
 4. Then on the real iPhone (installed by cable): relay set to the Mac's LAN address on both sides, scan the QR.

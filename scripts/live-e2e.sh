@@ -16,10 +16,12 @@
 # started here is stopped at the end, on failure and on Ctrl+C too; the app is removed and the simulator shut down.
 #   scripts/live-e2e.sh              pair by typing the code
 #   scripts/live-e2e.sh --link       pair by the QR code's link instead
-#   scripts/live-e2e.sh --no-build   reuse the last builds (Atelier's out/, the app's build/DerivedData)
-# The other checkouts: RELAY_DIR (default ../atelier-relay); Atelier is its current origin/main, a worktree of
-# ../atelier kept in .scratch/live-atelier between runs (fetched each run, npm ci only when its package-lock.json
-# changed), unless ATELIER_DIR names another checkout (see scripts/live-common.sh).
+#   scripts/live-e2e.sh --no-build   reuse the last builds (Atelier's out/, the app's build/DerivedData): Atelier's
+#                                    clone stays on the commit it built, and the run says which
+# The other checkouts: RELAY_DIR (default ../atelier-relay); Atelier is its current origin/main, in a clone of
+# ../atelier the scripts keep in .scratch/live-atelier between runs (fetched each run, npm ci only when its
+# package-lock.json or Node changed; deleting the folder frees it), unless ATELIER_DIR names another checkout (see
+# scripts/live-common.sh). Of ../atelier only origin is fetched.
 set -euo pipefail
 
 source "$(dirname "$0")/live-common.sh"
@@ -36,7 +38,8 @@ for arg in "$@"; do
 done
 
 find_relay
-find_atelier
+# Under --no-build, Atelier stays on the commit its out/ was built from: never a newer source with an older build.
+if (( build )); then find_atelier; else find_atelier keep; fi
 LIVE="$IOS_DIR/.scratch/live/iphone"
 rm -rf "$LIVE"
 mkdir -p "$LIVE"

@@ -19,70 +19,125 @@ find_relay() {
   [[ -x "$RELAY_DIR/node_modules/.bin/wrangler" ]] || fail "The relay's dependencies are missing: run npm install in $RELAY_DIR."
 }
 
-# Atelier's repository, next to this one. The live scripts only fetch its origin and keep a worktree of their own in
-# it: its checked-out branch, its working tree, its other worktrees and its branches are never touched.
+# Atelier's repository, next to this one. The live scripts only fetch its origin there: its checked-out branch, its
+# working tree, its worktrees and its branches are never touched, and nothing of the scripts is registered in it.
 ATELIER_REPO="$IOS_DIR/../atelier"
-# That worktree: Atelier's origin/main, detached, with node_modules of its own. Kept between runs as a cache: each run
-# fetches, moves it to the new origin/main and runs npm ci again only when package-lock.json changed. To free the
-# space: git -C ../atelier worktree remove --force <this checkout>/.scratch/live-atelier
+# The scripts' own clone of it (`git clone --local`: its objects hardlinked, so quick and small), at Atelier's
+# origin/main, detached, with node_modules of its own. Kept between runs as a cache: each run fetches and moves it to
+# the new origin/main, and npm ci runs again only when package-lock.json or Node's version changed. Deleting the folder
+# frees it all: nothing of it lives anywhere else.
 LIVE_ATELIER="$IOS_DIR/.scratch/live-atelier"
+# How long fetching Atelier's origin may take before the run goes on with what was fetched last.
+ATELIER_FETCH_SECONDS=90
 
 # The Atelier checkout the live scripts run: ATELIER_DIR when set (an Atelier branch not merged yet), else Atelier's
-# current origin/main in LIVE_ATELIER. Never the checkout next to this one as it is: whatever branch it is on.
+# current origin/main in LIVE_ATELIER; never the checkout next to this one as it is, on whatever branch. With `keep`
+# (live-e2e.sh --no-build, which reuses what was built), LIVE_ATELIER stays on the commit it has.
 find_atelier() {
   if [[ -z "${ATELIER_DIR:-}" ]]; then
-    live_atelier
+    live_atelier "${1:-}"
     return
   fi
   [[ -f "$ATELIER_DIR/tests/e2e/iphone-live.manual.ts" ]] || fail "No Atelier checkout with iPhone access at $ATELIER_DIR."
   ATELIER_DIR="$(cd "$ATELIER_DIR" && pwd)"
   [[ -d "$ATELIER_DIR/node_modules" ]] || fail "Atelier's dependencies are missing: run npm install in $ATELIER_DIR."
+  say "Atelier (ATELIER_DIR): $(git -C "$ATELIER_DIR" log -1 --format='%h %s' 2>/dev/null || echo "$ATELIER_DIR")"
 }
 
-# Fetches Atelier's origin, brings LIVE_ATELIER to origin/main (made again when it is missing or broken), installs its
-# dependencies when they changed, and sets ATELIER_DIR to it.
+# Runs a command, stopped with everything it started once it has taken $1 seconds: its status, or 124 then.
+run_for_at_most() {
+  local left="$1" pid
+  shift
+  "$@" &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    if (( left-- <= 0 )); then
+      stop_tree "$pid" 5
+      wait "$pid" 2>/dev/null || true
+      return 124
+    fi
+    sleep 1
+  done
+  wait "$pid"
+}
+
+# The path $1 names with every link resolved, though its last parts may not exist yet: nothing is made to find it.
+physical_path() {
+  local path="$1" tail=""
+  while [[ ! -e "$path" ]]; do
+    tail="/$(basename "$path")$tail"
+    path="$(dirname "$path")"
+  done
+  printf '%s%s\n' "$(cd "$path" && pwd -P)" "$tail"
+}
+
+# Whether $1 is the scripts' clone of the repository $2: the top of a repository of its own (its .git a folder, not a
+# worktree's link), cloned from $2.
+live_atelier_is_clone() {
+  [[ -d "$1/.git" && ! -L "$1/.git" ]] || return 1
+  [[ "$(git -C "$1" rev-parse --show-toplevel 2>/dev/null || true)" == "$1" ]] || return 1
+  [[ "$(git -C "$1" config --get remote.origin.url 2>/dev/null || true)" == "$2" ]]
+}
+
+# Fetches Atelier's origin, brings LIVE_ATELIER to its origin/main (cloned again when missing or broken; left on its
+# commit with `keep`), installs its dependencies when they changed, says which commit it runs, and sets ATELIER_DIR.
 live_atelier() {
-  local repo common top lock installed log="$IOS_DIR/.scratch/live-atelier-npm.log"
+  local keep="$1" repo clone want installed log="$IOS_DIR/.scratch/live-atelier-npm.log"
+  # No prompt can hold the run up: no terminal, no askpass dialog, ssh in batch mode.
+  local quiet=(env GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/usr/bin/false SSH_ASKPASS=/usr/bin/false
+               "GIT_SSH_COMMAND=ssh -o BatchMode=yes")
   git -C "$ATELIER_REPO" rev-parse --git-dir >/dev/null 2>&1 \
     || fail "No Atelier repository at $ATELIER_REPO (or set ATELIER_DIR to an Atelier checkout)."
-  repo="$(cd "$ATELIER_REPO" && pwd)"
-  common="$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)"
-  say "Fetching Atelier's origin/main…"
-  git -C "$repo" fetch --quiet origin main || say "Couldn't fetch: Atelier's origin/main as last fetched."
-  git -C "$repo" rev-parse --verify --quiet 'origin/main^{commit}' >/dev/null || fail "Atelier's repository has no origin/main."
+  repo="$(cd "$ATELIER_REPO" && pwd -P)"
+  # Where the clone really is: a broken one is removed, so never a link, never the repository or a folder inside it.
+  # Checked before anything is made there.
+  [[ -L "$LIVE_ATELIER" ]] && fail "$LIVE_ATELIER is a symbolic link: remove it, the scripts keep their own clone there."
+  clone="$(physical_path "$LIVE_ATELIER")"
+  [[ "$clone" != "$repo" && "$clone" != "$repo/"* ]] \
+    || fail "$LIVE_ATELIER resolves into Atelier's repository ($repo): the scripts keep their clone apart from it."
+  mkdir -p "$(dirname "$clone")"
 
-  # Ours only while it is the top of a worktree of that repository; anything else there (a folder left half made, a
-  # worktree whose registration has gone, one that can't move to origin/main) is made again. Whatever changed in its
-  # tracked files goes: nobody works in it.
-  if [[ -e "$LIVE_ATELIER" ]]; then
-    top="$(cd "$LIVE_ATELIER" && pwd -P)"
-    if [[ "$(git -C "$LIVE_ATELIER" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)" != "$common" \
-          || "$(git -C "$LIVE_ATELIER" rev-parse --show-toplevel 2>/dev/null || true)" != "$top" ]] \
-       || ! git -C "$LIVE_ATELIER" checkout --quiet --force --detach origin/main; then
-      say "Atelier's checkout in $LIVE_ATELIER is broken: making it again."
-      rm -rf "$LIVE_ATELIER"
-    fi
+  say "Fetching Atelier's origin/main…"
+  if ! run_for_at_most "$ATELIER_FETCH_SECONDS" "${quiet[@]}" git -C "$repo" fetch --quiet origin main; then
+    say "Couldn't fetch Atelier's origin (offline, or it wants a sign-in): its origin/main as last fetched."
   fi
-  if [[ ! -e "$LIVE_ATELIER" ]]; then
-    mkdir -p "$(dirname "$LIVE_ATELIER")"
-    # --force: the path may still be registered from a run whose folder has gone since.
-    git -C "$repo" worktree add --quiet --force --detach "$LIVE_ATELIER" origin/main \
-      || fail "Couldn't add Atelier's checkout at $LIVE_ATELIER."
+  git -C "$repo" rev-parse --verify --quiet 'refs/remotes/origin/main^{commit}' >/dev/null \
+    || fail "Atelier's repository has no origin/main."
+
+  # The clone's own `origin` is the repository next door, read locally: its origin/main lands in refs/live/main (the
+  # clone's origin/* are that repository's own branches). Whatever changed in its tracked files goes: nobody works in
+  # it. A clone that isn't one, or can't do that, is cloned again.
+  if [[ -e "$clone" ]] && { ! live_atelier_is_clone "$clone" "$repo" \
+       || ! git -C "$clone" fetch --quiet origin '+refs/remotes/origin/main:refs/live/main'; }; then
+    say "Atelier's clone in $clone is broken: cloning it again."
+    rm -rf "$clone"
   fi
-  [[ -f "$LIVE_ATELIER/tests/e2e/iphone-live.manual.ts" ]] || fail "Atelier's origin/main has no iPhone access."
+  if [[ ! -e "$clone" ]]; then
+    git clone --quiet --local --no-checkout "$repo" "$clone" \
+      && git -C "$clone" fetch --quiet origin '+refs/remotes/origin/main:refs/live/main' \
+      || fail "Couldn't clone Atelier into $clone."
+  fi
+  # A detached HEAD is a commit it checked out before: with `keep`, the one Atelier's last build came from.
+  if [[ "$keep" == keep ]] && ! git -C "$clone" symbolic-ref -q HEAD >/dev/null; then
+    say "Atelier: $(git -C "$clone" log -1 --format='%h %s'), kept for --no-build" \
+        "(origin/main is $(git -C "$clone" rev-parse --short refs/live/main))"
+  else
+    git -C "$clone" checkout --quiet --force --detach refs/live/main || fail "Couldn't check out Atelier's origin/main."
+    say "Atelier: origin/main, $(git -C "$clone" log -1 --format='%h %s')"
+  fi
+  [[ -f "$clone/tests/e2e/iphone-live.manual.ts" ]] || fail "That Atelier has no iPhone access."
 
   # The stamp lives in node_modules: one npm ci removed, or left half done, installs again.
-  lock="$(shasum -a 256 "$LIVE_ATELIER/package-lock.json" | cut -d' ' -f1)"
-  installed="$(cat "$LIVE_ATELIER/node_modules/.live-atelier-lock" 2>/dev/null || true)"
-  if [[ "$lock" != "$installed" ]]; then
+  want="$(shasum -a 256 "$clone/package-lock.json" | cut -d' ' -f1) node $(node --version)"
+  installed="$(cat "$clone/node_modules/.live-atelier-installed" 2>/dev/null || true)"
+  if [[ "$want" != "$installed" ]]; then
     say "Installing Atelier's dependencies (npm ci, log: $log)…"
     # Electron fetches its binary on first use: here, rather than in the middle of a test.
-    (cd "$LIVE_ATELIER" && npm ci && node -e 'require("electron")') >"$log" 2>&1 \
+    (cd "$clone" && npm ci && node -e 'require("electron")') >"$log" 2>&1 \
       || { tail -30 "$log" >&2; fail "Atelier's npm ci failed (log: $log)."; }
-    printf '%s\n' "$lock" >"$LIVE_ATELIER/node_modules/.live-atelier-lock"
+    printf '%s\n' "$want" >"$clone/node_modules/.live-atelier-installed"
   fi
-  ATELIER_DIR="$LIVE_ATELIER"
-  say "Atelier's origin/main: $(git -C "$LIVE_ATELIER" log -1 --format='%h %s')"
+  ATELIER_DIR="$clone"
 }
 
 simulator_boot() {
