@@ -114,6 +114,9 @@ public final class ComputerConnection: Identifiable {
     @ObservationIgnored private var pending: [Int: CheckedContinuation<Reply, any Error>] = [:]
     @ObservationIgnored private var pendingAttach: [Int: String] = [:]
     @ObservationIgnored private var terminals: [String: TerminalStream] = [:]
+    /// How many screens hold each open terminal (Open Terminal's live one and the session screen's own overlap while
+    /// one replaces the other): it is detached only when the last one lets it go.
+    @ObservationIgnored private var terminalHolds: [String: Int] = [:]
     @ObservationIgnored private var conversations: [String: ConversationStream] = [:]
     /// The `follow` requests waiting for their `chat`: the stream's id, and for an older page the conversation key
     /// it was asked under (nil for the newest page).
@@ -593,7 +596,9 @@ public final class ComputerConnection: Identifiable {
 
     /// The stream for a session's terminal; it attaches once the view reports its size and the computer is online.
     /// `fit` asks for the computer's own size (the phone scales it) when the computer can do that for a Claude session.
+    /// Every open is one holder, which `closeTerminal` lets go.
     public func openTerminal(_ id: String, fit: Bool = false) -> TerminalStream {
+        terminalHolds[id, default: 0] += 1
         if let open = terminals[id] {
             adopt(fit, on: open)
             return open
@@ -614,16 +619,30 @@ public final class ComputerConnection: Identifiable {
             guard fit, !stream.attachedFit else { return }
             stream.fit = true
             guard canFit(stream) else { return }
-            // The plain attach's answer must not reach the new one.
-            pendingAttach = pendingAttach.filter { $0.value != stream.id }
-            post(.detach(id: stream.id))
-            stream.detachedForReattach()
-            attachIfPossible(stream)
+            reattach(stream)
         }
     }
 
+    /// Detaches an attached stream and attaches it again: the computer sends a fresh snapshot, under the fit allowed
+    /// now.
+    func reattach(_ stream: TerminalStream) {
+        guard terminals[stream.id] === stream else { return }
+        // The earlier attach's answer must not reach the new one.
+        pendingAttach = pendingAttach.filter { $0.value != stream.id }
+        post(.detach(id: stream.id))
+        stream.detachedForReattach()
+        attachIfPossible(stream)
+    }
+
+    /// One holder lets the terminal go; the last one detaches it.
     public func closeTerminal(_ stream: TerminalStream) {
         guard terminals[stream.id] === stream else { return }
+        let holds = (terminalHolds[stream.id] ?? 1) - 1
+        guard holds <= 0 else {
+            terminalHolds[stream.id] = holds
+            return
+        }
+        terminalHolds[stream.id] = nil
         terminals[stream.id] = nil
         if stream.everAttached, status == .online { post(.detach(id: stream.id)) }
         stream.closed()
@@ -735,10 +754,12 @@ public final class ComputerConnection: Identifiable {
         supportLearnedFrom = hostApp
     }
 
-    /// Only a computer that answered `follow` knows `fit`, and only a Claude session keeps its size parallel.
+    /// Only a computer that answered `follow` knows `fit`, and only a Claude session keeps its size parallel. A
+    /// session not listed yet may be one (just started): asked anyway, as that computer ignores `fit` for a plain
+    /// terminal.
     private func canFit(_ stream: TerminalStream) -> Bool {
-        let isClaude = sessions.first { $0.id == stream.id }?.claude == true
-        return stream.fit && conversationSupport == .supported && isClaude
+        let mayBeClaude = sessions.first { $0.id == stream.id }?.claude != false
+        return stream.fit && conversationSupport == .supported && mayBeClaude
     }
 
     func attachIfPossible(_ stream: TerminalStream) {

@@ -878,9 +878,9 @@ extension Session {
 public final class FakeHostLog {
     public private(set) var counts: [String: Int] = [:]
 
-    /// "attach N · input N · resize N · follow N · say N · choose N".
+    /// "attach N · input N · resize N · follow N · say N · choose N · unfollow N".
     public var summary: String {
-        ["attach", "input", "resize", "follow", "say", "choose"].map { "\($0) \(counts[$0] ?? 0)" }
+        ["attach", "input", "resize", "follow", "say", "choose", "unfollow"].map { "\($0) \(counts[$0] ?? 0)" }
             .joined(separator: " · ")
     }
 

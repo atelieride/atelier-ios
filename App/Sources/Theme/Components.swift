@@ -291,6 +291,24 @@ struct BrandSpinner: View {
     }
 }
 
+/// Waiting on something, length unknown: the brand spinner over a line saying what.
+struct ProgressMessage: View {
+    let text: String
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    var body: some View {
+        VStack(spacing: 14) {
+            BrandSpinner(size: 28, lineWidth: 3)
+            Text(text)
+                .font(AuroraFont.ui(15, relativeTo: .subheadline))
+                .foregroundStyle(Aurora.text3)
+        }
+    }
+}
+
 /// A centered message for empty and error states.
 struct MessageView<Actions: View>: View {
     let symbol: String

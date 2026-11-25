@@ -35,12 +35,14 @@ public final class TerminalStream: Identifiable {
     /// What fits this device's view.
     public private(set) var viewSize: TerminalSize?
 
-    /// Where events go; set by the view. Events before it is set are kept for it.
+    /// Where events go: the newest view's (`show(in:)`). Events before there is one are kept for it.
     @ObservationIgnored public var sink: ((TerminalEvent) -> Void)? {
         didSet { flush() }
     }
 
     @ObservationIgnored private var buffered: [TerminalEvent] = []
+    /// The views drawing the terminal, the newest last: it alone gets the events.
+    @ObservationIgnored private var views: [(owner: ObjectIdentifier, draw: (TerminalEvent) -> Void)] = []
     @ObservationIgnored private weak var connection: ComputerConnection?
     /// The size the host was last told (by attach or resize): the one it restores when the device types.
     @ObservationIgnored private var lastSentSize: TerminalSize?
@@ -59,6 +61,36 @@ public final class TerminalStream: Identifiable {
     }
 
     public var pendingEventCount: Int { buffered.count }
+
+    /// A view starts drawing the terminal and gets its events. Taking over from a view that drew it already (Open
+    /// Terminal's live terminal and the session screen's own, while one replaces the other), it has drawn nothing
+    /// yet: the computer is asked for the screen again.
+    public func show(in owner: AnyObject, _ draw: @escaping (TerminalEvent) -> Void) {
+        let key = ObjectIdentifier(owner)
+        views.removeAll { $0.owner == key }
+        let takesOver = !views.isEmpty
+        views.append((key, draw))
+        sink = draw
+        if takesOver { redraw() }
+    }
+
+    /// A view stops drawing it. The newest one going hands the events back to the one before it, with a fresh screen;
+    /// an older one going changes nothing.
+    public func stopShowing(in owner: AnyObject) {
+        let key = ObjectIdentifier(owner)
+        guard let index = views.lastIndex(where: { $0.owner == key }) else { return }
+        let wasNewest = index == views.count - 1
+        views.remove(at: index)
+        guard wasNewest else { return }
+        sink = views.last?.draw
+        if sink != nil { redraw() }
+    }
+
+    /// A fresh snapshot for the view that draws it now; one already on its way (attaching) does.
+    private func redraw() {
+        guard phase == .live else { return }
+        connection?.reattach(self)
+    }
 
     // MARK: From the view
 
@@ -156,6 +188,7 @@ public final class TerminalStream: Identifiable {
     }
 
     func closed() {
+        views = []
         sink = nil
         buffered = []
     }

@@ -634,3 +634,149 @@ struct TerminalStreamTests {
         #expect(await eventually { second.sent.first.map { if case .attach(_, "t1", 50, 30, _) = $0 { true } else { false } } ?? false })
     }
 }
+
+@MainActor
+@Suite("One terminal, several screens: holders and the view that draws it")
+struct TerminalHoldersTests {
+    static let size = TerminalSize(cols: 50, rows: 30)
+
+    final class Owner {}
+
+    static func attaches(_ link: ScriptedLink) -> [DeviceMessage] {
+        link.sent.filter { if case .attach = $0 { true } else { false } }
+    }
+
+    static func detaches(_ link: ScriptedLink) -> Int {
+        link.sent.filter { $0 == .detach(id: "t1") }.count
+    }
+
+    /// A live terminal: attached, its snapshot and `ok` in.
+    static func live(_ stream: TerminalStream, on link: ScriptedLink, data: String = "one") async throws {
+        stream.setViewSize(size)
+        #expect(await eventually { !attaches(link).isEmpty })
+        guard case .attach(let rid, "t1", _, _, _)? = attaches(link).last else {
+            Issue.record("no attach: \(link.sent)")
+            return
+        }
+        link.host(.snapshot(id: "t1", cols: 50, rows: 30, data: data))
+        link.host(.ok(rid: rid))
+        #expect(await eventually { stream.phase == .live })
+    }
+
+    @Test("two screens hold one terminal: the first to close leaves it attached and live, the last detaches it")
+    func twoHolders() async throws {
+        let (connection, link, _) = try await TerminalStreamTests.online()
+        let stream = connection.openTerminal("t1")
+        #expect(connection.openTerminal("t1") === stream)
+        let sink = TerminalStreamTests.Sink()
+        stream.sink = { sink.events.append($0) }
+        try await Self.live(stream, on: link)
+
+        connection.closeTerminal(stream)
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(Self.detaches(link) == 0)
+        #expect(stream.phase == .live)
+        link.host(.output(id: "t1", data: "still"))
+        #expect(await eventually { sink.events.last == .output("still") })
+
+        connection.closeTerminal(stream)
+        #expect(await eventually { Self.detaches(link) == 1 })
+        // A close past the last holder changes nothing.
+        connection.closeTerminal(stream)
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(Self.detaches(link) == 1)
+    }
+
+    @Test("opened again after the last holder closed it, the terminal is a new stream and attaches again")
+    func reopenAfterTheLastClose() async throws {
+        let (connection, link, _) = try await TerminalStreamTests.online()
+        let first = connection.openTerminal("t1")
+        try await Self.live(first, on: link)
+        connection.closeTerminal(first)
+        #expect(await eventually { Self.detaches(link) == 1 })
+
+        let second = connection.openTerminal("t1")
+        #expect(second !== first)
+        second.setViewSize(Self.size)
+        #expect(await eventually { Self.attaches(link).count == 2 })
+    }
+
+    @Test("with two holders the fit rule holds: the newest asks fitted, it stays fitted once one holder goes")
+    func fitAcrossHolders() async throws {
+        let (connection, link, _) = try await TerminalFitTests.online(follows: true)
+        let plain = connection.openTerminal("t1")
+        try await Self.live(plain, on: link)
+        // Open Terminal over the session's own terminal: attached again, fitted.
+        #expect(connection.openTerminal("t1", fit: true) === plain)
+        #expect(await eventually { Self.attaches(link).count == 2 })
+        guard case .attach(_, "t1", _, _, true)? = Self.attaches(link).last else {
+            Issue.record("expected a fitted attach, got \(Self.attaches(link))")
+            return
+        }
+        connection.closeTerminal(plain)
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(Self.attaches(link).count == 2)
+        #expect(Self.detaches(link) == 1)
+        #expect(plain.fit)
+        connection.closeTerminal(plain)
+        #expect(await eventually { Self.detaches(link) == 2 })
+    }
+
+    @Test("a second view takes the terminal over with a fresh screen; when it goes, the first gets it back with one")
+    func aViewTakesOverAndHandsBack() async throws {
+        let (connection, link, _) = try await TerminalStreamTests.online()
+        let stream = connection.openTerminal("t1")
+        let (first, second) = (Owner(), Owner())
+        let (seenFirst, seenSecond) = (TerminalStreamTests.Sink(), TerminalStreamTests.Sink())
+        stream.show(in: first) { seenFirst.events.append($0) }
+        try await Self.live(stream, on: link)
+        #expect(seenFirst.events == [.reset(Self.size, "one")])
+
+        // The second view has drawn nothing: the computer is asked for the screen again (detach, attach).
+        stream.show(in: second) { seenSecond.events.append($0) }
+        #expect(await eventually { Self.attaches(link).count == 2 })
+        #expect(Self.detaches(link) == 1)
+        try await Self.live(stream, on: link, data: "two")
+        link.host(.output(id: "t1", data: "+"))
+        #expect(await eventually { seenSecond.events == [.reset(Self.size, "two"), .output("+")] })
+        #expect(seenFirst.events == [.reset(Self.size, "one")])
+
+        // The second goes: the first draws again, from a fresh screen.
+        stream.stopShowing(in: second)
+        #expect(await eventually { Self.attaches(link).count == 3 })
+        try await Self.live(stream, on: link, data: "three")
+        #expect(await eventually { seenFirst.events.last == .reset(Self.size, "three") })
+        #expect(seenSecond.events.count == 2)
+    }
+
+    @Test("an older view going changes nothing for the newest")
+    func anOlderViewGoes() async throws {
+        let (connection, link, _) = try await TerminalStreamTests.online()
+        let stream = connection.openTerminal("t1")
+        let (first, second) = (Owner(), Owner())
+        let seen = TerminalStreamTests.Sink()
+        stream.show(in: first) { _ in }
+        try await Self.live(stream, on: link)
+        stream.show(in: second) { seen.events.append($0) }
+        #expect(await eventually { Self.attaches(link).count == 2 })
+        try await Self.live(stream, on: link, data: "two")
+
+        stream.stopShowing(in: first)
+        link.host(.output(id: "t1", data: "+"))
+        #expect(await eventually { seen.events.last == .output("+") })
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(Self.attaches(link).count == 2)
+    }
+
+    @Test("a session the computer hasn't listed yet attaches fitted when asked, on a computer that follows")
+    func notListedYetFits() async throws {
+        let (connection, link, _) = try await TerminalFitTests.online(follows: true)
+        let stream = connection.openTerminal("t9", fit: true)
+        stream.setViewSize(Self.size)
+        #expect(await eventually { !Self.attaches(link).isEmpty })
+        guard case .attach(_, "t9", 50, 30, true)? = Self.attaches(link).first else {
+            Issue.record("expected a fitted attach, got \(Self.attaches(link))")
+            return
+        }
+    }
+}

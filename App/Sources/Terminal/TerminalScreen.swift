@@ -19,6 +19,8 @@ struct TerminalScreen: View {
     @Environment(Router.self) private var router
     @Environment(LaunchCoordinator.self) private var launch: LaunchCoordinator?
     @State private var stream: TerminalStream?
+    /// This screen holds the stream: one `closeTerminal` for each `openTerminal`, however often it comes and goes.
+    @State private var holds = false
     @State private var controller = TerminalController()
     @State private var answer: AnswerFeedback?
     /// The entry: from the push's start (a phone) or the column's switch (beside the list) until every part has
@@ -85,11 +87,16 @@ struct TerminalScreen: View {
         .toolbarBackground(.visible, for: .navigationBar)
         .onAppear {
             router.sessionScreenAppeared(screen)
-            if stream == nil { stream = connection.openTerminal(sessionID, fit: fit) }
+            guard !holds else { return }
+            // The stream another screen of this session holds already, or a new one.
+            stream = connection.openTerminal(sessionID, fit: fit)
+            holds = true
         }
         .onDisappear {
             router.sessionScreenDisappeared(screen)
-            if let stream { connection.closeTerminal(stream) }
+            guard holds, let stream else { return }
+            connection.closeTerminal(stream)
+            holds = false
         }
         .task { await enter() }
         .sensoryFeedback(.impact(weight: .light), trigger: stream?.ownsSize)
@@ -125,6 +132,8 @@ struct TerminalScreen: View {
                     ZStack {
                         TerminalHost(stream: stream, controller: controller, keysInRail: actionRail,
                                      keyboardKey: docksKeys, keysAllowed: inSight, look: LiveLook.shared.look)
+                            // A stream let go while out of sight is a new one on the way back: a new view draws it.
+                            .id(ObjectIdentifier(stream))
                         overlays(stream)
                     }
                     .enterRise(step: terminalStep, if: partsRise)
@@ -227,12 +236,8 @@ struct TerminalScreen: View {
             .transition(.opacity)
         case .waiting, .attaching:
             if !controller.hasContent {
-                VStack(spacing: 14) {
-                    BrandSpinner(size: 28, lineWidth: 3)
-                    Text(connection.status == .online ? "Opening the terminal…" : "Waiting for \(connection.computer.name)…")
-                        .font(AuroraFont.ui(15, relativeTo: .subheadline))
-                        .foregroundStyle(Aurora.text3)
-                }
+                ProgressMessage(connection.status == .online ? "Opening the terminal…"
+                                : "Waiting for \(connection.computer.name)…")
                 .transition(.opacity)
             } else if connection.status != .online {
                 VStack {
@@ -275,14 +280,7 @@ struct TerminalScreen: View {
     }
 
     private func leave() {
-        if router.showsTerminal, router.openSessionID == sessionID {
-            // The live terminal: back to the conversation under it, which keeps the session open beside the list.
-            router.showsTerminal = false
-        } else if isSplit {
-            router.openSessionID = nil
-        } else {
-            dismiss()
-        }
+        router.leave(sessionID, split: isSplit, dismiss: dismiss)
     }
 
     /// The entry's interval, from the first frame until the last part is in place.

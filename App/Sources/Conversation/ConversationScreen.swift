@@ -125,9 +125,9 @@ struct ConversationScreen: View {
         Group {
             switch state {
             case .waiting:
-                progress("Waiting for \(connection.computer.name)…")
+                ProgressMessage("Waiting for \(connection.computer.name)…")
             case .opening:
-                progress("Opening the conversation…")
+                ProgressMessage("Opening the conversation…")
             case .failed(let message):
                 MessageView(symbol: "exclamationmark.bubble", tint: Aurora.error, title: "Can't show the conversation",
                             message: message) {
@@ -149,7 +149,7 @@ struct ConversationScreen: View {
             case .ended:
                 MessageView(symbol: "checkmark.circle", tint: Aurora.text3, title: "This session ended",
                             message: "\(connection.computer.name) no longer has it.") {
-                    Button("Back to sessions") { leave() }
+                    Button("Back to sessions") { router.leave(stream.id, split: isSplit, dismiss: dismiss) }
                         .buttonStyle(SecondaryButtonStyle())
                         .accessibilityIdentifier("conversation-back")
                 }
@@ -159,22 +159,9 @@ struct ConversationScreen: View {
         .accessibilityIdentifier("conversation-state")
     }
 
-    private func progress(_ words: String) -> some View {
-        VStack(spacing: 14) {
-            BrandSpinner(size: 28, lineWidth: 3)
-            Text(words)
-                .font(AuroraFont.ui(15, relativeTo: .subheadline))
-                .foregroundStyle(Aurora.text3)
-        }
-    }
-
     private func openTerminal(_ style: some ButtonStyle) -> some View {
         Button("Open the terminal") { router.openLiveTerminal() }
             .buttonStyle(style)
             .accessibilityIdentifier("conversation-open-terminal")
-    }
-
-    private func leave() {
-        if isSplit { router.openSessionID = nil } else { dismiss() }
     }
 }

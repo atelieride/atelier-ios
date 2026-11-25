@@ -113,12 +113,28 @@ struct SessionRouteTests {
                                   waitedOut: false) == .terminal(fit: true, notice: line))
     }
 
-    @Test("a session not listed yet waits a moment, then opens its terminal")
+    @Test("a session not listed yet waits a moment, then opens its terminal, fitted on a computer that follows")
     func notListedYet() {
         #expect(SessionRoute.pick(session: nil, support: .supported, phase: nil, waitedOut: false) == .pending)
+        // It may be a Claude session the Mac window shows: a computer that knows `fit` keeps its size for it (and
+        // ignores `fit` for a plain terminal).
         #expect(SessionRoute.pick(session: nil, support: .supported, phase: nil, waitedOut: true)
-                == .terminal(fit: false, notice: nil))
+                == .terminal(fit: true, notice: nil))
+        for support in [ComputerConnection.ConversationSupport.unknown, .unsupported] {
+            #expect(SessionRoute.pick(session: nil, support: support, phase: nil, waitedOut: true)
+                    == .terminal(fit: false, notice: nil))
+        }
         #expect(SessionScreen.listingWait == .seconds(3))
+    }
+
+    @Test("under the live terminal only a conversation keeps its screen: one view at a time draws the terminal")
+    func drawsUnderTheLiveTerminal() {
+        #expect(SessionRoute.conversation.draws(covered: true))
+        #expect(!SessionRoute.terminal(fit: true, notice: "The conversation can't be read. Open the terminal.")
+            .draws(covered: true))
+        #expect(!SessionRoute.terminal(fit: false, notice: nil).draws(covered: true))
+        #expect(SessionRoute.terminal(fit: false, notice: nil).draws(covered: false))
+        #expect(SessionRoute.pending.draws(covered: false))
     }
 
     @Test("a session no longer reported as Claude's opens its terminal")

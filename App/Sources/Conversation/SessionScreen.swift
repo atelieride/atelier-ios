@@ -14,7 +14,9 @@ enum SessionRoute: Equatable {
     /// `waitedOut`: a session not listed yet has had its moment.
     static func pick(session: Session?, support: ComputerConnection.ConversationSupport,
                      phase: ConversationStream.Phase?, waitedOut: Bool) -> SessionRoute {
-        guard let session else { return waitedOut ? .terminal(fit: false, notice: nil) : .pending }
+        // Not listed yet, it may be a Claude session an Atelier window shows: a computer that knows `fit` keeps its
+        // size for it, and ignores `fit` for a plain terminal.
+        guard let session else { return waitedOut ? .terminal(fit: support == .supported, notice: nil) : .pending }
         // A plain terminal, or a session Atelier no longer counts as Claude's (it sat on the folder trust question
         // past Atelier's start time): its terminal answers it.
         guard session.claude else { return .terminal(fit: false, notice: nil) }
@@ -25,6 +27,12 @@ enum SessionRoute: Equatable {
         // The computer answered the follow, so it keeps its window's size for the phone.
         if case .terminal(let message)? = phase { return .terminal(fit: true, notice: message) }
         return .conversation
+    }
+
+    /// Under Open Terminal's live terminal only a conversation keeps its screen (it follows on underneath). A
+    /// terminal waits for the way back, so one view at a time draws the session's terminal.
+    func draws(covered: Bool) -> Bool {
+        !covered || self == .conversation
     }
 }
 
@@ -55,23 +63,17 @@ struct SessionScreen: View {
     private var route: SessionRoute {
         .pick(session: session, support: connection.conversationSupport, phase: stream?.phase, waitedOut: waitedOut)
     }
+    /// Open Terminal's live terminal is pushed over this screen.
+    private var covered: Bool { router.showsTerminal && router.openSessionID == sessionID }
     /// Online with a fresh state: what isn't listed now isn't there yet.
     private var listsSessions: Bool { connection.status == .online && connection.hasFreshState }
 
     var body: some View {
         Group {
-            switch route {
-            case .pending:
-                pending
-            case .conversation:
-                if let stream, let session {
-                    ConversationScreen(connection: connection, stream: stream, session: session,
-                                       defaults: model.environment.defaults)
-                } else {
-                    pending
-                }
-            case .terminal(let fit, let notice):
-                TerminalScreen(connection: connection, sessionID: sessionID, fit: fit, notice: notice)
+            if route.draws(covered: covered) {
+                content
+            } else {
+                Aurora.bg0.ignoresSafeArea()
             }
         }
         .transition(.opacity)
@@ -88,7 +90,7 @@ struct SessionScreen: View {
             shown = false
             router.sessionScreenDisappeared(screen)
             guard let stream else { return }
-            if router.showsTerminal, router.openSessionID == sessionID {
+            if covered {
                 // The live terminal went over it: it follows on underneath until the session is left from there.
                 router.coveredConversation = (session: sessionID, close: { [connection] in
                     connection.closeConversation(stream)
@@ -109,15 +111,28 @@ struct SessionScreen: View {
         }
     }
 
+    @ViewBuilder
+    private var content: some View {
+        switch route {
+        case .pending:
+            pending
+        case .conversation:
+            if let stream, let session {
+                ConversationScreen(connection: connection, stream: stream, session: session,
+                                   defaults: model.environment.defaults)
+            } else {
+                pending
+            }
+        case .terminal(let fit, let notice):
+            TerminalScreen(connection: connection, sessionID: sessionID, fit: fit, notice: notice)
+        }
+    }
+
     private var pending: some View {
         ZStack {
             Aurora.bg0.ignoresSafeArea()
-            VStack(spacing: 14) {
-                BrandSpinner(size: 28, lineWidth: 3)
-                Text(connection.status == .online ? "Opening the session…" : "Waiting for \(connection.computer.name)…")
-                    .font(AuroraFont.ui(15, relativeTo: .subheadline))
-                    .foregroundStyle(Aurora.text3)
-            }
+            ProgressMessage(connection.status == .online ? "Opening the session…"
+                            : "Waiting for \(connection.computer.name)…")
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("session-opening")
         }

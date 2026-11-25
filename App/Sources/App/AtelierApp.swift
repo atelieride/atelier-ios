@@ -458,6 +458,18 @@ final class Router {
         showsTerminal = true
     }
 
+    /// Back from one of a session's screens: the live terminal goes back to the conversation under it; beside the
+    /// list, the session closes; in the phone's stack, the screen goes.
+    func leave(_ sessionID: String, split: Bool, dismiss: DismissAction) {
+        if showsTerminal, openSessionID == sessionID {
+            showsTerminal = false
+        } else if split {
+            openSessionID = nil
+        } else {
+            dismiss()
+        }
+    }
+
     /// Shows `toast` over the sessions for a moment, as the list shows its own.
     func announce(_ toast: Toast) {
         self.toast = toast

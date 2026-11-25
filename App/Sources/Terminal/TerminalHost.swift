@@ -162,7 +162,7 @@ struct TerminalHost: UIViewRepresentable {
                     MainActor.assumeIsolated { self?.followKeyboard(settles: settles) }
                 })
             }
-            stream.sink = { [weak self] event in self?.apply(event) }
+            stream.show(in: self) { [weak self] event in self?.apply(event) }
         }
 
         private var keysAllowed = true
@@ -196,7 +196,7 @@ struct TerminalHost: UIViewRepresentable {
         }
 
         func detach() {
-            stream.sink = nil
+            stream.stopShowing(in: self)
             resizeTask?.cancel()
             observers.forEach(NotificationCenter.default.removeObserver)
             observers = []

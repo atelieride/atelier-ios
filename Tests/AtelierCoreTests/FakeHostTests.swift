@@ -802,7 +802,7 @@ struct FakeHostTests {
         #expect(await eventually { screen.components(separatedBy: "\u{1b}[2J").count == 3 })
         #expect(stream.ownsSize)
         #expect(host.log.counts["resize"] == nil)
-        #expect(host.log.summary == "attach 1 · input 1 · resize 0 · follow 1 · say 0 · choose 0")
+        #expect(host.log.summary == "attach 1 · input 1 · resize 0 · follow 1 · say 0 · choose 0 · unfollow 0")
     }
 
     @Test("an Atelier older than conversations: the session shows as its terminal, attached plain; Allow keeps it working")
