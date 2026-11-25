@@ -1,8 +1,6 @@
 import Foundation
 import Observation
 
-/// One Claude session's conversation as this device follows it (protocol §6.6): the newest page, older pages on
-/// request and the entries added or changed since, kept one per `n` in ascending order, across reconnects.
 /// A prompt typed on this device and shown in the conversation before the transcript has it.
 public struct PendingPrompt: Sendable, Hashable, Identifiable {
     public enum State: Sendable, Hashable {
@@ -41,6 +39,8 @@ public enum SayError: Error, Equatable, Sendable {
     case leftInClaudesPrompt(String)
 }
 
+/// One Claude session's conversation as this device follows it (protocol §6.6): the newest page, older pages on
+/// request and the entries added or changed since, kept one per `n` in ascending order, across reconnects.
 @MainActor
 @Observable
 public final class ConversationStream: Identifiable {
@@ -280,9 +280,11 @@ public final class ConversationStream: Identifiable {
         return first <= last && !entries.contains { $0.n < first && $0.isUnfinished }
     }
 
-    /// Prompts sent to a conversation that is replaced will never show in the new one.
+    /// Prompts sent to a conversation that is replaced will never show in the new one. One still being sent may: it
+    /// counts from the new conversation's first entry.
     private func forgetSentPrompts() {
         pendingPrompts.removeAll { $0.state == .sent }
+        for index in pendingPrompts.indices { pendingPrompts[index].after = nil }
         confirming = []
     }
 

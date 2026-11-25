@@ -192,4 +192,33 @@ struct ConversationPromptTests {
         #expect(await eventually { shown.stream.conversation == "c2" })
         #expect(shown.stream.pendingPrompts.isEmpty)
     }
+
+    @Test("a prompt still being sent when the conversation changes is confirmed by the new conversation's entries")
+    func aSendingPromptSurvivesANewConversation() async throws {
+        let shown = try await Self.shown()
+        let (task, rid) = try await Self.startSay(shown, "hello")
+        // `/clear`: the new conversation counts from 1, below the last entry shown before.
+        shown.link.host(.chat(ChatUpdate(id: "t1", conversation: "c2", entries: ConversationStreamTests.replies(1...1))))
+        #expect(await eventually { shown.stream.conversation == "c2" })
+        #expect(shown.stream.pendingPrompts.count == 1)
+        shown.link.host(.ok(rid: rid))
+        try await task.value
+        shown.link.host(.chat(ChatUpdate(id: "t1", conversation: "c2", entries: [Entry(n: 2, .prompt("hello"))])))
+        #expect(await eventually { shown.stream.pendingPrompts.isEmpty })
+    }
+
+    @Test("an older page of another conversation drops the sent prompts too")
+    func anOlderPageOfANewConversationDropsSentPrompts() async throws {
+        let shown = try await ConversationStreamTests.shown(ConversationStreamTests.replies(10...12))
+        let (task, rid) = try await Self.startSay(shown, "hello")
+        shown.link.host(.ok(rid: rid))
+        try await task.value
+        #expect(shown.stream.pendingPrompts.count == 1)
+        shown.stream.loadOlder()
+        let older = try await ConversationStreamTests.follow(2, on: shown.link)
+        shown.link.host(.chat(ChatUpdate(id: "t1", rid: older.rid, conversation: "c2",
+                                         entries: ConversationStreamTests.replies(4...9))))
+        #expect(await eventually { shown.stream.phase == .loading })
+        #expect(shown.stream.pendingPrompts.isEmpty)
+    }
 }
