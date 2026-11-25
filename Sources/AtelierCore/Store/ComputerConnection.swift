@@ -15,9 +15,9 @@ public enum RequestError: Error, Equatable, Sendable {
     }
 }
 
-/// One paired computer, live: the connection's status, the projects and sessions it lists, its open terminals, and
-/// requests. Reconnects by itself with backoff, except when the computer removed this device or its identity
-/// changed.
+/// One paired computer, live: the connection's status, the projects and sessions it lists, its open terminals and
+/// conversations, and requests. Reconnects by itself with backoff, except when the computer removed this device or
+/// its identity changed.
 @MainActor
 @Observable
 public final class ComputerConnection: Identifiable {
@@ -81,6 +81,9 @@ public final class ComputerConnection: Identifiable {
     @ObservationIgnored private var onlinePeriod = 0
     /// A short description of why the last attempt failed, while retrying.
     public private(set) var lastFailure: String?
+    /// Whether the computer's Atelier shows Claude sessions as conversations, learned from its answers to `follow`
+    /// and kept while it runs the same version (`welcome.host.app`).
+    public private(set) var conversationSupport: ConversationSupport = .unknown
 
     public var waitingCount: Int { sessions.filter { $0.state == .waiting }.count }
 
@@ -109,6 +112,13 @@ public final class ComputerConnection: Identifiable {
     @ObservationIgnored private var pending: [Int: CheckedContinuation<Reply, any Error>] = [:]
     @ObservationIgnored private var pendingAttach: [Int: String] = [:]
     @ObservationIgnored private var terminals: [String: TerminalStream] = [:]
+    @ObservationIgnored private var conversations: [String: ConversationStream] = [:]
+    /// The `follow` requests waiting for their `chat`: the stream's id, and for an older page the conversation key
+    /// it was asked under (nil for the newest page).
+    @ObservationIgnored private var pendingFollow: [Int: (id: String, olderUnder: String?)] = [:]
+    /// The Atelier version the current link's `welcome` named, and the one `conversationSupport` was learned from.
+    @ObservationIgnored private var hostApp: String?
+    @ObservationIgnored private var supportLearnedFrom: String?
     /// What `bye` or `denied` said before the channel closed.
     @ObservationIgnored private var announcedProblem: Problem?
 
@@ -228,6 +238,7 @@ public final class ComputerConnection: Identifiable {
         outbound = nil
         failPending(.connectionLost)
         terminals.values.forEach { $0.connectionLost() }
+        conversations.values.forEach { $0.connectionLost() }
     }
 
     private func scheduleRetry() {
@@ -251,6 +262,7 @@ public final class ComputerConnection: Identifiable {
             } else {
                 failPending(.connectionLost)
                 terminals.values.forEach { $0.connectionLost() }
+                conversations.values.forEach { $0.connectionLost() }
                 status = .waitingForComputer
             }
         case .secured:
@@ -304,6 +316,8 @@ public final class ComputerConnection: Identifiable {
             guard let rid else { return }
             if let terminal = pendingAttach.removeValue(forKey: rid) {
                 terminals[terminal]?.failed(text.isEmpty ? "This session isn't available." : text)
+            } else if let asked = pendingFollow.removeValue(forKey: rid) {
+                followRefused(rid, asked, RequestError.host(code: code, message: text))
             } else {
                 resolve(rid, with: .failure(RequestError.host(code: code, message: text)))
             }
@@ -315,8 +329,10 @@ public final class ComputerConnection: Identifiable {
             }
         case .denied(let reason):
             announcedProblem = reason == .disabled ? .remoteAccessOff : .removed
-        case .chat, .dialog:
-            // Nothing consumes a conversation on this link yet.
+        case .chat(let update):
+            receive(update)
+        case .dialog:
+            // No request on this link reads a session's dialog yet: an answer to none is dropped.
             break
         case .unknown:
             break
@@ -334,6 +350,13 @@ public final class ComputerConnection: Identifiable {
         updated.lastConnectedAt = Date()
         computer = updated
         onComputerChanged(updated)
+        hostApp = host.app
+        // What `follow` answered holds for that Atelier version only: an update may know conversations.
+        if conversationSupport != .unknown, host.app != supportLearnedFrom {
+            conversationSupport = .unknown
+            conversations.values.forEach { $0.supportForgotten() }
+        }
+        conversations.values.forEach { followIfPossible($0) }
         terminals.values.forEach { attachIfPossible($0) }
         onOnline?(self)
     }
@@ -401,6 +424,8 @@ public final class ComputerConnection: Identifiable {
         waiting.values.forEach { $0.resume(throwing: error) }
         for (_, terminal) in pendingAttach { terminals[terminal]?.connectionLost() }
         pendingAttach = [:]
+        // The streams these were for hear of the lost link through `connectionLost()`, as every stream does.
+        pendingFollow = [:]
     }
 
     /// Starts a Claude session or a terminal in a listed project, as Atelier's own New Session would; returns its id.
@@ -541,6 +566,110 @@ public final class ComputerConnection: Identifiable {
         terminals[stream.id] = nil
         if stream.everAttached, status == .online { post(.detach(id: stream.id)) }
         stream.closed()
+    }
+
+    // MARK: Conversations
+
+    public enum ConversationSupport: Equatable, Sendable {
+        /// No `follow` answered yet by the computer's Atelier version.
+        case unknown
+        /// The computer answered a `follow`: it knows conversations.
+        case supported
+        /// The computer's Atelier doesn't understand `follow`.
+        case unsupported
+    }
+
+    /// The stream for a Claude session's conversation; it follows once the computer is online.
+    public func openConversation(_ id: String) -> ConversationStream {
+        if let open = conversations[id] { return open }
+        let stream = ConversationStream(id: id, connection: self)
+        conversations[id] = stream
+        followIfPossible(stream)
+        return stream
+    }
+
+    public func closeConversation(_ stream: ConversationStream) {
+        guard conversations[stream.id] === stream else { return }
+        conversations[stream.id] = nil
+        // The computer follows only a stream it sent a chat on this link: a refused follow has nothing to stop.
+        if stream.hearsChats, status == .online { post(.unfollow(id: stream.id)) }
+        stream.closed()
+    }
+
+    /// Asks for a waiting stream's newest page once the computer is online.
+    func followIfPossible(_ stream: ConversationStream) {
+        guard status == .online, outbound != nil, stream.phase == .waiting,
+              conversations[stream.id] === stream else { return }
+        // This Atelier version refused `follow` as unknown: it would again.
+        if conversationSupport == .unsupported {
+            stream.olderAtelier()
+            return
+        }
+        let rid = nextRequestID
+        nextRequestID += 1
+        pendingFollow[rid] = (id: stream.id, olderUnder: nil)
+        stream.following(rid: rid)
+        post(.follow(rid: rid, id: stream.id))
+        expireFollow(rid)
+    }
+
+    /// Asks for the page just older than entry `n` of what the stream shows; false when it can't go out now.
+    func requestOlder(_ stream: ConversationStream, before n: Int) -> Bool {
+        guard status == .online, outbound != nil, let key = stream.conversation,
+              conversations[stream.id] === stream else { return false }
+        let rid = nextRequestID
+        nextRequestID += 1
+        pendingFollow[rid] = (id: stream.id, olderUnder: key)
+        post(.follow(rid: rid, id: stream.id, before: n))
+        expireFollow(rid)
+        return true
+    }
+
+    /// A `follow` unanswered within the request timeout fails: the newest page with Try Again, an older one quietly.
+    private func expireFollow(_ rid: Int) {
+        let timeout = requestTimeout
+        Task { [weak self] in
+            try? await Task.sleep(for: timeout)
+            guard let self, let asked = self.pendingFollow.removeValue(forKey: rid) else { return }
+            let stream = self.conversations[asked.id]
+            if asked.olderUnder == nil { stream?.followFailed(.timedOut, rid: rid) } else { stream?.olderFailed() }
+        }
+    }
+
+    /// Hands a `chat` to its stream as the link delivers it, never through a continuation, so a live `chat` can't
+    /// overtake the page it follows.
+    private func receive(_ update: ChatUpdate) {
+        var asked: (id: String, olderUnder: String?)?
+        if let rid = update.rid, let waiting = pendingFollow[rid], waiting.id == update.id {
+            pendingFollow[rid] = nil
+            learnSupport(.supported)
+            asked = waiting
+        }
+        guard let stream = conversations[update.id] else {
+            // The computer follows a session no stream shows (closed while a page was on the way, or after its follow
+            // timed out): stop that. A chat proves it knows `unfollow`.
+            post(.unfollow(id: update.id))
+            return
+        }
+        if let asked {
+            stream.receivePage(update, olderAskedUnder: asked.olderUnder)
+        } else if update.rid == nil {
+            stream.receiveLive(update)
+        } else {
+            stream.heardChat()
+        }
+    }
+
+    private func followRefused(_ rid: Int, _ asked: (id: String, olderUnder: String?), _ error: RequestError) {
+        // Any answer but "not understood" says the computer knows `follow`.
+        learnSupport(error.needsNewerHost ? .unsupported : .supported)
+        guard let stream = conversations[asked.id] else { return }
+        if asked.olderUnder == nil { stream.followFailed(error, rid: rid) } else { stream.olderFailed() }
+    }
+
+    private func learnSupport(_ support: ConversationSupport) {
+        conversationSupport = support
+        supportLearnedFrom = hostApp
     }
 
     func attachIfPossible(_ stream: TerminalStream) {
