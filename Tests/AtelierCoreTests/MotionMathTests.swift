@@ -24,6 +24,11 @@ struct MotionMathTests {
         #expect(pts.count == 13 && pts.first == CGPoint(x: 350, y: 80) && pts.last == CGPoint(x: 60, y: 520))
         #expect(pts[6].x > 200 && pts[6].y > 300)  // control point (338, 546)
     }
+    @Test("an arc asked for no steps still runs from its start to its end, with no point lost to a division by 0")
+    func arcWithNoSteps() {
+        let from = CGPoint(x: 350, y: 80), to = CGPoint(x: 60, y: 520)
+        #expect(SparkArc.points(from: from, to: to, steps: 0) == [from, to])
+    }
     @Test func stretchCoversBothThenLands() {
         #expect(SelectorStretch.spans(from: Span(x: 4, width: 173), to: Span(x: 181, width: 173))
                 == [Span(x: 4, width: 173), Span(x: 4, width: 350), Span(x: 181, width: 173)])

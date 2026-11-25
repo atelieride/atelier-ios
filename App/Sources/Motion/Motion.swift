@@ -12,6 +12,10 @@ enum Motion {
         .timingCurve(0.2, 0.8, 0.2, 1, duration: seconds(ms))
     }
 
+    /// The standard curve as a function, to read where a standard move (or one on a linear clock) is part way.
+    static let standardCurve = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.2, y: 0.8),
+                                                endControlPoint: UnitPoint(x: 0.2, y: 1))
+
     /// A small overshoot that settles back.
     static func soft(_ ms: Double) -> Animation {
         .timingCurve(softCurve, duration: seconds(ms))
@@ -33,6 +37,13 @@ enum Motion {
 
     /// A duration in milliseconds as scaled seconds.
     static func seconds(_ ms: Double) -> Double { ms * scale / 1000 }
+}
+
+extension Duration {
+    /// The duration in seconds, fractions included: how far a moment timed on the clock has gone.
+    var inSeconds: Double {
+        Double(components.seconds) + Double(components.attoseconds) / 1e18
+    }
 }
 
 private struct MotionReducedKey: EnvironmentKey {

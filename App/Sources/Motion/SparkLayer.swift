@@ -1,5 +1,4 @@
 import AtelierCore
-import os
 import SwiftUI
 
 /// A new session's spark, in milliseconds before `Motion.scale`. The wait before it (the sheet going) is the
@@ -81,7 +80,7 @@ final class SparkCoordinator {
     /// The arrival has opened its terminal.
     @ObservationIgnored private var opened = false
     @ObservationIgnored private var task: Task<Void, Never>?
-    @ObservationIgnored private var signpost: OSSignpostIntervalState?
+    @ObservationIgnored private var signpost: MotionInterval?
 
     /// The toolbar's "+": where a dot sets off when the "+" that opened the sheet is unknown or gone.
     static let toolbarPlus = "new-session"
@@ -214,7 +213,7 @@ final class SparkCoordinator {
         if faded { faded = false }
         pending = nil
         opened = false
-        if let signpost { MotionSignposts.end(signpost, .newSession) }
+        signpost?.end()
         signpost = nil
     }
 }

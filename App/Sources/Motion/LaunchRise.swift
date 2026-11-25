@@ -12,6 +12,9 @@ extension EnvironmentValues {
 /// from when its layer began to rise, so a part laid out later (a row scrolled in) starts hidden too and rises at
 /// its turn, or shows at once if its turn has passed. Layout never changes.
 private struct LaunchRise: ViewModifier {
+    /// How far below its place a hidden part waits.
+    static let distance: CGFloat = 6
+
     let step: Int?
     /// Shown in place, without rising: a surface the plates landed on, a mark they gathered onto.
     var still = false
@@ -34,7 +37,7 @@ private struct LaunchRise: ViewModifier {
         }
         content
             .opacity(hidden ? 0 : 1)
-            .offset(y: hidden && !still ? 6 : 0)
+            .offset(y: hidden && !still ? Self.distance : 0)
             .onAppear(perform: wait)
             .onChange(of: launch?.reveals[layer]) { wait() }
     }

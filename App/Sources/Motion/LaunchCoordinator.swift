@@ -1,6 +1,5 @@
 import AtelierCore
 import Observation
-import os
 import SwiftUI
 
 /// Which screen a part of the window belongs to, for the launch's reveal: the app's own screens, or the lock screen
@@ -95,7 +94,7 @@ final class LaunchCoordinator {
     @ObservationIgnored private var appWaitsForUnlock = false
     /// The lock opened after such a landing and the app layer is rising: its own timer ends that rise.
     @ObservationIgnored private var unlockRising = false
-    @ObservationIgnored private var signpost: OSSignpostIntervalState? {
+    @ObservationIgnored private var signpost: MotionInterval? {
         didSet { if signing != (signpost != nil) { signing = signpost != nil } }
     }
     /// Whether its signpost interval is open, for UI tests (`motion-signpost-launch`).
@@ -143,11 +142,6 @@ final class LaunchCoordinator {
         }
         if !locked { lockOpened() }
         advance()
-    }
-
-    /// The screen beneath is ready, as it is now.
-    func ready() {
-        update(destination: destination, ready: true, locked: locked)
     }
 
     /// The lock opened: the app's parts rise if the launch left them waiting under the lock screen, then the layer
@@ -287,8 +281,7 @@ final class LaunchCoordinator {
     /// Milliseconds of the timeline since the first frame.
     private var elapsed: Int {
         guard let started else { return 0 }
-        let real = ContinuousClock.now - started
-        let ms = Double(real.components.seconds) * 1000 + Double(real.components.attoseconds) / 1e15
+        let ms = (ContinuousClock.now - started).inSeconds * 1000
         // Rounded: a timer that sleeps exactly to a moment of the timeline finds it reached.
         return Int((ms / Motion.scale).rounded())
     }
@@ -414,7 +407,7 @@ final class LaunchCoordinator {
     }
 
     private func stopSignpost() {
-        if let signpost { MotionSignposts.end(signpost, .launch) }
+        signpost?.end()
         signpost = nil
     }
 }

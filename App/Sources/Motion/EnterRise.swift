@@ -57,17 +57,13 @@ private struct EnterRise: ViewModifier {
 
     private func rise() {
         guard active, !risen else { return }
-        let elapsed = start.map { Self.seconds(ContinuousClock.now - $0) } ?? 0
+        let elapsed = start.map { (ContinuousClock.now - $0).inSeconds } ?? 0
         let wait = Motion.seconds(EnterTiming.delay(step, lead: lead)) - elapsed
         guard wait + Motion.seconds(EnterTiming.rise) > 0 else {
             risen = true
             return
         }
         withAnimation(Motion.standard(EnterTiming.rise).delay(max(wait, 0))) { risen = true }
-    }
-
-    private static func seconds(_ duration: Duration) -> Double {
-        Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
     }
 }
 

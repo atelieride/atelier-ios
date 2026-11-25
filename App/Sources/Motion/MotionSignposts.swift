@@ -1,7 +1,7 @@
 import os
 
 /// The moments that get an animation interval in Instruments' "Animation" track.
-enum MotionMoment: String {
+enum MotionMoment {
     case launch, enter, newSession, state, sheet, split, selector
 
     /// Signpost names must be literals.
@@ -18,15 +18,30 @@ enum MotionMoment: String {
     }
 }
 
-enum MotionSignposts {
-    private static let signposter = OSSignposter(subsystem: "dev.useatelier.ios", category: "motion")
+private let signposter = OSSignposter(subsystem: "dev.useatelier.ios", category: "motion")
 
-    /// Starts the moment's interval; pass the result to `end`.
-    static func interval(_ moment: MotionMoment) -> OSSignpostIntervalState {
-        signposter.beginAnimationInterval(moment.name)
+/// One moment's open animation interval. It ends once: when told, or when the last reference to it goes. A moment's
+/// intervals share one name, so one begun again ends the one before first (`interval?.end()`, then the new one).
+final class MotionInterval {
+    private let moment: MotionMoment
+    private var state: OSSignpostIntervalState?
+
+    fileprivate init(_ moment: MotionMoment) {
+        self.moment = moment
+        state = signposter.beginAnimationInterval(moment.name)
     }
 
-    static func end(_ state: OSSignpostIntervalState, _ moment: MotionMoment) {
-        signposter.endInterval(moment.name, state)
+    func end() {
+        if let state { signposter.endInterval(moment.name, state) }
+        state = nil
+    }
+
+    deinit { end() }
+}
+
+enum MotionSignposts {
+    /// Starts the moment's interval: it ends with `end()`, or when the interval is let go.
+    static func interval(_ moment: MotionMoment) -> MotionInterval {
+        MotionInterval(moment)
     }
 }

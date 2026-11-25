@@ -224,7 +224,7 @@ struct TerminalScreen: View {
         let interval = MotionSignposts.interval(.enter)
         let end = partsRise ? EnterTiming.end(terminalStep) : EnterTiming.end(0, lead: EnterTiming.columnLead)
         try? await Task.sleep(for: .seconds(Motion.seconds(end)))
-        MotionSignposts.end(interval, .enter)
+        interval.end()
         entering = false
     }
 }

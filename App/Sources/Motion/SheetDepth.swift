@@ -1,5 +1,4 @@
 import SwiftUI
-import os
 
 /// Sheets in depth: while one is up below full height, the screen behind recedes a little from its top edge, and the
 /// sheet's first rows rise in one after another once it has arrived.
@@ -32,7 +31,7 @@ final class SheetArrival {
     private(set) var rising = 0
     /// Whether the arrival's signpost interval is open, for UI tests (`motion-signpost-sheet`).
     private(set) var signing = false
-    @ObservationIgnored private var signpost: OSSignpostIntervalState? {
+    @ObservationIgnored private var signpost: MotionInterval? {
         didSet { if signing != (signpost != nil) { signing = signpost != nil } }
     }
 
@@ -58,7 +57,7 @@ final class SheetArrival {
 
     /// The arrival is over, or the sheet has gone before it was.
     func arrived() {
-        if let signpost { MotionSignposts.end(signpost, .sheet) }
+        signpost?.end()
         signpost = nil
     }
 }
@@ -144,13 +143,13 @@ private struct SheetCascade: ViewModifier {
     /// hidden first. A row outside any sheet has no turn.
     private var isLate: Bool {
         guard let sheet else { return true }
-        let elapsed = Self.seconds(ContinuousClock.now - sheet.start)
+        let elapsed = (ContinuousClock.now - sheet.start).inSeconds
         return elapsed >= Motion.seconds(SheetTiming.delay(step) + SheetTiming.rise)
     }
 
     private func rise() {
         guard let sheet, !reduced, !risen, step < SheetTiming.rows else { return }
-        let elapsed = Self.seconds(ContinuousClock.now - sheet.start)
+        let elapsed = (ContinuousClock.now - sheet.start).inSeconds
         let wait = Motion.seconds(SheetTiming.delay(step)) - elapsed
         let total = wait + Motion.seconds(SheetTiming.rise)
         guard total > 0 else {
@@ -163,10 +162,6 @@ private struct SheetCascade: ViewModifier {
             try? await Task.sleep(for: .seconds(total))
             sheet.ended()
         }
-    }
-
-    private static func seconds(_ duration: Duration) -> Double {
-        Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
     }
 }
 

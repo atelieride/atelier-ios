@@ -1,4 +1,3 @@
-import os
 import SwiftUI
 
 /// Beside the terminal, the selection on its way from one row to another: one pill drawn over the list from the two
@@ -19,7 +18,7 @@ final class SelectionGlide {
     /// The window frames of the rows that take part, while they do.
     private(set) var frames: [String: CGRect] = [:]
     @ObservationIgnored private var startedAt: ContinuousClock.Instant?
-    @ObservationIgnored private var interval: EnterInterval?
+    @ObservationIgnored private var interval: MotionInterval?
 
     /// Whether a row reports its frame: the one with the selection (where the next flight leaves from) and the two
     /// of a flight.
@@ -43,7 +42,7 @@ final class SelectionGlide {
             flight = nil
             return
         }
-        interval = EnterInterval()
+        interval = MotionSignposts.interval(.enter)
         startedAt = .now
         let flight = Flight(from: from, to: to, start: start)
         self.flight = flight
@@ -76,25 +75,9 @@ final class SelectionGlide {
     /// to (as the pill draws it).
     private func place(of flight: Flight) -> CGRect? {
         guard let startedAt, let from = flight.start ?? frames[flight.from] else { return nil }
-        let elapsed = ContinuousClock.now - startedAt
-        let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
-        let progress = min(max(seconds / Motion.seconds(EnterTiming.glide), 0), 1)
+        let progress = min(max((ContinuousClock.now - startedAt).inSeconds / Motion.seconds(EnterTiming.glide), 0), 1)
         return interpolate(from, frames[flight.to] ?? from, Motion.softCurve.value(at: progress))
     }
-}
-
-/// The `.enter` interval of a flight: ended once, when told, or when the glide holding it goes.
-private final class EnterInterval {
-    private var state: OSSignpostIntervalState?
-
-    init() { state = MotionSignposts.interval(.enter) }
-
-    func end() {
-        if let state { MotionSignposts.end(state, .enter) }
-        state = nil
-    }
-
-    deinit { end() }
 }
 
 /// The rectangle part way from `a` to `b` (past `b` beyond 1).

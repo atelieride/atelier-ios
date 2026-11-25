@@ -1,6 +1,5 @@
 import AtelierCore
 import SwiftUI
-import os
 
 /// How long the highlight takes to reach a new choice, and how long what is below arrives; a dissolve under Reduce Motion.
 private enum LiquidTiming {
@@ -9,10 +8,6 @@ private enum LiquidTiming {
     static let distance: CGFloat = 14
     static let dissolve: Double = 180
 }
-
-/// The standard curve as a function, to read where a move that runs on a linear clock is on its way.
-private let standardCurve = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.2, y: 0.8),
-                                             endControlPoint: UnitPoint(x: 0.2, y: 1))
 
 /// A view drawn from a clock that runs 0 → 1 once per move. The clock is the animatable value, so the content is
 /// redrawn every frame of the move and rests wherever the clock does.
@@ -39,8 +34,7 @@ private struct MoveClock {
     /// How far along the move is, 0…1 (1 when none is running).
     func progress(at now: ContinuousClock.Instant = .now) -> Double {
         guard seconds > 0 else { return 1 }
-        let elapsed = now - startedAt
-        return min(1, (Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18) / seconds)
+        return min(1, (now - startedAt).inSeconds / seconds)
     }
 
     mutating func park(for seconds: Double) {
@@ -84,7 +78,7 @@ struct LiquidSegmented<Value: Hashable>: View {
     @State private var clock = MoveClock()
     @State private var moving = false
     @State private var settle: Task<Void, Never>?
-    @State private var signpost: OSSignpostIntervalState?
+    @State private var signpost: MotionInterval?
 
     init(selection: Binding<Value>, segments: [Segment]) {
         _selection = selection
@@ -155,7 +149,7 @@ struct LiquidSegmented<Value: Hashable>: View {
             leavers = fading.filter { $0.alpha > 0.01 }
             from = to
         } else {
-            from = HighlightLayer.span(from: from, to: to, at: standardCurve.value(at: progress))
+            from = HighlightLayer.span(from: from, to: to, at: Motion.standardCurve.value(at: progress))
         }
         to = end
         clock.park(for: seconds)
@@ -168,7 +162,7 @@ struct LiquidSegmented<Value: Hashable>: View {
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled else { return }
             moving = false
-            if let state = signpost { MotionSignposts.end(state, .selector) }
+            signpost?.end()
             signpost = nil
             // Rest on the end, so a later move starts from it.
             from = to
@@ -196,7 +190,7 @@ private struct HighlightLayer: Sendable {
                 }
                 pill(Self.place(to, in: size.width, gap: gap, count: count)).opacity(clock)
             } else {
-                pill(Self.place(Self.span(from: from, to: to, at: standardCurve.value(at: clock)),
+                pill(Self.place(Self.span(from: from, to: to, at: Motion.standardCurve.value(at: clock)),
                                 in: size.width, gap: gap, count: count))
             }
         }
@@ -244,7 +238,7 @@ private struct ArrivesFromChosenSide<Value: Hashable>: ViewModifier {
     func body(content: Content) -> some View {
         let offset = startOffset, opacity = startOpacity, still = reduced
         return Clocked(clock: clock.value) { linear in
-            let eased = standardCurve.value(at: linear)
+            let eased = Motion.standardCurve.value(at: linear)
             return content
                 .offset(x: still ? 0 : offset * (1 - eased))
                 .opacity(opacity + (1 - opacity) * eased)
@@ -254,7 +248,7 @@ private struct ArrivesFromChosenSide<Value: Hashable>: ViewModifier {
             let seconds = Motion.seconds(reduced ? LiquidTiming.dissolve : LiquidTiming.arrive)
             let progress = clock.progress()
             if progress < 1 {
-                let eased = standardCurve.value(at: progress)
+                let eased = Motion.standardCurve.value(at: progress)
                 startOffset *= 1 - eased
                 startOpacity += (1 - startOpacity) * eased
             } else {

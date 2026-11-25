@@ -1,5 +1,4 @@
 import AtelierCore
-import os
 import SwiftUI
 
 /// The sessions and their terminals. Compact width: a stack, the list then a terminal. Regular width (an unfolded
@@ -145,7 +144,7 @@ private struct SplitSessions: View {
     @State private var dissolving = false
     /// The terminal is springing in: the probe sits on the column, which holds still while the terminal moves.
     @State private var springing = false
-    @State private var dissolveSignpost: OSSignpostIntervalState?
+    @State private var dissolveSignpost: MotionInterval?
     @State private var dissolveTask: Task<Void, Never>?
     /// Where the placeholder's message sits in the window: a new session's circle opens over a copy of it.
     @State private var placeholderFrame: CGRect?
@@ -227,95 +226,20 @@ private struct SplitSessions: View {
     private func dissolve() {
         // A dissolve under way ends here, so its probe and signpost don't end early under the new one.
         dissolveTask?.cancel()
-        if let state = dissolveSignpost { MotionSignposts.end(state, .split) }
+        dissolveSignpost?.end()
         dissolving = true
         dissolveSignpost = MotionSignposts.interval(.split)
         dissolveTask = Task {
             try? await Task.sleep(for: .seconds(Motion.seconds(SplitTiming.dissolve)))
             guard !Task.isCancelled else { return }
             dissolving = false
-            if let state = dissolveSignpost { MotionSignposts.end(state, .split) }
+            dissolveSignpost?.end()
             dissolveSignpost = nil
         }
     }
 }
 
-/// The split terminal column's timings, in milliseconds before `Motion.scale`.
-private enum SplitTiming {
-    static let spring: Double = 520
-    static let fade: Double = 200
-    static let dissolve: Double = 200
-    /// How far to the right the terminal starts.
-    static let distance: CGFloat = 48
-}
-
-/// The terminal in the split's column, entering as `entry` says. Leaving the placeholder it enters from 48 pt to the
-/// right on the elastic curve while it fades in (opacity alone under Reduce Motion); a new session's is still while
-/// the column opens in a circle over it; otherwise it rises as one block, as always. Offset and opacity only: the
-/// terminal is never resized.
-private struct SplitTerminal: View {
-    enum Entry: Equatable {
-        /// Between sessions: it rises as one block, at once.
-        case rise
-        /// Replacing the placeholder: the spring from the right.
-        case spring
-        /// A new session's, after its spark: the column opens in a circle over it (`ColumnOpening`).
-        case circle
-    }
-
-    let connection: ComputerConnection
-    let sessionID: String
-    /// Fixed when the terminal appears: the column's own bookkeeping moves on once it has.
-    @State private var entry: Entry
-    @Binding var springing: Bool
-    @Environment(\.motionReduced) private var reduced
-    @State private var arrived: Bool
-    @State private var visible: Bool
-    @State private var signpost: OSSignpostIntervalState?
-    @State private var settle: Task<Void, Never>?
-
-    init(connection: ComputerConnection, sessionID: String, entry: Entry, springing: Binding<Bool>) {
-        self.connection = connection
-        self.sessionID = sessionID
-        _entry = State(initialValue: entry)
-        _arrived = State(initialValue: entry != .spring)
-        _visible = State(initialValue: entry != .spring)
-        _springing = springing
-    }
-
-    var body: some View {
-        TerminalScreen(connection: connection, sessionID: sessionID)
-            .enterRise(step: 0, lead: EnterTiming.columnLead, if: entry == .rise)
-            .opacity(visible ? 1 : 0)
-            .offset(x: arrived || reduced ? 0 : SplitTiming.distance)
-            .onAppear(perform: spring)
-    }
-
-    private func spring() {
-        guard entry == .spring, !arrived else { return }
-        // The fade is quicker than the spring and never overshoots.
-        withAnimation(Motion.standard(SplitTiming.fade)) { visible = true }
-        // Reduce Motion: the fade alone, with no spring to probe or sign.
-        guard !reduced else {
-            arrived = true
-            return
-        }
-        settle?.cancel()
-        if let signpost { MotionSignposts.end(signpost, .split) }
-        springing = true
-        signpost = MotionSignposts.interval(.split)
-        withAnimation(Motion.elastic(SplitTiming.spring)) { arrived = true }
-        settle = Task {
-            try? await Task.sleep(for: .seconds(Motion.seconds(SplitTiming.spring)))
-            guard !Task.isCancelled else { return }
-            springing = false
-            if let signpost { MotionSignposts.end(signpost, .split) }
-            signpost = nil
-        }
-    }
-}
-
-private struct SplitPlaceholder: View {
+struct SplitPlaceholder: View {
     var body: some View {
         ZStack {
             Aurora.bg0.ignoresSafeArea()
@@ -327,44 +251,6 @@ private struct SplitPlaceholder: View {
     static var message: some View {
         MessageView(symbol: "rectangle.split.2x1", title: "Pick a session",
                     message: "Its terminal opens here, beside the list.")
-    }
-}
-
-/// The whole terminal column, its bar included, opening in a circle onto a new session's terminal: covered by what
-/// it showed before (the placeholder, its message where it was; or nothing) but for the circle.
-private struct ColumnOpening: View {
-    /// The new row's height in the window; nil (no dot flew): the column's middle.
-    let y: CGFloat?
-    /// Closed while the dot lands.
-    let hold: Bool
-    /// The placeholder's frame in the window, as last laid out.
-    let placeholder: CGRect?
-    let opened: () -> Void
-    /// Fixed when the circle starts: the column's own bookkeeping moves on at once.
-    @State private var overPlaceholder: Bool
-
-    init(y: CGFloat?, hold: Bool, overPlaceholder: Bool, placeholder: CGRect?, opened: @escaping () -> Void) {
-        self.y = y
-        self.hold = hold
-        self.placeholder = placeholder
-        self.opened = opened
-        _overPlaceholder = State(initialValue: overPlaceholder)
-    }
-
-    var body: some View {
-        SparkCircle(y: y, hold: hold, opened: opened) {
-            ZStack {
-                Aurora.bg0
-                if overPlaceholder, let placeholder {
-                    GeometryReader { proxy in
-                        let origin = proxy.frame(in: .global).origin
-                        SplitPlaceholder.message
-                            .frame(width: placeholder.width, height: placeholder.height)
-                            .position(x: placeholder.midX - origin.x, y: placeholder.midY - origin.y)
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -1699,47 +1585,4 @@ extension EnvironmentValues {
     /// Debug's `-ForceSplit`: side by side on any window 700 pt wide, whatever its size class (a phone in
     /// landscape, for the split screen's tests and screenshots).
     @Entry var forceSplit = false
-}
-
-/// A session row's selection box. On a phone the row lights at the tap (`Router.lingering`), stays lit through the
-/// push, and back on the list keeps it a moment, then lets it go. Beside the terminal the fill is the split
-/// view's selection, given as `split`.
-private struct LingeringSelection<Row: View>: View {
-    let id: String
-    let split: RowSelection.Fill?
-    @ViewBuilder let row: (RowSelection.Fill) -> Row
-    @Environment(Router.self) private var router
-    @State private var lettingGo = false
-
-    private enum Phase { case none, held, back }
-
-    private var phase: Phase {
-        guard split == nil, router.lingering == id else { return .none }
-        return router.listIsBack ? .back : .held
-    }
-
-    var body: some View {
-        let phase = phase
-        let fill = split ?? (phase == .none ? .unlit : lettingGo ? .fading : .lit)
-        row(fill)
-            .motionProbe("linger", active: phase == .back)
-            // Each lit row, so tests can count them.
-            .motionProbe("lit", active: fill == .lit)
-            // Only the row letting go keeps a timer.
-            .background { if phase == .back { Color.clear.task { await letGo() } } }
-            // Entered again, it is lit again at once; another session opened, it is unlit at once.
-            .onChange(of: phase) { _, phase in if phase != .back { lettingGo = false } }
-            // Scrolled away or closed while letting go, it has let go: it doesn't light up when it comes back.
-            .onDisappear { if self.phase == .back { router.lingering = nil } }
-    }
-
-    /// Back on the list: held, then faded; then the router lets the row go.
-    private func letGo() async {
-        try? await Task.sleep(for: .seconds(Motion.seconds(EnterTiming.lingerHold)))
-        guard !Task.isCancelled else { return }
-        withAnimation(Motion.standard(EnterTiming.lingerFade)) { lettingGo = true }
-        try? await Task.sleep(for: .seconds(Motion.seconds(EnterTiming.lingerFade)))
-        guard !Task.isCancelled, router.lingering == id else { return }
-        router.lingering = nil
-    }
 }

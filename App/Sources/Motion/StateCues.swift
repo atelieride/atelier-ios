@@ -203,7 +203,7 @@ struct StateCueStage: ViewModifier {
         guard !Task.isCancelled else { return }
         let interval = MotionSignposts.interval(.state)
         try? await Task.sleep(for: .seconds(Motion.seconds(StateCueTiming.length(cue, onDot: onDot) - lead)))
-        MotionSignposts.end(interval, .state)
+        interval.end()
         guard !Task.isCancelled, playing?.id == cue.id else { return }
         playing = nil
     }

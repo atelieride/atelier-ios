@@ -35,7 +35,9 @@ public enum MarkGeometry {
 
 /// The path a spark follows between two points: a quadratic curve that bows below its end.
 public enum SparkArc {
+    /// `steps` + 1 points from `from` to `to`; a step at least, so the ends are always there.
     public static func points(from: CGPoint, to: CGPoint, steps: Int = 12) -> [CGPoint] {
+        let steps = max(steps, 1)
         let control = CGPoint(x: from.x - 12, y: to.y + 26)
         return (0...steps).map { i in
             let t = Double(i) / Double(steps), u = 1 - t
