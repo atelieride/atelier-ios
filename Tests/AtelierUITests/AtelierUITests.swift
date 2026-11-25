@@ -746,7 +746,9 @@ final class AtelierUITests: XCTestCase {
         element("new-session").tap()
         waitFor(app.buttons["New Terminal"])
         XCTAssertTrue(app.buttons["New Session"].exists)
-        XCTAssertTrue(app.buttons["New Workspace"].exists)
+        // aurora-web is the one open window with workspaces on, so the bar offers it alone.
+        XCTAssertTrue(app.buttons["New Workspace…"].exists)
+        XCTAssertFalse(app.buttons["New Workspace"].exists)
         shot("40-plus-menu")
         app.buttons["New Terminal"].tap()
         waitFor(element("new-session-start"))
@@ -787,10 +789,30 @@ final class AtelierUITests: XCTestCase {
     /// The naming sheet's field.
     private var placeName: XCUIElement { app.textFields["place-name-field"] }
 
-    /// A project without workspaces: its "+" makes the first one. Workspace 1 keeps what was there, the new one (its
-    /// default name, as the placeholder said) comes to the front, empty.
-    func testNewWorkspaceInAProjectWithoutWorkspaces() {
+    /// Features are turned on only on the computer: a project whose workspaces are off there offers no New
+    /// Workspace…, one whose workspaces are on does.
+    func testNoNewWorkspaceWhereAtelierHasThemOff() {
         openSessions()
+        scrollTo("plus-p-relay").tap()
+        waitFor(app.buttons["New Terminal"])
+        XCTAssertTrue(app.buttons["New Session"].exists)
+        XCTAssertFalse(app.buttons["New Workspace…"].exists)
+        shot("41-project-plus-menu-workspaces-off")
+        app.buttons["New Terminal"].tap()
+        waitFor(element("new-session-start"))
+        app.buttons["Cancel"].tap()
+        waitUntil({ !self.element("new-session-start").exists }, "the new session sheet stayed")
+        // aurora-web is the first project, above relay.
+        scrollToTop()
+        scrollTo("plus-p-aurora").tap()
+        waitFor(app.buttons["New Workspace…"])
+    }
+
+    /// With Workspaces in every project on in Atelier, a project whose layout predates it offers New Workspace…:
+    /// Workspace 1 keeps what was there, the new one (its default name, as the placeholder said) comes to the front,
+    /// empty.
+    func testNewWorkspaceWithWorkspacesInEveryProject() {
+        openSessions(arguments: ["-FakeHostWorkspacesEverywhere", "YES"])
         scrollTo("plus-p-relay").tap()
         waitFor(app.buttons["New Workspace…"])
         XCTAssertTrue(app.buttons["New Session"].exists)
@@ -799,7 +821,8 @@ final class AtelierUITests: XCTestCase {
         app.buttons["New Workspace…"].tap()
         waitFor(placeName)
         XCTAssertEqual(placeName.placeholderValue, "Workspace 2")
-        XCTAssertTrue(element("place-name-note").label.contains("Workspaces turn on in relay"))
+        // Nothing to note: the phone turns nothing on, and the window is open.
+        XCTAssertFalse(element("place-name-note").exists)
         shot("42-new-workspace")
         element("place-name-confirm").tap()
 
@@ -820,9 +843,9 @@ final class AtelierUITests: XCTestCase {
     }
 
     /// From the bar's "+" (the rail's on a folded Duo): a workspace in one of the open windows, picked there (the
-    /// closed ones aren't offered).
+    /// closed ones aren't offered), with Workspaces in every project on in Atelier.
     func testNewWorkspaceFromTheBar() {
-        openSessions()
+        openSessions(arguments: ["-FakeHostWorkspacesEverywhere", "YES"])
         element("new-session").tap()
         waitFor(app.buttons["New Workspace"])
         app.buttons["New Workspace"].tap()
@@ -835,6 +858,23 @@ final class AtelierUITests: XCTestCase {
         element("place-name-confirm").tap()
         let created = scrollTo("workspace-w-new-102")
         XCTAssertTrue(created.label.contains("Tokens"))
+    }
+
+    /// Activities off in Atelier: none shows, and a workspace's "+" offers no New Activity….
+    func testNoNewActivityWhileAtelierHasThemOff() {
+        openSessions(arguments: ["-FakeHostActivitiesOff", "YES"])
+        scrollTo("plus-w-sidebar").tap()
+        waitFor(app.buttons["New Terminal"])
+        XCTAssertTrue(app.buttons["New Session"].exists)
+        XCTAssertFalse(app.buttons["New Activity…"].exists)
+        shot("46-workspace-plus-menu-activities-off")
+        app.buttons["New Terminal"].tap()
+        waitFor(element("new-session-start"))
+        app.buttons["Cancel"].tap()
+        waitUntil({ !self.element("new-session-start").exists }, "the new session sheet stayed")
+        // Review's session sits in its workspace instead.
+        XCTAssertFalse(element("activity-a-review").exists)
+        scrollTo("session-s-tests")
     }
 
     /// A new activity in a workspace, named; renamed from its head's menu; then a session swiped into it.

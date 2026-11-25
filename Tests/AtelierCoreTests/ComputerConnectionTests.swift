@@ -227,6 +227,33 @@ struct ComputerConnectionTests {
         #expect(connection.arrangement(for: Self.projects[0]).groups[0].sections.first?.kind == .needs)
     }
 
+    @Test("keeps Atelier's switches from the state and offers New Workspace and New Activity by them")
+    func features() async throws {
+        let (connection, link) = try await Self.online()
+        #expect(connection.features == nil)
+        let everywhere = HostFeatures(workspacesEverywhere: true, activities: false)
+        link.host(.state(projects: Self.projects, sessions: Self.sessions, resumables: [], features: everywhere))
+        #expect(await eventually { connection.features == everywhere })
+        #expect(connection.offersWorkspace(in: Self.projects[0]))
+        #expect(!connection.offersActivity(in: Self.projects[0]))
+
+        let layout = Layout(workspaces: Layout.Workspaces(active: "w1", activities: true,
+                                                          places: [Layout.Place(id: "w1", name: "Main", color: 1)]))
+        link.host(.layout(project: "p1", layout: layout))
+        link.host(.state(projects: Self.projects, sessions: Self.sessions, resumables: [],
+                         features: HostFeatures(workspacesEverywhere: false, activities: true)))
+        #expect(await eventually { connection.features?.activities == true })
+        #expect(connection.offersWorkspace(in: Self.projects[0]))
+        #expect(connection.offersActivity(in: Self.projects[0]))
+        #expect(!connection.offersWorkspace(in: Project(id: "p2", name: "notes", color: 2, open: true)),
+                "a project without workspaces")
+
+        // An older computer: no switches, the layouts say.
+        link.host(.state(projects: Self.projects, sessions: Self.sessions, resumables: []))
+        #expect(await eventually { connection.features == nil })
+        #expect(connection.offersActivity(in: Self.projects[0]))
+    }
+
     @Test("notes when each row entered its section, with its own clock")
     func entered() async throws {
         let factory = ScriptedLinkFactory()

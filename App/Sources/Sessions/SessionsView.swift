@@ -217,7 +217,8 @@ struct SessionsView: View {
                     Button("New Terminal", systemImage: "terminal") {
                         router.sheet = .newSession(NewSessionTarget(kind: .terminal))
                     }
-                    let open = openProjects
+                    // Only the open windows whose project has workspaces on in Atelier.
+                    let open = openProjects.filter { connection.offersWorkspace(in: $0) }
                     if open.count == 1, let project = open.first {
                         Button("New Workspace…", systemImage: "square.on.square") { newWorkspace(in: project) }
                     } else if !open.isEmpty {
@@ -483,7 +484,8 @@ struct SessionsView: View {
     private func row(_ item: SidebarItem) -> some View {
         switch item.content {
         case .projectHead(let project, let dot, let folded):
-            ProjectHeadRow(project: project, dot: dot, folded: folded, canCreate: online) {
+            ProjectHeadRow(project: project, dot: dot, folded: folded, canCreate: online,
+                           canNewWorkspace: connection.offersWorkspace(in: project)) {
                 toggle(item.foldKey, folded: folded)
             } newSession: {
                 router.sheet = .newSession(NewSessionTarget(project: project.id))
@@ -504,7 +506,8 @@ struct SessionsView: View {
             .modifier(windowCloseDialog(project))
         case .workspaceHead(let group, let place, let project, let folded):
             let request = closeRequest(group, project: project)
-            WorkspaceHeadRow(group: group, place: place, folded: folded, canCreate: online, canClose: request != nil) {
+            WorkspaceHeadRow(group: group, place: place, folded: folded, canCreate: online, canClose: request != nil,
+                             canNewActivity: connection.offersActivity(in: project)) {
                 toggle(item.foldKey, folded: folded)
             } newSession: {
                 router.sheet = .newSession(NewSessionTarget(project: project.id, place: place.id))

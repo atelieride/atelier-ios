@@ -103,8 +103,10 @@ struct FakeHostTests {
         }
     }
 
-    static func online() async throws -> (FakeHost, ComputerConnection) {
-        let host = FakeHost(options: Self.options())
+    static func online(_ adjust: (inout FakeHost.Options) -> Void = { _ in }) async throws -> (FakeHost, ComputerConnection) {
+        var options = Self.options()
+        adjust(&options)
+        let host = FakeHost(options: options)
         let model = Self.model(host: host)
         let flow = Self.pair(model, code: "7K4Q9MXD2HTR")
         #expect(await eventually { if case .paired = flow.phase { true } else { false } })
@@ -177,9 +179,22 @@ struct FakeHostTests {
         #expect(host.pushRegistration == nil)
     }
 
-    @Test("a new workspace where there were none: Workspace 1 keeps the rows, the new one comes to the front")
+    @Test("only the computer turns workspaces and activities on: off, a new one is refused in words")
+    func featuresOff() async throws {
+        let (_, connection) = try await Self.online { $0.activities = false }
+        #expect(connection.features == HostFeatures(workspacesEverywhere: false, activities: false))
+        await #expect(throws: RequestError.host(code: .invalid, message: "Workspaces are off in this project. Turn them on in Atelier on this computer.")) {
+            try await connection.createWorkspace(in: "p-relay")
+        }
+        await #expect(throws: RequestError.host(code: .invalid, message: "Activities are off. Turn them on in Atelier on this computer.")) {
+            try await connection.createActivity(in: "p-aurora", workspace: "w-main")
+        }
+        #expect(connection.layouts["p-relay"] == nil)
+    }
+
+    @Test("Workspaces in every project: a new workspace where there were none, Workspace 1 keeps the rows, the new one comes to the front")
     func newWorkspace() async throws {
-        let (_, connection) = try await Self.online()
+        let (_, connection) = try await Self.online { $0.workspacesEverywhere = true }
         #expect(connection.layouts["p-relay"] == nil)
         let id = try await connection.createWorkspace(in: "p-relay")
         // The answer comes first; the layout follows, as the real host's does.

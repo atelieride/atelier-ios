@@ -13,6 +13,8 @@ struct ProjectHeadRow: View {
     let dot: GroupDot?
     let folded: Bool
     let canCreate: Bool
+    /// Atelier has workspaces on in this project (only the computer turns them on).
+    let canNewWorkspace: Bool
     let toggle: () -> Void
     let newSession: () -> Void
     let newTerminal: () -> Void
@@ -66,7 +68,7 @@ struct ProjectHeadRow: View {
 
     private var items: NewItems {
         NewItems(newSession: newSession, newTerminal: newTerminal,
-                 newPlace: ("New Workspace…", "square.on.square", newWorkspace))
+                 newPlace: canNewWorkspace ? ("New Workspace…", "square.on.square", newWorkspace) : nil)
     }
 
     private var accessibilityLabel: String {
@@ -84,6 +86,8 @@ struct WorkspaceHeadRow: View {
     let canCreate: Bool
     /// False for the project's last workspace, which stays.
     let canClose: Bool
+    /// Atelier has activities on (only the computer turns them on).
+    let canNewActivity: Bool
     let toggle: () -> Void
     let newSession: () -> Void
     let newTerminal: () -> Void
@@ -149,7 +153,7 @@ struct WorkspaceHeadRow: View {
 
     private var items: NewItems {
         NewItems(newSession: newSession, newTerminal: newTerminal,
-                 newPlace: ("New Activity…", "rectangle.stack", newActivity))
+                 newPlace: canNewActivity ? ("New Activity…", "rectangle.stack", newActivity) : nil)
     }
 
     private var accessibilityLabel: String {

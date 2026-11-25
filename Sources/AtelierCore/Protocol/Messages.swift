@@ -5,7 +5,8 @@ import Foundation
 public enum HostMessage: Sendable, Equatable {
     case welcome(host: HostInfo, room: String?)
     case denied(DenialReason)
-    case state(projects: [Project], sessions: [Session], resumables: [Resumable])
+    /// `features`: nil from a computer older than them.
+    case state(projects: [Project], sessions: [Session], resumables: [Resumable], features: HostFeatures? = nil)
     /// A project's sidebar arrangement; nil while Atelier has never shown it with iPhone access on.
     case layout(project: String, layout: Layout?)
     case usage(accounts: [Account])
@@ -72,7 +73,7 @@ public enum HostMessage: Sendable, Equatable {
 extension HostMessage: Decodable {
     private enum Key: String, CodingKey {
         case t, host, room, reason, projects, sessions, resumables, project, layout, accounts, id, cols, rows, data,
-             rid, code, message
+             rid, code, message, features
     }
 
     public init(from decoder: any Decoder) throws {
@@ -87,7 +88,8 @@ extension HostMessage: Decodable {
         case "state":
             self = .state(projects: try c.decode([Project].self, forKey: .projects),
                           sessions: try c.decode([Session].self, forKey: .sessions),
-                          resumables: (try? c.decodeIfPresent(Lossy<Resumable>.self, forKey: .resumables))?.items ?? [])
+                          resumables: (try? c.decodeIfPresent(Lossy<Resumable>.self, forKey: .resumables))?.items ?? [],
+                          features: try? c.decodeIfPresent(HostFeatures.self, forKey: .features))
         case "layout":
             // A layout this version can't read at all counts as none: the project shows as one group.
             self = .layout(project: try c.decode(String.self, forKey: .project),
@@ -135,10 +137,10 @@ public enum DeviceMessage: Sendable, Equatable {
     case dismiss(rid: Int, id: String)
     /// nil unregisters this device.
     case push(rid: Int, registration: PushRegistration?)
-    /// A new workspace in a project, turning workspaces on there when they were off; nil (or blank) takes Atelier's
-    /// default name ("Workspace N").
+    /// A new workspace in a project, only where Atelier has workspaces on; nil (or blank) takes Atelier's default name
+    /// ("Workspace N").
     case workspace(rid: Int, project: String, name: String? = nil)
-    /// A new activity in a workspace, turning activities on when they were off; nil (or blank) takes "New activity".
+    /// A new activity in a workspace, only while Atelier has activities on; nil (or blank) takes "New activity".
     case activity(rid: Int, project: String, workspace: String, name: String? = nil)
     /// Renames a workspace or an activity (1…60 characters).
     case renamePlace(rid: Int, project: String, place: String, name: String)

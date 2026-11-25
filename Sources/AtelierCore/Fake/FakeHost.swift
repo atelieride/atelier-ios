@@ -31,6 +31,9 @@ public final class FakeHost {
         public var fullScreenClaude = false
         /// A wake-up and an account's limits fall due seconds after the start (`FakeWorld`'s `dueSoon`).
         public var dueSoon = false
+        /// The "Mac"'s switches: Workspaces in every project, Activities inside workspaces. Only it turns them on.
+        public var workspacesEverywhere = false
+        public var activities = true
         public init() {}
     }
 
@@ -96,6 +99,7 @@ public final class FakeHost {
         let projects: [Project]
         let sessions: [Session]
         let resumables: [Resumable]
+        let features: HostFeatures
     }
 
     private struct LayoutPayload: Encodable {
@@ -124,7 +128,10 @@ public final class FakeHost {
         return String(decoding: try! encoder.encode(value), as: UTF8.self)
     }
 
-    var stateJSON: String { Self.encode(StatePayload(projects: projects, sessions: sessions, resumables: resumables)) }
+    var stateJSON: String {
+        let features = HostFeatures(workspacesEverywhere: options.workspacesEverywhere, activities: options.activities)
+        return Self.encode(StatePayload(projects: projects, sessions: sessions, resumables: resumables, features: features))
+    }
 
     /// What follows the first `state`: each project's layout, then (`usageJSON`) the accounts' usage.
     var layoutsJSON: [String] {
@@ -403,14 +410,18 @@ public final class FakeHost {
 
     // MARK: Workspaces and activities
 
-    /// New Workspace, as Atelier's does: workspaces turn on first when they were off, the new one comes to the front.
+    /// New Workspace, as Atelier's does: only where workspaces are on; with Workspaces in every project, a project
+    /// still without them gets them first (as its window does when it opens), the new one comes to the front.
     private func newWorkspace(_ message: [String: Any], rid: Int, link: FakeHostLink) {
         guard let project = message["project"] as? String, projects.contains(where: { $0.id == project }) else {
             return refuse(rid, "not-found", "No such project.", link)
         }
         var layout = layouts[project] ?? Layout()
-        var workspaces = layout.workspaces.flatMap { $0.places.contains { $0.parent == nil } ? $0 : nil }
-            ?? turnOnWorkspaces(project)
+        let current = layout.workspaces.flatMap { $0.places.contains { $0.parent == nil } ? $0 : nil }
+        guard current != nil || options.workspacesEverywhere else {
+            return refuse(rid, "invalid", "Workspaces are off in this project. Turn them on in Atelier on this computer.", link)
+        }
+        var workspaces = current ?? turnOnWorkspaces(project)
         let count = workspaces.places.filter { $0.parent == nil }.count
         guard count < Self.maxWorkspaces else {
             return refuse(rid, "invalid", "This project has \(Self.maxWorkspaces) workspaces already.", link)
@@ -424,24 +435,27 @@ public final class FakeHost {
         changed(project, layout, reply: ["t": "created", "rid": rid, "id": id], link: link)
     }
 
-    /// Workspaces turned on in a project: one, "Workspace 1", holding every row the project has.
+    /// Workspaces on in a project that had none: one, "Workspace 1", holding every row the project has.
     private func turnOnWorkspaces(_ project: String) -> Layout.Workspaces {
         nextPlace += 1
         let id = "w-new-\(nextPlace)"
         let rows = sessions.filter { $0.project == project }.map(\.id)
             + resumables.filter { $0.project == project }.map(\.id)
-        return Layout.Workspaces(active: id, activities: true,
+        return Layout.Workspaces(active: id, activities: options.activities,
                                  places: [Layout.Place(id: id, name: "Workspace 1", color: 1)],
                                  members: Dictionary(rows.map { ($0, id) }, uniquingKeysWith: { first, _ in first }))
     }
 
-    /// New Activity, as Atelier's does: activities turn on, the new one (folded, in a color of its own) comes last
-    /// among its workspace's and to the front, and its workspace opens to show it.
+    /// New Activity, as Atelier's does: only while activities are on; the new one (folded, in a color of its own) comes
+    /// last among its workspace's and to the front, and its workspace opens to show it.
     private func newActivity(_ message: [String: Any], rid: Int, link: FakeHostLink) {
         guard let project = message["project"] as? String, var layout = layouts[project],
               var workspaces = layout.workspaces, let parent = message["workspace"] as? String,
               let index = workspaces.places.firstIndex(where: { $0.id == parent && $0.parent == nil }) else {
             return refuse(rid, "not-found", "No such workspace.", link)
+        }
+        guard options.activities else {
+            return refuse(rid, "invalid", "Activities are off. Turn them on in Atelier on this computer.", link)
         }
         let siblings = workspaces.places.filter { $0.parent == parent }
         guard siblings.count < Self.maxActivities else {
@@ -455,7 +469,6 @@ public final class FakeHost {
         workspaces.places.insert(Layout.Place(id: id, name: name, color: color, parent: parent, open: false),
                                  at: last + 1)
         workspaces.places[index].open = true
-        workspaces.activities = true
         workspaces.active = id
         layout.workspaces = workspaces
         changed(project, layout, reply: ["t": "created", "rid": rid, "id": id], link: link)

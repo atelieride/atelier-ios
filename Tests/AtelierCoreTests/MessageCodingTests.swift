@@ -43,7 +43,7 @@ struct MessageCodingTests {
             {"id":"t2","project":"p1","title":"zsh","claude":false,"state":"idle","createdAt":1763800000001.5}
          ]}
         """#
-        guard case .state(let projects, let sessions, let resumables) = try Self.decode(json) else {
+        guard case .state(let projects, let sessions, let resumables, _) = try Self.decode(json) else {
             Issue.record("not a state message")
             return
         }
@@ -90,12 +90,33 @@ struct MessageCodingTests {
          "sessions":[{"id":"s","project":"p","title":"t","claude":true,"state":"dreaming","createdAt":1,"tokens":5}],
          "devices":[]}
         """#
-        guard case .state(let projects, let sessions, _) = try Self.decode(json) else {
+        guard case .state(let projects, let sessions, _, _) = try Self.decode(json) else {
             Issue.record("not a state message")
             return
         }
         #expect(projects[0].color == nil, "a color outside 1…8 is no color")
         #expect(sessions[0].state == .unknown("dreaming"))
+    }
+
+    @Test("state: Atelier's switches for workspaces and activities; none from an older computer")
+    func stateFeatures() throws {
+        let json = #"{"t":"state","projects":[],"sessions":[],"features":{"workspacesEverywhere":true,"activities":false}}"#
+        guard case .state(_, _, _, let features) = try Self.decode(json) else {
+            Issue.record("not a state message")
+            return
+        }
+        #expect(features == HostFeatures(workspacesEverywhere: true, activities: false))
+        guard case .state(_, _, _, let none) = try Self.decode(#"{"t":"state","projects":[],"sessions":[]}"#) else {
+            Issue.record("not a state message")
+            return
+        }
+        #expect(none == nil, "an older computer sends no switches")
+        let partial = #"{"t":"state","projects":[],"sessions":[],"features":{"activities":true,"later":1}}"#
+        guard case .state(_, _, _, let some) = try Self.decode(partial) else {
+            Issue.record("not a state message")
+            return
+        }
+        #expect(some == HostFeatures(workspacesEverywhere: false, activities: true), "a missing switch is off")
     }
 
     @Test("malformed messages throw", arguments: [
@@ -215,7 +236,7 @@ struct MessageCodingTests {
            "lastMessageAt":1795200000000,"account":"a-work"}
         ]}
         """#
-        guard case .state(_, let sessions, let resumables) = try Self.decode(json) else {
+        guard case .state(_, let sessions, let resumables, _) = try Self.decode(json) else {
             Issue.record("not a state message")
             return
         }
@@ -262,7 +283,7 @@ struct MessageCodingTests {
           {"id":"t4","project":"p","title":"d","state":"running","contextPct":140,"work":{"shells":-1,"tasks":3}}
         ],"resumables":[{"id":"r1"},{"id":"r2","project":"p","title":"ok","endedAt":5}]}
         """#
-        guard case .state(_, let sessions, let resumables) = try Self.decode(json) else {
+        guard case .state(_, let sessions, let resumables, _) = try Self.decode(json) else {
             Issue.record("not a state message")
             return
         }

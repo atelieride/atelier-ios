@@ -256,12 +256,13 @@ public final class ComputerConnection: Identifiable {
         switch message {
         case .welcome(let host, _):
             welcomed(host)
-        case .state(let projects, let sessions, let resumables):
+        case .state(let projects, let sessions, let resumables, let features):
             tracker.update(sessions, now: now())
             sectionEntries = tracker.entries
             self.projects = projects
             self.sessions = sessions
             self.resumables = resumables
+            self.features = features
             hasState = true
             hasFreshState = true
         case .layout(let project, let layout):
@@ -429,16 +430,16 @@ public final class ComputerConnection: Identifiable {
 
     // MARK: Workspaces and activities
 
-    /// A new workspace in a project, as Atelier's New Workspace does there (turning workspaces on when they were off);
-    /// returns its id. A blank name takes Atelier's default. The project's next `layout` shows it.
+    /// A new workspace in a project, as Atelier's New Workspace does there (refused where workspaces are off: only the
+    /// computer turns them on); returns its id. A blank name takes Atelier's default. The project's next `layout` shows it.
     public func createWorkspace(in project: String, name: String? = nil) async throws -> String {
         let reply = try await request { .workspace(rid: $0, project: project, name: name) }
         guard case .created(let id) = reply else { throw RequestError.unexpectedReply }
         return id
     }
 
-    /// A new activity in a workspace, as Atelier's New Activity does (turning activities on when they were off);
-    /// returns its id. A blank name takes "New activity".
+    /// A new activity in a workspace, as Atelier's New Activity does (refused while activities are off: only the
+    /// computer turns them on); returns its id. A blank name takes "New activity".
     public func createActivity(in project: String, workspace: String, name: String? = nil) async throws -> String {
         let reply = try await request { .activity(rid: $0, project: project, workspace: workspace, name: name) }
         guard case .created(let id) = reply else { throw RequestError.unexpectedReply }
@@ -481,10 +482,23 @@ public final class ComputerConnection: Identifiable {
 
     // MARK: Arrangement
 
+    /// Atelier's switches for what this device may use; nil until a state names them (or from an older computer).
+    public private(set) var features: HostFeatures?
+
+    /// Whether to offer New Workspace in a project: only where Atelier has workspaces on.
+    public func offersWorkspace(in project: Project) -> Bool {
+        NewPlace.offersWorkspace(layouts[project.id], features: features)
+    }
+
+    /// Whether to offer New Activity in a project's workspaces: only while Atelier has activities on.
+    public func offersActivity(in project: Project) -> Bool {
+        NewPlace.offersActivity(layouts[project.id], features: features)
+    }
+
     /// A project's rows as Atelier's sidebar arranges them.
     public func arrangement(for project: Project) -> ProjectArrangement {
         SidebarArrangement.arrange(project: project, layout: layouts[project.id], sessions: sessions,
-                                   resumables: resumables, entered: sectionEntries)
+                                   resumables: resumables, entered: sectionEntries, features: features)
     }
 
     /// The account a session or resumable runs as: its own when named and known, else the default one.

@@ -102,19 +102,9 @@ struct PlaceNameSheet: View {
     /// A rename needs a name; a new place takes Atelier's default without one.
     private var canSend: Bool { !sending && (!isRename || !trimmed.isEmpty) }
 
-    /// What else happens on the computer.
+    /// What else happens on the computer (it never turns a feature on for this device).
     private var notes: [String] {
-        var notes: [String] = []
-        switch naming.purpose {
-        case .newWorkspace where NewPlace.turnsWorkspacesOn(layout):
-            notes.append("Workspaces turn on in \(naming.project.name). What's there now stays together in Workspace 1.")
-        case .newActivity where layout?.workspaces?.activities == false:
-            notes.append("Activities turn on in Atelier.")
-        default:
-            break
-        }
-        if !naming.project.open { notes.append("Its window opens on \(computer).") }
-        return notes
+        naming.project.open ? [] : ["Its window opens on \(computer)."]
     }
 
     var body: some View {

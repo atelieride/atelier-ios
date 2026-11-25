@@ -34,9 +34,9 @@ struct SidebarArrangementTests {
     }
 
     static func arrange(_ layout: Layout?, _ sessions: [Session], _ resumables: [Resumable] = [],
-                        entered: [String: SectionTracker.Entry]? = nil) -> ProjectArrangement {
+                        entered: [String: SectionTracker.Entry]? = nil, features: HostFeatures? = nil) -> ProjectArrangement {
         SidebarArrangement.arrange(project: project, layout: layout, sessions: sessions, resumables: resumables,
-                                   entered: entered ?? seen(sessions))
+                                   entered: entered ?? seen(sessions), features: features)
     }
 
     /// Each section as "kind: ids".
@@ -380,6 +380,43 @@ struct SidebarArrangementTests {
         #expect(NewPlace.turnsWorkspacesOn(Layout(workspaces: Layout.Workspaces(active: "", activities: true, places: []))))
         #expect(!NewPlace.turnsWorkspacesOn(Self.workspaces(members: [:])))
         #expect(NewPlace.activityName == "New activity")
+    }
+
+    @Test("New Workspace only where Atelier has workspaces on, New Activity only while it has activities on")
+    func offers() {
+        let off = Layout()
+        let on = Self.workspaces(activities: true, members: [:])
+        let parked = Self.workspaces(activities: false, members: [:])
+        let none = HostFeatures(workspacesEverywhere: false, activities: false)
+        let everywhere = HostFeatures(workspacesEverywhere: true, activities: false)
+        let activities = HostFeatures(workspacesEverywhere: false, activities: true)
+        #expect(!NewPlace.offersWorkspace(nil, features: none), "a project never shown: off")
+        #expect(!NewPlace.offersWorkspace(off, features: none))
+        #expect(NewPlace.offersWorkspace(on, features: none))
+        #expect(NewPlace.offersWorkspace(nil, features: everywhere))
+        #expect(NewPlace.offersWorkspace(off, features: everywhere), "in every project, its window closed since")
+        // An older computer sends no switches: the layout says.
+        #expect(!NewPlace.offersWorkspace(off, features: nil))
+        #expect(NewPlace.offersWorkspace(on, features: nil))
+        // Activities: the switch, over a layout that may be older; never without a workspace.
+        #expect(!NewPlace.offersActivity(on, features: none))
+        #expect(NewPlace.offersActivity(parked, features: activities))
+        #expect(!NewPlace.offersActivity(off, features: HostFeatures(workspacesEverywhere: true, activities: true)))
+        #expect(NewPlace.offersActivity(on, features: nil))
+        #expect(!NewPlace.offersActivity(parked, features: nil))
+    }
+
+    @Test("activities show as Atelier's switch says, over a layout kept from before it changed")
+    func activitiesFollowTheSwitch() {
+        let sessions = [Self.claude("s1", .working)]
+        let layout = Self.workspaces(activities: true, members: ["s1": "a1"])
+        let off = Self.arrange(layout, sessions, features: HostFeatures(workspacesEverywhere: false, activities: false))
+        #expect(off.groups[1].activities.isEmpty)
+        #expect(Self.outline(off.groups[1]) == ["working: s1"])
+        let on = Self.arrange(Self.workspaces(activities: false, members: ["s1": "a1"]), sessions,
+                              features: HostFeatures(workspacesEverywhere: false, activities: true))
+        #expect(on.groups[1].activities.map(\.id) == ["a1", "a2"])
+        #expect(Self.arrange(layout, sessions).groups[1].activities.map(\.id) == ["a1", "a2"], "no switches: the layout says")
     }
 
     @Test("a new place's color, by Atelier's rules: one nobody wears, never its workspace's own")

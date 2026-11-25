@@ -72,7 +72,21 @@ public enum NewPlace {
         "Workspace \(max(workspaces(layout).count, 1) + 1)"
     }
 
-    /// Whether a new workspace in a project with this layout turns workspaces on there first.
+    /// Whether this device offers New Workspace in a project with this layout: only where Atelier has workspaces on,
+    /// in that project (its layout has one) or in every project. The device never turns them on.
+    public static func offersWorkspace(_ layout: Layout?, features: HostFeatures?) -> Bool {
+        !workspaces(layout).isEmpty || features?.workspacesEverywhere == true
+    }
+
+    /// Whether this device offers New Activity in the workspaces of a project with this layout: only while Atelier has
+    /// activities on (its switch, over a layout that may be older; an older computer sends none: the layout says).
+    public static func offersActivity(_ layout: Layout?, features: HostFeatures?) -> Bool {
+        guard !workspaces(layout).isEmpty else { return false }
+        return features?.activities ?? layout?.workspaces?.activities ?? false
+    }
+
+    /// Whether a new workspace in a project with this layout comes after the "Workspace 1" that holds its rows: its
+    /// layout has no workspace yet (Workspaces in every project, its window not shown since that went on).
     public static func turnsWorkspacesOn(_ layout: Layout?) -> Bool {
         workspaces(layout).isEmpty
     }

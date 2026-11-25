@@ -463,6 +463,29 @@ public struct Resumable: Codable, Sendable, Hashable, Identifiable {
     }
 }
 
+/// Atelier's switches for what this device may use (protocol §6.1 Features). They are turned on and off only on the
+/// computer: the device offers New Workspace and New Activity only where they are on.
+public struct HostFeatures: Codable, Sendable, Hashable {
+    /// Workspaces in every project.
+    public var workspacesEverywhere: Bool
+    /// Activities inside workspaces: one switch for every project.
+    public var activities: Bool
+
+    public init(workspacesEverywhere: Bool = false, activities: Bool = false) {
+        self.workspacesEverywhere = workspacesEverywhere
+        self.activities = activities
+    }
+
+    private enum CodingKeys: String, CodingKey { case workspacesEverywhere, activities }
+
+    /// A switch missing (or of a type this version doesn't read) is off.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        workspacesEverywhere = (try? c.decodeIfPresent(Bool.self, forKey: .workspacesEverywhere)) ?? false
+        activities = (try? c.decodeIfPresent(Bool.self, forKey: .activities)) ?? false
+    }
+}
+
 /// How a project's sidebar is arranged, as its window last showed it (protocol §6.1 `layout`, §6.5).
 public struct Layout: Codable, Sendable, Hashable {
     public struct Order: Codable, Sendable, Hashable {

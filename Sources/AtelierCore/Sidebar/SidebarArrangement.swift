@@ -153,10 +153,12 @@ public struct ProjectArrangement: Hashable, Sendable {
 /// The grouping of protocol §6.5, from `layout`, `sessions` and `resumables`. Pure: the views only draw it.
 public enum SidebarArrangement {
     /// `entered`: when each session entered its section (`SectionTracker`). Rows of other projects are ignored, and
-    /// so are ids in `layout` that no longer exist.
+    /// so are ids in `layout` that no longer exist. `features`: Atelier's switches (nil from an older computer).
     public static func arrange(project: Project, layout: Layout?, sessions: [Session], resumables: [Resumable],
-                               entered: [String: SectionTracker.Entry]) -> ProjectArrangement {
-        let layout = layout ?? Layout()
+                               entered: [String: SectionTracker.Entry], features: HostFeatures? = nil) -> ProjectArrangement {
+        var layout = layout ?? Layout()
+        // Activities show as Atelier's switch says now, over a layout its window sent before that changed.
+        if let features { layout.workspaces?.activities = features.activities }
         let rows = sessions.filter { $0.project == project.id }
         let resumes = resumables.filter { $0.project == project.id }
         let builder = Builder(layout: layout, entered: entered)
