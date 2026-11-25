@@ -79,16 +79,20 @@ public enum Markdown {
                 flushList()
                 let indent = line.prefix { $0 == " " }.count
                 var body: [String] = []
+                var closed = false
                 i += 1
                 while i < lines.count {
                     let candidate = lines[i].trimmingCharacters(in: .whitespaces)
                     if isFenceClose(candidate, character: fence.character, length: fence.length) {
                         i += 1
+                        closed = true
                         break
                     }
                     body.append(dropIndent(lines[i], upTo: indent))
                     i += 1
                 }
+                // Input ending in a newline leaves one empty line that is not code.
+                if !closed, body.last == "" { body.removeLast() }
                 blocks.append(.code(language: fence.language, text: body.joined(separator: "\n")))
                 continue
             }
@@ -224,13 +228,23 @@ public enum Markdown {
         guard rest.first == " " else { return nil }
         var text = rest.trimmingCharacters(in: .whitespaces)
         // The optional closing run of #.
-        while text.hasSuffix("#") { text.removeLast() }
+        // It counts only after a space (or when the text is nothing but #s): "Using C#" keeps its #.
+        let run = text.reversed().prefix { $0 == "#" }.count
+        if run > 0 {
+            let before = text.dropLast(run)
+            if before.isEmpty || before.last == " " || before.last == "\t" { text = String(before) }
+        }
         return (level, text.trimmingCharacters(in: .whitespaces))
     }
 
     private static func listItem(_ line: String) -> (ordered: Bool, item: ListItem)? {
-        let indent = line.prefix { $0 == " " }.count
-        let rest = line.dropFirst(indent)
+        // A tab counts as four spaces of indent.
+        var indent = 0
+        var rest = Substring(line)
+        while let first = rest.first, first == " " || first == "\t" {
+            indent += first == "\t" ? 4 : 1
+            rest = rest.dropFirst()
+        }
         var marker = ""
         var ordered = false
         var after = rest

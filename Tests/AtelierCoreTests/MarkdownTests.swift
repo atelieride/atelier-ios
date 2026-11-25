@@ -16,6 +16,38 @@ struct MarkdownTests {
         #expect(Markdown.blocks("#nospace") == [.paragraph("#nospace")])
     }
 
+    @Test func aHeadingKeepsItsOwnHash() {
+        #expect(Markdown.blocks("## Using C#") == [.heading(level: 2, text: "Using C#")])
+        #expect(Markdown.blocks("# F#") == [.heading(level: 1, text: "F#")])
+        #expect(Markdown.blocks("## Plan ##") == [.heading(level: 2, text: "Plan")])
+    }
+
+    @Test func aBlankLineKeepsAListOpen() {
+        #expect(
+            Markdown.blocks("1. a\n\n2. b") == [.list(ordered: true, items: [item("1.", 0, "a"), item("2.", 0, "b")])])
+        #expect(
+            Markdown.blocks("- a\n\nb") == [.list(ordered: false, items: [item("•", 0, "a")]), .paragraph("b")])
+    }
+
+    @Test func switchingListTypeStartsANewList() {
+        #expect(
+            Markdown.blocks("- a\n1. b") == [
+                .list(ordered: false, items: [item("•", 0, "a")]),
+                .list(ordered: true, items: [item("1.", 0, "b")]),
+            ])
+        #expect(
+            Markdown.blocks("- a\n  1. b") == [.list(ordered: false, items: [item("•", 0, "a"), item("1.", 1, "b")])])
+    }
+
+    @Test func aTabIsFourSpacesOfIndent() {
+        #expect(
+            Markdown.blocks("- a\n\t- b") == [.list(ordered: false, items: [item("•", 0, "a"), item("•", 2, "b")])])
+    }
+
+    @Test func anUnclosedFenceDropsTheTrailingNewline() {
+        #expect(Markdown.blocks("```\nx\n") == [.code(language: nil, text: "x")])
+    }
+
     @Test func listAfterAParagraph() {
         #expect(
             Markdown.blocks("The fix:\n1. share one refresh;\n2. accept the old token.") == [
