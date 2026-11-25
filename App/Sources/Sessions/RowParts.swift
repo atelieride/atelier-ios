@@ -52,23 +52,15 @@ struct SessionAvatar: View {
             }
             .overlay {
                 if let ring {
-                    Group {
-                        if quiet {
-                            RoundedRectangle(cornerRadius: ringRadius, style: .continuous)
-                                .strokeBorder(ring, lineWidth: ringLine)
-                                .padding(-ringOut)
-                        } else {
-                            RoundedRectangle(cornerRadius: ringRadius, style: .continuous)
-                                .strokeBorder(ring, lineWidth: ringLine)
-                                .padding(-ringOut)
-                                .shadow(color: ring.opacity(0.55), radius: 5)
+                    RoundedRectangle(cornerRadius: ringRadius, style: .continuous)
+                        .strokeBorder(ring, lineWidth: ringLine)
+                        .padding(-ringOut)
+                        .modifier(RingGlow(color: quiet ? nil : ring))
+                        .phaseAnimator(Self.breath, trigger: breaths) { ring, opacity in
+                            ring.opacity(opacity)
+                        } animation: { _ in
+                            Motion.inOut(StateCueTiming.breath)
                         }
-                    }
-                    .phaseAnimator(Self.breath, trigger: breaths) { ring, opacity in
-                        ring.opacity(opacity)
-                    } animation: { _ in
-                        .easeInOut(duration: Motion.seconds(StateCueTiming.breath))
-                    }
                 }
             }
             .overlay {
@@ -101,6 +93,19 @@ struct SessionAvatar: View {
     private func breathe() {
         guard !reduced else { return }
         breaths += 1
+    }
+}
+
+/// The glow of an avatar's ring outside the sidebar's rows; none for `nil` (no shadow pass at all).
+private struct RingGlow: ViewModifier {
+    let color: Color?
+
+    func body(content: Content) -> some View {
+        if let color {
+            content.shadow(color: color.opacity(0.55), radius: 5)
+        } else {
+            content
+        }
     }
 }
 

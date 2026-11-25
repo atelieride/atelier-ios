@@ -268,6 +268,9 @@ final class Router {
     @ObservationIgnored var starting: AtelierLink?
     /// The explanation before asking for notification permission, after the first pairing.
     var notificationIntro = false
+    /// Something lies over the sessions and their terminals: a sheet, pairing another computer, the notifications'
+    /// explanation, or the lock. State cues wait for it to go.
+    var coversSessions: Bool { sheet != nil || pairingAnother || notificationIntro || lock?.isLocked == true }
     /// Groups the person folded or opened on this device, by computer, project and place; the others start as the
     /// layout says.
     var folds: [String: Bool] = [:]

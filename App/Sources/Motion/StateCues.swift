@@ -19,6 +19,8 @@ enum StateCueTiming {
     static let breath: Double = 1100
     static let breaths = 2
     static let breathLow: Double = 0.3
+    /// Where a state dot stands for the avatar (the session bar on a phone), each of its two breaths is one pulse.
+    static let dotPulse: Double = 1600
     /// Under Reduce Motion: the colours' dissolve.
     static let dissolve: Double = 240
 
@@ -26,13 +28,18 @@ enum StateCueTiming {
     static let ringFadeStart = waveDelay + ringDraw + ringHold
     static let ringEnd = ringFadeStart + ringFade
 
-    /// From the cue's start to its last beat.
-    static func length(_ cue: PlayingCue) -> Double {
+    /// From the cue's start to its last beat; `onDot`: a state dot breathes instead of an avatar's ring.
+    static func length(_ cue: PlayingCue, onDot: Bool = false) -> Double {
         if cue.reduced { return dissolve }
         return switch cue.cue {
         case .done: max(waveEnd, ringEnd)
-        case .waiting: breath * 2 * Double(breaths)
+        case .waiting: onDot ? dotPulse * Double(breaths) : breath * 2 * Double(breaths)
         }
+    }
+
+    /// From the cue's start to its first movement: a finished session's wave and ring wait for the row's move.
+    static func lead(_ cue: PlayingCue) -> Double {
+        cue.waves ? waveDelay : 0
     }
 }
 
@@ -51,9 +58,9 @@ struct PlayingCue: Equatable {
 
 /// The state cues the selected computer's sessions owe, kept until each is seen. One book for the list's rows, one
 /// for the session bar: a session finishing under its open terminal gets the bar's wave then, and its row's when the
-/// list is back. A change is live only while the app is in front and the connection has stayed up since the last
-/// state: the first state after a reconnect (back from the background, the computer back) holds what changed meanwhile,
-/// and is recorded silently.
+/// list is back. Only changes seen as they happened owe cues, and show their rows' moves (`LiveChanges`): with the app
+/// in front, in the same online period as the state before; a short absence records what changed silently and keeps
+/// the cues still owed for the rest.
 @MainActor
 @Observable
 final class StateCues {
@@ -61,12 +68,11 @@ final class StateCues {
 
     @ObservationIgnored private var rows = CueBook()
     @ObservationIgnored private var bars = CueBook()
+    @ObservationIgnored private var changes = LiveChanges()
     @ObservationIgnored private weak var connection: ComputerConnection?
     @ObservationIgnored private var active = false
-    /// The sessions last recorded.
-    @ObservationIgnored private var seen: [Session]?
-    /// When the connection had last stopped being online, as of its last state recorded since.
-    @ObservationIgnored private var leftOnline: Date?
+    /// The sessions the last change moved to another section, if it was seen as it happened.
+    @ObservationIgnored private var moves: [String: SessionSection] = [:]
 
     /// Records the connection's sessions; `active`: the app is in front.
     func observe(_ connection: ComputerConnection, active: Bool) {
@@ -74,9 +80,9 @@ final class StateCues {
             // Another computer: its sessions are new to the books.
             rows = CueBook()
             bars = CueBook()
+            changes = LiveChanges()
+            moves = [:]
             self.connection = connection
-            seen = nil
-            leftOnline = connection.leftOnlineAt
         }
         self.active = active
         sync()
@@ -89,21 +95,24 @@ final class StateCues {
         return viewer == .row ? rows.take(id, at: Date()) : bars.take(id, at: Date())
     }
 
+    /// Whether the session's move to `section` was seen as it happened, for its row to show it. Asked while the row
+    /// is drawn, so it catches up with the connection first too.
+    func movedLive(_ id: String, to section: SessionSection) -> Bool {
+        sync()
+        return moves[id] == section
+    }
+
     private func sync() {
         guard let connection else { return }
         let sessions = connection.sessions
-        if sessions != seen {
-            seen = sessions
-            let live = active && connection.leftOnlineAt == leftOnline
-            rows.observe(sessions, at: Date(), active: live)
-            bars.observe(sessions, at: Date(), active: live)
-        }
-        // Once a state of the current connection has come, the changes after it are seen as they happen.
-        if connection.status == .online, connection.hasFreshState { leftOnline = connection.leftOnlineAt }
+        guard let change = changes.update(sessions, period: connection.statePeriod, active: active) else { return }
+        rows.observe(sessions, at: Date(), active: change.live)
+        bars.observe(sessions, at: Date(), active: change.live)
+        moves = change.moves
     }
 }
 
-/// Feeds the state cues the selected computer's sessions as they change, the connection's comings and goings, and
+/// Feeds the state cues the selected computer's sessions as they change, the online period of its states, and
 /// whether the app is in front. Draws nothing.
 struct StateCuesFeed: View {
     let cues: StateCues
@@ -115,8 +124,7 @@ struct StateCuesFeed: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .onChange(of: connection?.sessions, initial: true) { feed() }
-            .onChange(of: connection?.hasFreshState) { feed() }
-            .onChange(of: connection?.status == .online) { feed() }
+            .onChange(of: connection?.statePeriod) { feed() }
             .onChange(of: phase) { feed() }
     }
 
@@ -134,12 +142,16 @@ struct StateCueStage: ViewModifier {
     let id: String
     let state: SessionState
     let viewer: StateCues.Viewer
-    /// On a screen in front: the list not covered by a terminal; the bar whenever it is there.
+    /// Seen: the list not covered by a terminal, a sheet or the lock; the bar unless a sheet or the lock covers it.
     let inSight: Bool
+    /// A state dot breathes instead of an avatar's ring (the session bar on a phone).
+    var onDot = false
     @Binding var playing: PlayingCue?
     @Environment(StateCues.self) private var cues: StateCues?
     @Environment(\.motionReduced) private var reduced
     @State private var appeared = false
+    /// `inSight` as of now, for a claim decided a turn later.
+    @State private var sight = false
 
     func body(content: Content) -> some View {
         content
@@ -155,6 +167,7 @@ struct StateCueStage: ViewModifier {
             }
             .onAppear {
                 appeared = true
+                sight = inSight
                 claim(changed: false)
             }
             .onDisappear {
@@ -162,21 +175,33 @@ struct StateCueStage: ViewModifier {
                 playing = nil
             }
             .onChange(of: state) { claim(changed: true) }
-            .onChange(of: inSight) { claim(changed: false) }
+            .onChange(of: inSight) { _, now in
+                sight = now
+                claim(changed: false)
+            }
     }
 
     /// A state change plays its cue; coming into sight, a row plays what it was owed, the bar drops it. Under Reduce
-    /// Motion only a change seen as it happens has colours to dissolve.
+    /// Motion only a change seen as it happens has colours to dissolve. Decided a turn later, and only if the view is
+    /// still there and in sight: one that only passes by (a row the list shows a moment while it scrolls, a screen
+    /// on its way out) leaves the cue owed.
     private func claim(changed: Bool) {
-        guard appeared, inSight, let cues, let cue = cues.take(id, for: viewer) else { return }
-        guard changed || (viewer == .row && !reduced) else { return }
-        playing = PlayingCue(cue: cue, reduced: reduced)
+        let reduced = reduced
+        Task { @MainActor in
+            guard appeared, sight, let cues, let cue = cues.take(id, for: viewer) else { return }
+            guard changed || (viewer == .row && !reduced) else { return }
+            playing = PlayingCue(cue: cue, reduced: reduced)
+        }
     }
 
-    /// The cue's beats, as one animation interval; then it is let go, unless another took its place.
+    /// The cue's beats, then it is let go, unless another took its place. Its animation interval covers what moves:
+    /// a finished session's starts once the lead-in is over.
     private func hold(_ cue: PlayingCue) async {
+        let lead = StateCueTiming.lead(cue)
+        try? await Task.sleep(for: .seconds(Motion.seconds(lead)))
+        guard !Task.isCancelled else { return }
         let interval = MotionSignposts.interval(.state)
-        try? await Task.sleep(for: .seconds(Motion.seconds(StateCueTiming.length(cue))))
+        try? await Task.sleep(for: .seconds(Motion.seconds(StateCueTiming.length(cue, onDot: onDot) - lead)))
         MotionSignposts.end(interval, .state)
         guard !Task.isCancelled, playing?.id == cue.id else { return }
         playing = nil

@@ -311,18 +311,26 @@ struct SessionRowView: View {
     let account: Account?
     let pinned: Bool
     let selection: RowSelection
-    /// The list isn't covered by a terminal: the row's cues may play.
+    /// The list is seen (no terminal, sheet or lock over it): the row's cues may play.
     let inSight: Bool
     let feedback: AnswerFeedback?
     let open: () -> Void
     let answer: (PermissionChoice) -> Void
     @Environment(\.motionReduced) private var reduced
+    @Environment(StateCues.self) private var cues: StateCues?
     @State private var cue: PlayingCue?
     /// The section the row was last placed in. The list puts a row that changes section in its new place at once
-    /// (it doesn't slide rows between sections): there it fades in, its new colours with it (under Reduce Motion as
-    /// the short dissolve).
+    /// (it doesn't slide rows between sections): seen as it happened, it fades in there, its new colours with it (under
+    /// Reduce Motion as the short dissolve). A move made while the app was away, or not in sight, just shows.
     @State private var placedIn: SessionSection?
-    @State private var fading = false
+    /// The section the row is fading in at.
+    @State private var fadingTo: SessionSection?
+
+    /// The row moved to another section in sight, as it happened: hidden from that very frame until its fade starts.
+    private var arriving: Bool {
+        guard let placedIn, placedIn != session.section, inSight else { return false }
+        return cues?.movedLive(session.id, to: session.section) ?? false
+    }
 
     /// Waiting amber, failed rose; every other state shows by its section, as on the desktop.
     private var ring: Color? {
@@ -362,21 +370,25 @@ struct SessionRowView: View {
             // The time now: the schedule's date is when it last ticked, and a redraw for another reason keeps it.
             row(now: max(context.date, Date()))
         }
-        // Hidden from the very frame it lands in another section, then faded in.
-        .opacity(placedIn == nil || placedIn == session.section ? 1 : 0)
-        .motionProbe("move", active: fading)
-        .onAppear { placedIn = session.section }
-        .onChange(of: session.section) { _, section in fadeIn(section) }
-        .modifier(StateCueStage(id: session.id, state: session.state, viewer: .row, inSight: inSight, playing: $cue))
-    }
-
-    /// The list applies the move to its cells in a pass that animates nothing: the fade starts right after it.
-    private func fadeIn(_ section: SessionSection) {
-        fading = true
-        let fade = Motion.standard(reduced ? StateCueTiming.dissolve : StateCueTiming.move)
-        Task { @MainActor in
-            withAnimation(fade) { placedIn = section } completion: { fading = false }
+        .opacity(arriving ? 0 : 1)
+        .motionProbe("move", active: fadingTo != nil)
+        // The list applies a move to its cells in a pass that animates nothing, so an animation begun there would end
+        // at once: the fade starts from a view of its own, as it appears once the row is placed.
+        .background {
+            if let section = fadingTo {
+                Color.clear
+                    .onAppear {
+                        let fade = Motion.standard(reduced ? StateCueTiming.dissolve : StateCueTiming.move)
+                        withAnimation(fade) { placedIn = section } completion: { if fadingTo == section { fadingTo = nil } }
+                    }
+                    .id(section)
+            }
         }
+        .onAppear { placedIn = session.section }
+        .onChange(of: session.section) { _, section in
+            if arriving { fadingTo = section } else { placedIn = section }
+        }
+        .modifier(StateCueStage(id: session.id, state: session.state, viewer: .row, inSight: inSight, playing: $cue))
     }
 
     private func row(now: Date) -> some View {

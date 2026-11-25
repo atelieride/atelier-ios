@@ -71,6 +71,12 @@ public final class ComputerConnection: Identifiable {
     /// Whether a `state` arrived since the current connection attempt began. Until then, after a resume or a retry,
     /// the lists are the ones kept from before, possibly older than what a notice said meanwhile.
     public private(set) var hasFreshState = false
+    /// The online period the last `state` came in; nil before any. A period starts each time the computer comes
+    /// online (its welcome), on a new link or the same one: the states of one period follow each other as things
+    /// happen, while the first state of a new one may hold what changed while the computer was out of reach.
+    public private(set) var statePeriod: Int?
+    /// Counts the computer's comings online.
+    @ObservationIgnored private var onlinePeriod = 0
     /// A short description of why the last attempt failed, while retrying.
     public private(set) var lastFailure: String?
 
@@ -265,6 +271,7 @@ public final class ComputerConnection: Identifiable {
             self.features = features
             hasState = true
             hasFreshState = true
+            if statePeriod != onlinePeriod { statePeriod = onlinePeriod }
         case .layout(let project, let layout):
             layouts[project] = layout
         case .usage(let accounts):
@@ -307,6 +314,7 @@ public final class ComputerConnection: Identifiable {
 
     private func welcomed(_ host: HostInfo) {
         status = .online
+        onlinePeriod += 1
         attempt = 0
         lastFailure = nil
         var updated = computer

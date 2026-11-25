@@ -37,7 +37,8 @@ struct TerminalScreen: View {
         VStack(spacing: 0) {
             if let session {
                 SessionBar(session: session, project: project, account: chipAccount(session.account),
-                           showsTitle: actionRail || isSplit, feedback: answer, rises: partsRise) { choice in
+                           showsTitle: actionRail || isSplit, feedback: answer, rises: partsRise,
+                           inSight: !router.coversSessions) { choice in
                     respond(session, choice)
                 }
                 .transition(.opacity)
@@ -100,7 +101,8 @@ struct TerminalScreen: View {
     private var title: some View {
         VStack(spacing: 1) {
             HStack(spacing: 7) {
-                if let session { StateDot(state: session.state, size: 8) }
+                // Steady: the session bar's dot is the one that breathes.
+                if let session { StateDot(state: session.state, size: 8, pulse: .steady) }
                 Text(session?.title ?? "Terminal")
                     .font(AuroraFont.ui(16, .semibold, relativeTo: .headline))
                     .foregroundStyle(Aurora.text)
@@ -391,8 +393,13 @@ private struct SessionBar: View {
     let feedback: AnswerFeedback?
     /// Its parts rise one after another as the screen enters.
     let rises: Bool
+    /// No sheet or lock over it: its cues may play.
+    let inSight: Bool
     let answer: (PermissionChoice) -> Void
+    @Environment(\.motionReduced) private var reduced
     @State private var cue: PlayingCue?
+    /// Each step breathes the state dot twice (where the avatar isn't shown).
+    @State private var dotBreaths = 0
 
     /// The chips past the first line: the account, mode, subagents, ports, pull request.
     private static func hasExtras(_ session: Session, account: Account?) -> Bool {
@@ -437,7 +444,7 @@ private struct SessionBar: View {
                     }
                     if let detail {
                         HStack(spacing: 6) {
-                            if !showsTitle { StateDot(state: session.state, size: 7) }
+                            if !showsTitle { StateDot(state: session.state, size: 7, pulse: .cued(dotBreaths)) }
                             Text(detail)
                                 .font(AuroraFont.ui(13.5, session.state == .waiting ? .medium : .regular,
                                                     relativeTo: .footnote))
@@ -491,9 +498,15 @@ private struct SessionBar: View {
         .overlay(alignment: .bottom) { Rectangle().fill(Aurora.line).frame(height: 1) }
         .animation(Aurora.medium, value: feedback)
         .animation(Aurora.medium, value: session.answerableWait)
+        // Under Reduce Motion a new state's colours (the dot, what it is doing) dissolve.
+        .transaction(value: session.state) { transaction in
+            if reduced { transaction.animation = Motion.standard(StateCueTiming.dissolve) }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("session-bar")
-        .modifier(StateCueStage(id: session.id, state: session.state, viewer: .bar, inSight: true, playing: $cue))
+        .modifier(StateCueStage(id: session.id, state: session.state, viewer: .bar, inSight: inSight,
+                                onDot: !showsTitle, playing: $cue))
+        .onChange(of: cue?.id) { if cue?.breathes == true, !showsTitle { dotBreaths += 1 } }
     }
 }
 

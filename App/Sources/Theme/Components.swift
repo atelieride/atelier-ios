@@ -138,8 +138,19 @@ struct RowButtonStyle: ButtonStyle {
 
 /// A session's state dot. Waiting breathes twice then rests (as Atelier does); working pulses softly.
 struct StateDot: View {
+    /// When the dot pulses.
+    enum Pulse: Equatable {
+        /// By itself, when shown and when its state changes.
+        case own
+        /// Working by itself; waiting only at each step of a state cue's count, never by itself.
+        case cued(Int)
+        /// Never.
+        case steady
+    }
+
     let state: SessionState
     var size: CGFloat = 10
+    var pulse = Pulse.own
     @Environment(\.motionReduced) private var reduceMotion
     @State private var phase = false
 
@@ -158,14 +169,24 @@ struct StateDot: View {
             }
             .onAppear { animate() }
             .onChange(of: state) { animate() }
+            .onChange(of: pulse) { if case .cued = pulse, state == .waiting { play() } }
             .accessibilityHidden(true)
     }
 
     private func animate() {
-        guard !reduceMotion, state == .waiting || state == .running else { return }
+        switch pulse {
+        case .steady: return
+        case .cued: if state == .running { play() }
+        case .own: if state == .waiting || state == .running { play() }
+        }
+    }
+
+    private func play() {
+        guard !reduceMotion else { return }
         phase = false
         let cycles = state == .waiting ? StateCueTiming.breaths : 8
-        withAnimation(.easeOut(duration: 1.6).repeatCount(cycles, autoreverses: false)) { phase = true }
+        withAnimation(.easeOut(duration: Motion.seconds(StateCueTiming.dotPulse))
+            .repeatCount(cycles, autoreverses: false)) { phase = true }
     }
 }
 

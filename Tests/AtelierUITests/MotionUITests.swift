@@ -1165,6 +1165,20 @@ final class MotionUITests: AtelierUITestCase {
         }
     }
 
+    /// How long the element stays, from when it shows up: asked one query after another, so both ends are seen
+    /// within a query's time. Nil if it never shows up within `timeout`. `seen` runs as it shows up.
+    private func presence(of element: XCUIElement, within timeout: TimeInterval, lastingAtMost limit: TimeInterval,
+                          seen: () -> Void = {}) -> TimeInterval? {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !element.exists {
+            if Date() > deadline { return nil }
+        }
+        let start = Date()
+        seen()
+        while element.exists, Date().timeIntervalSince(start) < limit {}
+        return Date().timeIntervalSince(start)
+    }
+
     /// A session finishing while its row is on screen: the wave crosses the row and the avatar's ring draws itself,
     /// then both go, once, and the row rests done.
     func testFinishedRowGetsTheWave() {
@@ -1232,11 +1246,11 @@ final class MotionUITests: AtelierUITestCase {
         let row = scrollOnScreen("session-s-limits")
         XCTAssertTrue(row.label.contains("working"), "the session asked before its row was on screen: \(row.label)")
         let breath = element("motion-breath")
-        waitFor(breath, timeout: 16)
-        expect(breath, on: "session-s-limits")
-        let seen = Date()
-        waitUntil(timeout: 6, { !breath.exists }, "the ring kept breathing")
-        XCTAssertGreaterThan(Date().timeIntervalSince(seen), 2, "fewer than two breaths")
+        let lasted = presence(of: breath, within: 16, lastingAtMost: 8)
+        XCTAssertNotNil(lasted, "the ring never breathed")
+        // Two breaths, not one (2.2 s): 1.5 of them at least; and done within 6 s.
+        XCTAssertGreaterThanOrEqual(lasted ?? 0, 3.3, "fewer than two breaths")
+        XCTAssertLessThan(lasted ?? .infinity, 6, "the ring kept breathing")
         XCTAssertTrue(row.label.contains("waiting for you"), "the row doesn't show the session waiting: \(row.label)")
         expectAbsent("motion-breath", for: 3)
     }
@@ -1280,15 +1294,55 @@ final class MotionUITests: AtelierUITestCase {
 
     /// A session finishing while the app is in the background: back in front, its row shows it done, silently.
     func testChangesWhileAwayStaySilent() {
-        // The session finishes 7 s after the first state, while the app is away.
-        launchStates(scale: 3, delay: 7000)
+        // Six times slower: a cue would last 8.5 s. The session finishes 7 s after the first state, while the app is
+        // away.
+        launchStates(scale: 6, delay: 7000)
         let row = scrollTo("session-s-tests")
         XCTAssertTrue(row.label.contains("working"), "the session finished before the app went away: \(row.label)")
         XCUIDevice.shared.press(.home)
         RunLoop.current.run(until: Date().addingTimeInterval(8))
         app.activate()
-        waitUntil(timeout: 10, { row.label.contains("done") }, "the row never showed the session done")
-        expectNoStateCues(for: 3)
+        expectNoStateCues(for: 4)
+        XCTAssertTrue(row.label.contains("done"), "the row doesn't show the session done: \(row.label)")
+    }
+
+    /// A sheet over the list: the cue of a session that finishes meanwhile stays owed, and plays once the sheet has
+    /// gone.
+    func testCuesWaitWhileASheetCoversTheList() {
+        // Three times slower: the cue lasts 4.3 s. The session finishes 8 s after the first state, while Settings is
+        // up, and Settings stays up well past the cue's length.
+        launchStates(scale: 3, delay: 8000)
+        let row = scrollTo("session-s-tests")
+        XCTAssertTrue(row.label.contains("working"), "the session finished before the sheet was up: \(row.label)")
+        element("open-settings").tap()
+        waitFor(element("settings-done"))
+        RunLoop.current.run(until: Date().addingTimeInterval(12))
+        element("settings-done").tap()
+        let wave = element("motion-wave")
+        waitFor(wave, timeout: 6)
+        expect(wave, on: "session-s-tests")
+        waitUntil(timeout: 10, { self.stateCueProbes.count == 0 }, "the cue never ended")
+    }
+
+    /// On a phone, a session starting to wait while its terminal is open: the session bar's state dot breathes
+    /// twice, and the bar's cue lasts as long as those two pulses (3.2 s), not the avatar's breaths (4.4 s).
+    func testTheSessionBarsDotBreathesTwice() {
+        // Twice slower: the dot's two pulses last 6.4 s (the avatar's breaths would last 8.8 s). The session asks 14 s
+        // after the first state, once its terminal is open.
+        launchStates(scale: 2, delay: 12000)
+        scrollOnScreen("session-s-limits").tap()
+        waitFor(element("session-bar"))
+        let breath = element("motion-breath")
+        // A few shots through the first pulse: the bar's dot spreads its ring, the title's stays still.
+        let lasted = presence(of: breath, within: 20, lastingAtMost: 12) {
+            for take in 1...3 {
+                shot("motion-43-bar-dot-breath-\(take)")
+                RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+            }
+        }
+        XCTAssertNotNil(lasted, "the bar's dot never breathed")
+        XCTAssertGreaterThan(lasted ?? 0, 4.8, "the bar's cue ended before the dot's two pulses")
+        XCTAssertLessThan(lasted ?? .infinity, 7.6, "the bar's cue outlasted the dot's two pulses")
     }
 
     /// Drags the list so the row's middle comes to the window's middle, and holds it there until the list stops.

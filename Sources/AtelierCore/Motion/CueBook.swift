@@ -24,8 +24,9 @@ public struct CueBook: Sendable {
 
     public init() {}
 
-    /// Records the sessions' states. A change seen while `active` (the app in front) may owe a cue; one seen
-    /// otherwise is recorded silently and drops any cue still pending for that session.
+    /// Records the sessions' states. A change seen while `active` (seen as it happens) may owe a cue; one seen
+    /// otherwise (the app away, the first state after a reconnect) is recorded silently. Either way a session whose
+    /// state moved on loses the cue it still owed; the others keep theirs, so a short absence doesn't wipe them.
     public mutating func observe(_ sessions: [Session], at now: Date, active: Bool) {
         var next: [String: Entry] = [:]
         for session in sessions {
@@ -36,15 +37,13 @@ public struct CueBook: Sendable {
             }
             let previous = entry.state
             entry.state = session.state
-            if !active {
-                entry.cue = nil
-            } else if previous != session.state {
-                // The state moved on: a cue owed for the old one is stale; a new change may owe its own.
+            if previous != session.state {
+                // The state moved on: a cue owed for the old one is stale; a change seen live may owe its own.
                 entry.cue = nil
                 switch session.state {
-                case .done where previous == .running && session.unread:
+                case .done where active && previous == .running && session.unread:
                     entry.cue = (.done, now)
-                case .waiting:
+                case .waiting where active:
                     entry.cue = (.waiting, now)
                 default:
                     break

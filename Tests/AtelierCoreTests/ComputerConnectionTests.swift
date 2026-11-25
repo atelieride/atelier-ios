@@ -402,6 +402,42 @@ struct ComputerConnectionTests {
         #expect(!RequestError.host(code: .invalid, message: "It has unsaved files.").needsNewerHost)
     }
 
+    @Test("each state says the online period it came in: a new one once the computer is back, on the same link or not")
+    func statePeriods() async throws {
+        let factory = ScriptedLinkFactory()
+        let connection = Self.connection(factory)
+        connection.start()
+        let first = try #require(await factory.link(1))
+        #expect(connection.statePeriod == nil)
+        first.comeOnline()
+        first.host(.state(projects: Self.projects, sessions: Self.sessions, resumables: []))
+        #expect(await eventually { connection.statePeriod != nil })
+        let firstPeriod = try #require(connection.statePeriod)
+        // States that follow, online all along, are of the same period.
+        first.host(.state(projects: Self.projects, sessions: [Self.sessions[1]], resumables: []))
+        #expect(await eventually { connection.sessions.count == 1 })
+        #expect(connection.statePeriod == firstPeriod)
+
+        // The computer leaves the relay and comes back on the same link: its next state starts a new period, which
+        // the welcome alone doesn't.
+        first.emit(.hostPresence(online: false))
+        #expect(await eventually { connection.status == .waitingForComputer })
+        first.comeOnline()
+        #expect(await eventually { connection.status == .online })
+        #expect(connection.statePeriod == firstPeriod)
+        first.host(.state(projects: Self.projects, sessions: Self.sessions, resumables: []))
+        #expect(await eventually { connection.statePeriod != firstPeriod })
+        let secondPeriod = try #require(connection.statePeriod)
+
+        // A new link (a reconnect, back from the background): a new period again.
+        first.emit(.closed(.network("lost")))
+        let second = try #require(await factory.link(2))
+        second.comeOnline()
+        second.host(.state(projects: Self.projects, sessions: Self.sessions, resumables: []))
+        #expect(await eventually { connection.statePeriod != secondPeriod })
+        #expect(connection.statePeriod != firstPeriod)
+    }
+
     @Test("every time the computer comes online, the app hears of it (to register for push)")
     func onOnline() async throws {
         let factory = ScriptedLinkFactory()

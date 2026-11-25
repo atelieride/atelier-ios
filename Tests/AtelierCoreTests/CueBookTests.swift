@@ -61,12 +61,32 @@ struct CueBookTests {
         #expect(b.take("a", at: t0.addingTimeInterval(4)) == nil)
     }
 
-    @Test func observingInTheBackgroundDropsAPendingCue() {
+    @Test func aSilentObservationKeepsTheCuesOfUnchangedSessions() {
         var b = CueBook()
         b.observe([s("a", .running)], at: t0, active: true)
         b.observe([s("a", .waiting)], at: t0.addingTimeInterval(1), active: true)
+        // A short absence (the app in the background, a reconnect): "a" is still waiting, its cue still owed.
         b.observe([s("a", .waiting)], at: t0.addingTimeInterval(2), active: false)
+        #expect(b.take("a", at: t0.addingTimeInterval(3)) == .waiting)
+    }
+
+    @Test func aSilentChangeDropsThatSessionsCueOnly() {
+        var b = CueBook()
+        b.observe([s("a", .running), s("b", .running)], at: t0, active: true)
+        b.observe([s("a", .waiting), s("b", .done, unread: true)], at: t0.addingTimeInterval(1), active: true)
+        // Meanwhile "a" was answered: its breaths would be about a wait that is over. "b" didn't change.
+        b.observe([s("a", .running), s("b", .done, unread: true)], at: t0.addingTimeInterval(2), active: false)
         #expect(b.take("a", at: t0.addingTimeInterval(3)) == nil)
+        #expect(b.take("b", at: t0.addingTimeInterval(3)) == .done)
+    }
+
+    @Test func aSessionGoneWhileAwayTakesItsCue() {
+        var b = CueBook()
+        b.observe([s("a", .running)], at: t0, active: true)
+        b.observe([s("a", .done, unread: true)], at: t0.addingTimeInterval(1), active: true)
+        b.observe([], at: t0.addingTimeInterval(2), active: false)
+        b.observe([s("a", .done, unread: true)], at: t0.addingTimeInterval(3), active: true)
+        #expect(b.take("a", at: t0.addingTimeInterval(4)) == nil)
     }
 
     @Test func cueGoesWithItsSession() {

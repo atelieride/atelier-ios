@@ -680,6 +680,11 @@ struct SessionsView: View {
         }
     }
 
+    /// The list is seen: no terminal over it (on a phone), and no sheet or lock.
+    private var listInSight: Bool {
+        (isSplit || router.listIsBack) && !router.coversSessions && naming == nil && moving == nil
+    }
+
     /// The projects whose window is open on the computer: the list shows them, as the computer does.
     private var openProjects: [Project] { connection.projects.filter(\.open) }
 
@@ -857,8 +862,7 @@ struct SessionsView: View {
             let selection = RowSelection(fill: fill, current: current)
             if session.claude {
                 SessionRowView(session: session, account: chipAccount(session.account), pinned: pinned,
-                               selection: selection, inSight: isSplit || router.listIsBack,
-                               feedback: answers[session.id]) {
+                               selection: selection, inSight: listInSight, feedback: answers[session.id]) {
                     enter(session.id)
                 } answer: { choice in
                     answer(session, choice)
