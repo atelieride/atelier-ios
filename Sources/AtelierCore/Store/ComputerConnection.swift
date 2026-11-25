@@ -315,6 +315,9 @@ public final class ComputerConnection: Identifiable {
             }
         case .denied(let reason):
             announcedProblem = reason == .disabled ? .remoteAccessOff : .removed
+        case .chat, .dialog:
+            // Nothing consumes a conversation on this link yet.
+            break
         case .unknown:
             break
         }

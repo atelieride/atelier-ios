@@ -500,7 +500,7 @@ struct TerminalStreamTests {
         #expect(link.sent.isEmpty)
         stream.setViewSize(TerminalSize(cols: 50, rows: 30))
         #expect(await eventually { !link.sent.isEmpty })
-        guard case .attach(let rid, "t1", 50, 30)? = link.sent.first else {
+        guard case .attach(let rid, "t1", 50, 30, _)? = link.sent.first else {
             Issue.record("expected attach, got \(link.sent)")
             return
         }
@@ -570,7 +570,7 @@ struct TerminalStreamTests {
         stream.sink = { sink.events.append($0) }
         stream.setViewSize(TerminalSize(cols: 50, rows: 30))
         #expect(await eventually { !link.sent.isEmpty })
-        guard case .attach(let rid, _, _, _)? = link.sent.first else { Issue.record("no attach"); return }
+        guard case .attach(let rid, _, _, _, _)? = link.sent.first else { Issue.record("no attach"); return }
         // The Mac's order: snapshot, ok, then output.
         link.host(.snapshot(id: "t1", cols: 50, rows: 30, data: "one"))
         link.host(.ok(rid: rid))
@@ -616,7 +616,7 @@ struct TerminalStreamTests {
         let stream = connection.openTerminal("gone")
         stream.setViewSize(TerminalSize(cols: 50, rows: 30))
         #expect(await eventually { !link.sent.isEmpty })
-        guard case .attach(let rid, _, _, _)? = link.sent.first else { Issue.record("no attach"); return }
+        guard case .attach(let rid, _, _, _, _)? = link.sent.first else { Issue.record("no attach"); return }
         link.host(.error(rid: rid, code: .notFound, message: "No such terminal"))
         #expect(await eventually { stream.phase == .failed("No such terminal") })
     }
@@ -631,6 +631,6 @@ struct TerminalStreamTests {
         #expect(await eventually { stream.phase == .waiting })
         let second = try #require(await factory.link(2))
         second.comeOnline()
-        #expect(await eventually { second.sent.first.map { if case .attach(_, "t1", 50, 30) = $0 { true } else { false } } ?? false })
+        #expect(await eventually { second.sent.first.map { if case .attach(_, "t1", 50, 30, _) = $0 { true } else { false } } ?? false })
     }
 }

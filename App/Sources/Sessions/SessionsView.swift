@@ -1609,12 +1609,12 @@ struct ToastView: View {
 
 extension EnvironmentValues {
     /// The window's trailing safe area holds the system's status column: toolbar actions sit there, in a rail.
-    @Entry var actionRail = false
+    @SwiftUI.Entry var actionRail = false
     /// The rail's width: the trailing safe area.
-    @Entry var railWidth: CGFloat = 0
+    @SwiftUI.Entry var railWidth: CGFloat = 0
     /// The list and the terminal side by side.
-    @Entry var isSplit = false
+    @SwiftUI.Entry var isSplit = false
     /// Debug's `-ForceSplit`: side by side on any window 700 pt wide, whatever its size class (a phone in
     /// landscape, for the split screen's tests and screenshots).
-    @Entry var forceSplit = false
+    @SwiftUI.Entry var forceSplit = false
 }

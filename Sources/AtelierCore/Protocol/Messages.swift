@@ -21,6 +21,10 @@ public enum HostMessage: Sendable, Equatable {
     /// `rid` is absent when the failed message had none (input to a terminal that isn't attached).
     case error(rid: Int?, code: ErrorCode, message: String)
     case bye(ByeReason)
+    /// A page of a followed conversation, or the entries added or changed since (§6.6).
+    case chat(ChatUpdate)
+    /// The dialog at the bottom of a session's screen, answering `readDialog`.
+    case dialog(rid: Int, screen: DialogScreen)
     case unknown(type: String)
 
     public enum DenialReason: Sendable, Hashable {
@@ -121,6 +125,10 @@ extension HostMessage: Decodable {
                           message: try c.decodeIfPresent(String.self, forKey: .message) ?? "")
         case "bye":
             self = .bye(ByeReason(try c.decode(String.self, forKey: .reason)))
+        case "chat":
+            self = .chat(try ChatUpdate(from: decoder))
+        case "dialog":
+            self = .dialog(rid: try c.decode(Int.self, forKey: .rid), screen: try DialogScreen(from: decoder))
         default:
             self = .unknown(type: type)
         }
@@ -129,7 +137,9 @@ extension HostMessage: Decodable {
 
 /// Device → host application messages (protocol §6.2).
 public enum DeviceMessage: Sendable, Equatable {
-    case attach(rid: Int, id: String, cols: Int, rows: Int)
+    /// `fit`: a Claude session an Atelier window shows keeps the window's size; the device shows it fitted. Sent only
+    /// to a host that answered `follow`.
+    case attach(rid: Int, id: String, cols: Int, rows: Int, fit: Bool = false)
     case detach(id: String)
     case input(id: String, data: String)
     case resize(id: String, cols: Int, rows: Int)
@@ -159,6 +169,19 @@ public enum DeviceMessage: Sendable, Equatable {
     /// Closes a project's window on the computer. `sessions` answers the computer's question about what is still
     /// busy in it; nil lets the computer do what its setting says.
     case closeWindow(rid: Int, project: String, sessions: WindowClosing? = nil)
+    /// Receive a Claude session's conversation; `before` asks for the page older than that entry.
+    case follow(rid: Int, id: String, before: Int? = nil)
+    case unfollow(id: String)
+    /// Types a prompt into Claude's prompt on the computer and sends it.
+    case say(rid: Int, id: String, text: String)
+    /// Interrupts Claude (Esc) while it works.
+    case stop(rid: Int, id: String)
+    /// Closes the menu at the bottom of the session's screen.
+    case escape(rid: Int, id: String)
+    /// Reads the dialog at the bottom of the session's screen (wire type `dialog`).
+    case readDialog(rid: Int, id: String)
+    /// Chooses option `n` of the dialog shown under `ask`; `label` guards against a dialog that changed.
+    case choose(rid: Int, id: String, ask: String, n: Int, label: String, text: String? = nil)
 
     /// The longest name `rename`, `renamePlace`, `workspace` and `activity` take. Counted in UTF-16 code units, as the
     /// host's JavaScript counts a string's length, so a name the host accepts is never cut there.
@@ -230,6 +253,13 @@ public enum DeviceMessage: Sendable, Equatable {
         case .closePlace: "closePlace"
         case .openWindow: "openWindow"
         case .closeWindow: "closeWindow"
+        case .follow: "follow"
+        case .unfollow: "unfollow"
+        case .say: "say"
+        case .stop: "stop"
+        case .escape: "escape"
+        case .readDialog: "dialog"
+        case .choose: "choose"
         }
     }
 }
@@ -268,19 +298,21 @@ public struct PushRegistration: Sendable, Hashable {
 extension DeviceMessage: Encodable {
     private enum Key: String, CodingKey {
         case t, rid, id, cols, rows, data, project, kind, place, account, wait, choice, name, token, env, key, workspace,
-             sessions
+             sessions, fit, before, text, ask, n, label
     }
 
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: Key.self)
         try c.encode(type, forKey: .t)
         switch self {
-        case .attach(let rid, let id, let cols, let rows):
+        case .attach(let rid, let id, let cols, let rows, let fit):
             let size = TerminalSize(cols: cols, rows: rows).clamped
             try c.encode(rid, forKey: .rid)
             try c.encode(id, forKey: .id)
             try c.encode(size.cols, forKey: .cols)
             try c.encode(size.rows, forKey: .rows)
+            // Sent only when true: the host refuses `fit: false`.
+            if fit { try c.encode(true, forKey: .fit) }
         case .detach(let id):
             try c.encode(id, forKey: .id)
         case .input(let id, let data):
@@ -349,6 +381,26 @@ extension DeviceMessage: Encodable {
             try c.encode(rid, forKey: .rid)
             try c.encode(project, forKey: .project)
             try c.encodeIfPresent(sessions, forKey: .sessions)
+        case .follow(let rid, let id, let before):
+            try c.encode(rid, forKey: .rid)
+            try c.encode(id, forKey: .id)
+            try c.encodeIfPresent(before, forKey: .before)
+        case .unfollow(let id):
+            try c.encode(id, forKey: .id)
+        case .say(let rid, let id, let text):
+            try c.encode(rid, forKey: .rid)
+            try c.encode(id, forKey: .id)
+            try c.encode(text, forKey: .text)
+        case .stop(let rid, let id), .escape(let rid, let id), .readDialog(let rid, let id):
+            try c.encode(rid, forKey: .rid)
+            try c.encode(id, forKey: .id)
+        case .choose(let rid, let id, let ask, let n, let label, let text):
+            try c.encode(rid, forKey: .rid)
+            try c.encode(id, forKey: .id)
+            try c.encode(ask, forKey: .ask)
+            try c.encode(n, forKey: .n)
+            try c.encode(label, forKey: .label)
+            try c.encodeIfPresent(text, forKey: .text)
         }
     }
 }

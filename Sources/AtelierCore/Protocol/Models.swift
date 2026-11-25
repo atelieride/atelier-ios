@@ -265,6 +265,9 @@ public struct Session: Codable, Sendable, Hashable, Identifiable {
     public var permission: String?
     /// While waiting: an opaque key of this very wait, which `answer` repeats.
     public var wait: String?
+    /// While waiting for a permission, a plan approval or an answer: a key of this very wait, for every kind of
+    /// request (`wait` stays for the waits a row can answer).
+    public var ask: String?
     /// Milliseconds since 1970: the last prompt or reply.
     public var lastMessageAt: Double?
     public var model: String?
@@ -300,7 +303,7 @@ public struct Session: Codable, Sendable, Hashable, Identifiable {
                 contextPct: Double? = nil, mode: PermissionMode? = nil, agents: Int? = nil, work: WorkCounts? = nil,
                 scheduled: Int? = nil, wakeAt: Double? = nil, profile: String? = nil, account: String? = nil,
                 folder: String? = nil, worktree: Bool = false, command: String? = nil, ports: [ListeningPort] = [],
-                pr: PullRequest? = nil, cost: SessionCost? = nil) {
+                pr: PullRequest? = nil, cost: SessionCost? = nil, ask: String? = nil) {
         self.id = id
         self.project = project
         self.title = title
@@ -331,12 +334,13 @@ public struct Session: Codable, Sendable, Hashable, Identifiable {
         self.ports = ports
         self.pr = pr
         self.cost = cost
+        self.ask = ask
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, project, title, claude, state, waitingFor, createdAt, section, color, starting, unread, detail,
              permission, wait, lastMessageAt, model, contextPct, mode, agents, work, scheduled, wakeAt, profile,
-             account, folder, worktree, command, ports, pr, cost
+             account, folder, worktree, command, ports, pr, cost, ask
     }
 
     public init(from decoder: any Decoder) throws {
@@ -357,6 +361,7 @@ public struct Session: Codable, Sendable, Hashable, Identifiable {
         detail = Self.text(c, .detail)
         permission = Self.text(c, .permission)
         wait = Self.text(c, .wait)
+        ask = Self.text(c, .ask)
         lastMessageAt = try? c.decodeIfPresent(Double.self, forKey: .lastMessageAt)
         model = Self.text(c, .model)
         contextPct = (try? c.decodeIfPresent(Double.self, forKey: .contextPct)).map { min(max($0, 0), 100) }
@@ -396,6 +401,7 @@ public struct Session: Codable, Sendable, Hashable, Identifiable {
         try c.encodeIfPresent(detail, forKey: .detail)
         try c.encodeIfPresent(permission, forKey: .permission)
         try c.encodeIfPresent(wait, forKey: .wait)
+        try c.encodeIfPresent(ask, forKey: .ask)
         try c.encodeIfPresent(lastMessageAt, forKey: .lastMessageAt)
         try c.encodeIfPresent(model, forKey: .model)
         try c.encodeIfPresent(contextPct, forKey: .contextPct)
