@@ -42,6 +42,8 @@ copy of the relay's: change it there first, then here and in Atelier. Why things
 |---|---|---|
 | Core | `Sources/AtelierCore/` | No UI: pairing codes and PBKDF2 (`Pairing/`), Noise XX / XXpsk3 on CryptoKit (`Noise/`), framing and fragments (`Channel/`), the app messages (`Protocol/`), the relay socket (`Relay/`), one computer's link (`Link/`), Keychain stores (`Store/`), the in-app fake host for Debug and tests (`Fake/`). |
 | App | `App/Sources/` | SwiftUI screens: Welcome and pairing, sessions, terminal (SwiftTerm), settings; Aurora theme. |
+| Motion, core | `Sources/AtelierCore/Motion/` | No UI: the launch's timeline (`LaunchTimeline`), the mark's geometry, the spark's arc and the selector's stretch (`MotionMath.swift`), the cue book (which rows owe a state cue, `CueBook`), and whether a change was seen as it happened (`LiveChanges`). |
+| Motion, app | `App/Sources/Motion/` | The curves and the scale every duration goes through (`Motion.swift`), the Reduce Motion gate (`\.motionReduced`: opacity only), the Debug probes (`MotionProbe.swift`), the signposts (`MotionSignposts.swift`, one `MotionInterval` per moment under way), and each moment's views: the launch, entering a session, a new session's spark, state cues, sheets in depth, the split column, the selector. |
 | Notifications | `Extensions/Notifications/` | The notification service extension: opens what a computer sealed for this device (protocol §7). Links AtelierCore, embedded once in the app. |
 | Widgets | `Extensions/Widgets/` | The widget extension (`AtelierWidgets`): widgets, Lock Screen widgets, controls, the intents and App Shortcuts. Links AtelierCore (`Widgets/`: the snapshot the app writes into the App Group, links, the feed), embedded once. `Shared/` holds the views, fixtures and intents and is compiled into the app too, for the Debug gallery `App/Sources/Debug/WidgetGallery.swift` (`-WidgetGallery YES`, one widget alone with `-WidgetGallerySection <name>`), which the UI tests screenshot. |
 | Config | `Config/` | `Base.xcconfig`, the git-ignored `Local.xcconfig` (the signing team), the app's and the extensions' entitlements (push, App Group `group.dev.useatelier.ios`). |
@@ -63,9 +65,10 @@ scripts/try-local.sh          # the same pieces to try by hand, Atelier visible,
                               # --relay https://relay.useatelier.dev: the live relay, phone on any network)
 scripts/testflight.sh         # Release "Atelier Dev": archive, check, upload to TestFlight (README "TestFlight";
                               # --archive-only: nothing leaves this Mac; --check <archive>)
-scripts/motion-perf.sh        # the motion's hitches per moment on your iPhone, a table against the bar (< 5 ms/s):
-                              # --device <UDID or name> [--baseline main]; --simulator checks the script and tests,
-                              # --results <xcresult> prints the table again, --dry-run says what it would do
+scripts/motion-perf.sh        # the motion's hitches per moment on your iPhone, and the list's scroll at rest, a table
+                              # against the bar (< 5 ms/s): --device <UDID or name> [--baseline main]; --simulator
+                              # checks the script and tests, --results <xcresult> prints the table again, --dry-run
+                              # says what it would do
 ```
 
 The live scripts find `../atelier-relay` and Atelier's iPhone worktree by themselves (`RELAY_DIR`, `ATELIER_DIR`
@@ -73,7 +76,8 @@ override them), stop everything they started on exit or Ctrl+C, and leave screen
 `try-local.sh --device` (implies `--lan`) builds for a real iPhone signed for the team in `Config/Local.xcconfig`
 (copy the example, set `DEVELOPMENT_TEAM`), installs and opens it with `devicectl`, and leaves it there on Ctrl+C.
 `motion-perf.sh --device` is the second way onto a device: the Debug app compiled with `-O` (the fake host stays, the
-numbers are realistic) and its UI test runner, through `xcodebuild test-without-building` on that device alone; with
+numbers are realistic) and its UI test runner, through `xcodebuild test-without-building` on that device alone (a name
+is turned into that one iPhone's UDID with `devicectl list devices`, and refused if two share it); with
 `--baseline <ref>` it measures that ref first in a temporary worktree (`.scratch/motion-perf-baseline`, removed at
 the end). These two and `testflight.sh`'s full run are the only places that pass `-allowProvisioningUpdates`: the
 first device build registered the App IDs, the App Group and the iPhone on that team's account, the first upload the
@@ -150,3 +154,29 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
 - `Tests/Fixtures/` holds vectors from elsewhere: the Noise test vectors (cacophony, AESGCM) and Atelier's interop
   vectors (`remote-interop-vectors.json`, from Atelier's `src/main/remote/interop-vectors.test.ts`). Never edit them
   by hand: a mismatch means one side is wrong. A file added there is bundled without regenerating the project.
+- Debug-only switches for the motion's tests (`LaunchOptions`): `-LaunchAnimation YES|NO` (this launch only; UI tests
+  pass `NO` unless they are about the launch), `-MotionScale <x>` (every duration), `-ReduceMotion YES`,
+  `-ExposeMotion YES` (the probes), `-ForceSplit YES` (side by side on a phone in landscape), and for the fake host
+  `-FakeHostConnectDelay <ms>`, `-FakeHostUsageLag <ms>`, `-FakeHostCreatedStateLag <ms>`, `-FakeHostScript states`
+  with `-FakeHostScriptDelay <ms>` and `-FakeHostScriptSignal <name>`; `-LaunchPlacementLag <ms>` tells every part of
+  the landing late.
+- Motion probes are accessibility elements `motion-<name>` (`.motionProbe`), there only in Debug with `-ExposeMotion
+  YES`: what a test reads of an animation (its moment under way, a signpost interval open, a breath's number as the
+  animation draws it). A full-size probe over something people tap misdirects XCTest's taps (a phone on its side): such
+  a probe is one point in a corner (`.cornerProbe`).
+- A `List` cell's outermost modifiers don't animate: the row pops into place, so a whole row's rise sits one level in
+  (`listRowRise`). `List` doesn't animate a row's move to another section either (the row fades in from a view of its
+  own), and `matchedGeometryEffect` doesn't cross its cells (beside the terminal one pill flies over the list).
+- XCTest hands a launched app over 2 to 17 s after its first frame: launch tests run slowed (`-MotionScale`), and state
+  tests start the fake host's script themselves once they have the screen they watch (`-FakeHostScriptSignal`, then
+  `notify_post` from the test: it reaches the app on the simulator), never timed from the first state.
+- XCTest's queries made mid-animation wait for it and cost the app frames: slow-motion shots are timed from the action
+  with nothing queried in between. A probe that comes and goes is read from one snapshot (`seenNow`/`framesNow` in
+  `MotionUITests`): "exists, then frame" can straddle its end. A read takes about a second under load, so time by what
+  the reads find, never by how long they take; count an animation's beats in the app (a probe whose value the
+  animation itself sets), not by timing a probe; and check a timed precondition on the app side after the action (a
+  probe still there after the tap), so a late action fails instead of passing for want of anything to test.
+- An animator's content closure (`phaseAnimator`, `keyframeAnimator`) runs off the main actor: a `View` helper called
+  there is `nonisolated` (`reportsBreath`).
+- Signpost intervals of one name share one ID: a moment begun again ends the interval before first
+  (`interval?.end()`, then `MotionSignposts.interval`), or Instruments pairs the wrong ends.
