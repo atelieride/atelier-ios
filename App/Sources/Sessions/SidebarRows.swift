@@ -397,6 +397,8 @@ struct SessionRowView: View {
             }
         }
         .modifier(StateCueStage(id: session.id, state: session.state, viewer: .row, inSight: inSight, playing: $cue))
+        // The avatar's ring breathing, breath by breath as its animation draws them.
+        .breathProbe("ring-breath", key: RingBreathKey.self)
     }
 
     private func row(now: Date) -> some View {

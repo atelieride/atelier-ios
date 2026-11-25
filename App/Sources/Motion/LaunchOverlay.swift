@@ -34,20 +34,21 @@ struct LaunchOverlay: View {
             let mark = CGRect(x: (window.width - Self.markSide) / 2, y: (window.height - Self.markSide) / 2,
                               width: Self.markSide, height: Self.markSide)
             ZStack {
+                if case .plates(let surfaces)? = launch.ending, launch.phase == .open || launch.phase == .landing {
+                    // Where each plate lands, for UI tests to compare with the surfaces once they're shown: there
+                    // until the parts have risen, so the targets the plates last flew to are read beside them.
+                    ForEach(surfaces.indices, id: \.self) { i in
+                        let target = surfaces[i].frame.offsetBy(dx: -window.minX, dy: -window.minY)
+                        Color.clear
+                            .frame(width: target.width, height: target.height)
+                            .motionProbe("launch-target-\(i)")
+                            .position(x: target.midX, y: target.midY)
+                    }
+                }
                 if launch.phase != .landing {
                     Aurora.bg0
                     ForEach(0..<3, id: \.self) { plate($0, mark: mark, origin: window.origin) }
                     lambda(mark: mark, origin: window.origin)
-                    if case .plates(let surfaces)? = launch.ending, launch.phase == .open {
-                        // Where each plate lands, for UI tests to compare with the surfaces once they're shown.
-                        ForEach(surfaces.indices, id: \.self) { i in
-                            let target = surfaces[i].frame.offsetBy(dx: -window.minX, dy: -window.minY)
-                            Color.clear
-                                .frame(width: target.width, height: target.height)
-                                .motionProbe("launch-target-\(i)")
-                                .position(x: target.midX, y: target.midY)
-                        }
-                    }
                     if reduced {
                         // The still mark, for UI tests.
                         Color.clear
@@ -69,6 +70,8 @@ struct LaunchOverlay: View {
         .motionProbe("launch", active: !reduced)
         // While the plates open or gather: UI tests time their slow-motion shots from it.
         .motionProbe("launch-opening", active: launch.phase == .open && !isFading)
+        // From the landing until every part has risen; on a point, not over the app beneath that answers taps now.
+        .cornerProbe("launch-landing", active: launch.phase == .landing)
         .motionProbe("signpost-launch", active: launch.signing)
         .onAppear(perform: begin)
         .onChange(of: launch.phase) { _, phase in

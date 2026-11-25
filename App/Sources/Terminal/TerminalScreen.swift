@@ -400,8 +400,6 @@ private struct SessionBar: View {
     @State private var cue: PlayingCue?
     /// Each step breathes the state dot twice (where the avatar isn't shown).
     @State private var dotBreaths = 0
-    /// The dot is drawing a breath, as its ring's animation says.
-    @State private var dotBreathing = false
 
     /// The chips past the first line: the account, mode, subagents, ports, pull request.
     private static func hasExtras(_ session: Session, account: Account?) -> Bool {
@@ -456,8 +454,8 @@ private struct SessionBar: View {
                         }
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("terminal-detail")
-                        .onPreferenceChange(DotBreathKey.self) { breathing in dotBreathing = breathing }
-                        .motionProbe("dot-breath", active: dotBreathing)
+                        // The dot breathing, breath by breath as its ring's animation draws them.
+                        .breathProbe("dot-breath", key: DotBreathKey.self)
                     }
                 }
                 Spacer(minLength: 6)
@@ -510,6 +508,8 @@ private struct SessionBar: View {
         .accessibilityIdentifier("session-bar")
         .modifier(StateCueStage(id: session.id, state: session.state, viewer: .bar, inSight: inSight,
                                 onDot: !showsTitle, playing: $cue))
+        // Beside the list, its avatar's ring breathing, breath by breath as its animation draws them.
+        .breathProbe("ring-breath", key: RingBreathKey.self)
         .onChange(of: cue?.id) { if cue?.breathes == true, !showsTitle { dotBreaths += 1 } }
     }
 }

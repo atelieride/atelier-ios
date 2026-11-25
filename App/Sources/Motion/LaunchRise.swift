@@ -93,6 +93,8 @@ private struct LaunchSurface: ViewModifier {
                 guard !frame.isNull else { return }
                 launch?.registerSurface(id, part: part, frame: frame, look: look)
             }
+            // Where it rests while the parts rise, for UI tests to compare with where the plates landed.
+            .motionProbe("surface-\(id)", active: launch?.phase == .landing)
             .onDisappear { launch?.unregisterSurface(id, part: part) }
     }
 }

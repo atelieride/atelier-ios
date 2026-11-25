@@ -1358,14 +1358,15 @@ private struct WaitingBanner: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("waiting-banner")
+        // Its background beside the words for accessibility, not in them: a UI test finds the surface's probe there.
         .launchRiseContent(surface: "waiting-banner", look: Self.look, step: 3) {
             RoundedRectangle(cornerRadius: Aurora.radius, style: .continuous)
                 .fill(Self.fill)
                 .overlay(RoundedRectangle(cornerRadius: Aurora.radius, style: .continuous)
                     .strokeBorder(Self.stroke, lineWidth: 1))
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("waiting-banner")
     }
 }
 

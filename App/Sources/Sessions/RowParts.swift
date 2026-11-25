@@ -27,8 +27,17 @@ struct SessionAvatar: View {
     /// Each step breathes the ring twice.
     @State private var breaths = 0
 
-    /// Two breaths: down and back up, twice; the animator ends where it started.
-    private static let breath: [Double] = (0..<StateCueTiming.breaths).flatMap { _ in [1, StateCueTiming.breathLow] }
+    /// One step of the ring's breaths: its opacity, and the breath it belongs to (1 for the first, 0 at rest).
+    private struct BreathStep: Equatable {
+        let opacity: Double
+        let breath: Int
+    }
+
+    /// Two breaths from rest: down and back up, twice; then rest again at once, at the same opacity.
+    private static let breath: [BreathStep] = [BreathStep(opacity: 1, breath: 0)]
+        + (1...StateCueTiming.breaths).flatMap { n in
+            [BreathStep(opacity: StateCueTiming.breathLow, breath: n), BreathStep(opacity: 1, breath: n)]
+        }
 
     private var initial: String {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -56,10 +65,11 @@ struct SessionAvatar: View {
                         .strokeBorder(ring, lineWidth: ringLine)
                         .padding(-ringOut)
                         .modifier(RingGlow(color: quiet ? nil : ring))
-                        .phaseAnimator(Self.breath, trigger: breaths) { ring, opacity in
-                            ring.opacity(opacity)
-                        } animation: { _ in
-                            Motion.inOut(StateCueTiming.breath)
+                        .phaseAnimator(Self.breath, trigger: breaths) { ring, step in
+                            // Which breath it draws, for UI tests to count (Debug only).
+                            ring.opacity(step.opacity).reportsBreath(step.breath, to: RingBreathKey.self)
+                        } animation: { step in
+                            step.breath == 0 ? nil : Motion.inOut(StateCueTiming.breath)
                         }
                 }
             }

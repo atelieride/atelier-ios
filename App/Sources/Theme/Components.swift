@@ -203,15 +203,6 @@ private struct DotBeat: Equatable {
     }
 }
 
-/// Whether a state dot is drawing a waiting breath, from its ring's own animation: for UI tests' probes.
-struct DotBreathKey: PreferenceKey {
-    static let defaultValue = false
-
-    static func reduce(value: inout Bool, nextValue: () -> Bool) {
-        value = value || nextValue()
-    }
-}
-
 /// The ring a state dot's pulses spread. The animation runs `t` from 0 to the beat's number of pulses; each unit of
 /// it is one pulse, the ring spreading from the dot (eased out) and fading. Before and after a beat the ring is at
 /// `rest`: gone, or drawn still under Reduce Motion. Each beat plays once, from its trigger, cutting short the one
@@ -231,7 +222,8 @@ private struct DotRing: View {
                 ring
                     .opacity(0.6 * (1 - spread))
                     .scaleEffect(1 + 1.2 * spread)
-                    .preference(key: DotBreathKey.self, value: pulsing && beat.kind == .waiting)
+                    // Which waiting breath it draws, for UI tests to count (Debug only).
+                    .reportsBreath(pulsing && beat.kind == .waiting ? Int(t) + 1 : 0, to: DotBreathKey.self)
             } keyframes: { _ in
                 KeyframeTrack(\.self) {
                     MoveKeyframe(0.0)

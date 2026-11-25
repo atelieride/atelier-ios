@@ -67,11 +67,18 @@ final class MotionUITests: AtelierUITestCase {
         }
     }
 
-    /// The frames of the elements on screen by identifier, from one snapshot of the app: the screen at a single
-    /// instant. Two queries in a row (is it there, then where is it) can straddle the end of a moment and fail on an
-    /// element gone in between; a snapshot can't. Depth first in order, so an identifier's first frame is the element
+    /// An element as one snapshot saw it.
+    private struct Seen {
+        let frame: CGRect
+        let label: String
+        let value: String
+    }
+
+    /// The elements on screen by identifier, from one snapshot of the app: the screen at a single instant. Two
+    /// queries in a row (is it there, then where is it) can straddle the end of a moment and fail on an element gone
+    /// in between; a snapshot can't. Depth first in order, so an identifier's first element is the one
     /// `element(_:)` finds.
-    private func framesNow(file: StaticString = #filePath, line: UInt = #line) -> [String: [CGRect]] {
+    private func seenNow(file: StaticString = #filePath, line: UInt = #line) -> [String: [Seen]] {
         var root: (any XCUIElementSnapshot)?
         for _ in 0..<3 where root == nil {
             root = try? app.snapshot()
@@ -81,13 +88,21 @@ final class MotionUITests: AtelierUITestCase {
             XCTFail("no snapshot of the app", file: file, line: line)
             return [:]
         }
-        var frames: [String: [CGRect]] = [:]
+        var seen: [String: [Seen]] = [:]
         var stack = [root]
         while let node = stack.popLast() {
-            if !node.identifier.isEmpty { frames[node.identifier, default: []].append(node.frame) }
+            if !node.identifier.isEmpty {
+                seen[node.identifier, default: []].append(Seen(frame: node.frame, label: node.label,
+                                                               value: node.value as? String ?? ""))
+            }
             stack.append(contentsOf: node.children.reversed())
         }
-        return frames
+        return seen
+    }
+
+    /// The frames of the elements on screen by identifier, from one snapshot (`seenNow`).
+    private func framesNow(file: StaticString = #filePath, line: UInt = #line) -> [String: [CGRect]] {
+        seenNow(file: file, line: line).mapValues { $0.map(\.frame) }
     }
 
     func testLaunchCoversThenLeavesByItself() {
@@ -113,48 +128,35 @@ final class MotionUITests: AtelierUITestCase {
         expectThePlatesLandOnTheSurfaces(extra: ["-MotionScale", "8", "-FakeHostUsageLag", "6000"])
     }
 
-    /// The list's row (its cell) that holds an element; the element itself when it is the whole row.
-    private func rowFrame(_ id: String) -> CGRect {
-        let cell = app.cells.containing(.any, identifier: id).firstMatch
-        return cell.exists ? cell.frame : element(id).frame
-    }
-
     /// Plays the launch and checks where the plates land, back plate to front: the usage bars, the waiting banner,
-    /// then the Review activity's band (the rows are flat: no surface of theirs). The targets are read until the
-    /// plates land, since a surface laid out a moment late (the usage comes after the sessions) re-aims them.
+    /// then the Review activity's band (the rows are flat: no surface of theirs). Read once the plates have landed,
+    /// as the parts rise: the targets the plates last flew to (a surface laid out a moment late, the usage after the
+    /// sessions, re-aims them) beside the surfaces as the app shows them. The usage bars are an element of their own;
+    /// the banner's background and the band (one part behind each row it spans) carry probes while the parts rise.
     private func expectThePlatesLandOnTheSurfaces(extra: [String], file: StaticString = #filePath,
                                                   line: UInt = #line) {
         launchAnimated(extra: extra)
-        waitFor(element("motion-launch-opening"), timeout: 20, file: file, line: line)
-        // Each read is one snapshot: the opening and its three targets as they were at one instant, so the landing
-        // can't come between finding a target and reading its frame.
-        var targets: [CGRect] = []
-        var opening = true
-        while opening {
-            let now = framesNow(file: file, line: line)
-            opening = now["motion-launch-opening"] != nil
-            let read = (0..<3).compactMap { now["motion-launch-target-\($0)"]?.first }
-            if opening, read.count == 3 { targets = read }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-        }
-        XCTAssertEqual(targets.count, 3, "the plates' targets were never read", file: file, line: line)
-        waitUntil(timeout: 12, { !self.element("motion-launch").exists }, "the launch never left", file: file,
-                  line: line)
-        // Nothing exposes the surfaces inside the list's rows, so these follow SessionsView: the banner's row insets
-        // (4/16); the band's paddings in its rows' backgrounds (24 leading, 12 trailing, 2 above its head), from the
-        // activity's head to its last row, "Snapshot tests for rows".
-        let banner = element("waiting-banner").frame.inset(by: UIEdgeInsets(top: 4, left: 16, bottom: 4, right: 16))
-        let head = rowFrame("activity-a-review"), last = rowFrame("session-s-tests")
-        let band = CGRect(x: head.minX + 24, y: head.minY + 2, width: head.width - 24 - 12,
-                          height: last.maxY - head.minY - 2)
-        let surfaces = [("usage-summary", element("usage-summary").frame), ("waiting-banner", banner),
-                        ("band-a-review", band)]
+        waitFor(element("motion-launch-landing"), timeout: 30, file: file, line: line)
+        // The targets and the band's parts from one snapshot. A snapshot gives an element inside a list cell the
+        // cell's frame, though, so the usage bars and the banner are asked for one by one: they stay put meanwhile.
+        let now = framesNow(file: file, line: line)
+        let targets = (0..<3).compactMap { now["motion-launch-target-\($0)"]?.first }
+        let surfaces = [("usage-summary", element("usage-summary").frame),
+                        ("waiting-banner", element("motion-surface-waiting-banner").frame),
+                        ("band-a-review", (now["motion-surface-band-a-review"] ?? []).reduce(CGRect.null) { $0.union($1) })]
+        XCTAssertTrue(element("motion-launch-landing").exists, "the parts had risen before the surfaces were read",
+                      file: file, line: line)
+        XCTAssertEqual(targets.count, 3, "the plates' targets weren't there as they landed", file: file, line: line)
         let misses = zip(targets, surfaces).filter { target, surface in
-            [target.minX - surface.1.minX, target.minY - surface.1.minY, target.width - surface.1.width,
-             target.height - surface.1.height].contains { abs($0) > 0.5 }
+            surface.1.isNull || [target.minX - surface.1.minX, target.minY - surface.1.minY,
+                                 target.width - surface.1.width, target.height - surface.1.height]
+                .contains { abs($0) > 0.5 }
         }
         XCTAssertTrue(misses.isEmpty, misses.map { "\($0.1.0): plate on \($0.0), surface at \($0.1.1)" }
-            .joined(separator: "; "), file: file, line: line)
+            .joined(separator: "; ") + " (the banner's element: \(element("waiting-banner").frame))",
+                      file: file, line: line)
+        waitUntil(timeout: 12, { !self.element("motion-launch").exists }, "the launch never left", file: file,
+                  line: line)
     }
 
     /// Nothing of the app shows while the plates travel: the toolbar's buttons (glass included) stay under the
@@ -191,7 +193,8 @@ final class MotionUITests: AtelierUITestCase {
         // them into place.
         RunLoop.current.run(until: Date().addingTimeInterval(4.5))
         let shot = XCUIScreen.main.screenshot()
-        XCTAssertTrue(element("motion-launch").exists, "the shot came after the launch's end")
+        // Still landing when looked at after the shot: the shot came before the launch's end showed every part.
+        XCTAssertTrue(element("motion-launch-landing").exists, "the shot came after the launch's end")
         // Shown (even mid-rise), the computer's name and the first row's title are bright; hidden, only bg0 shows
         // (rows are flat).
         for id in ["computer-name", "session-s-polish"] {
@@ -202,18 +205,20 @@ final class MotionUITests: AtelierUITestCase {
     /// Unlocked while the launch is still landing on the lock screen, the list rises on its own turns to the end:
     /// the launch ending meanwhile doesn't snap the parts still waiting into place.
     func testAnUnlockDuringTheLandingRisesToItsEnd() {
-        // Forty times slower: the launch ends 19.4 s after landing on the lock screen. Unlocked about 17 s in, the
-        // list's later rows (step 7) wait until about 25 s.
+        // Forty times slower: the launch ends 19.4 s after landing on the lock screen. Unlocked 15 s in, the list's
+        // later rows (step 7) wait 7.4 s more, until 22.4 s.
         launchAnimated(appLock: true, extra: ["-MotionScale", "40"])
         waitFor(element("motion-launch-opening"), timeout: 60)
         waitUntil(timeout: 60, { !self.element("motion-launch-opening").exists }, "the plates never landed")
         let landed = Date()
         let unlock = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Unlock with'")).firstMatch
-        RunLoop.current.run(until: landed.addingTimeInterval(17))
-        XCTAssertTrue(element("motion-launch").exists, "the launch ended before the unlock")
+        RunLoop.current.run(until: landed.addingTimeInterval(15))
         unlock.tap()
+        // Still landing when looked at after the tap: the unlock came before the launch's end. A late tap fails here
+        // rather than passing for want of a launch to end.
+        XCTAssertTrue(element("motion-launch-landing").exists, "the unlock came after the landing had ended")
         // The launch has ended (19.4 s); the first row's turn (step 7) hasn't come.
-        RunLoop.current.run(until: landed.addingTimeInterval(21))
+        RunLoop.current.run(until: landed.addingTimeInterval(20.5))
         let ended = XCUIScreen.main.screenshot()
         XCTAssertFalse(element("motion-launch").exists, "the shot came before the launch's end")
         let row = element("session-s-polish").frame
@@ -484,10 +489,10 @@ final class MotionUITests: AtelierUITestCase {
         scrollTo("session-s-polish").tap()
         waitFor(element("motion-enter"), timeout: 2)
         back()
-        waitFor(element("motion-linger"), timeout: 3)
-        // The box stays on the row the person came from.
-        let row = element("session-s-polish").frame
-        let linger = element("motion-linger").frame
+        // The box stays on the row the person came from: both read at the same instant.
+        var now: [String: [CGRect]] = [:]
+        waitUntil(timeout: 3, { now = self.framesNow(); return now["motion-linger"] != nil }, "the row never lingered")
+        let row = now["session-s-polish"]?.first ?? .null, linger = now["motion-linger"]?.first ?? .null
         XCTAssertTrue(row.contains(CGPoint(x: linger.midX, y: linger.midY)), "lingering on \(linger), not on \(row)")
         waitUntil(timeout: 6, { !self.element("motion-linger").exists }, "the selection never let go")
     }
@@ -646,7 +651,8 @@ final class MotionUITests: AtelierUITestCase {
         waitFor(element("motion-glide"), timeout: 2)
         XCTAssertFalse(element("motion-elastic").exists, "switching sessions sprang")
         let terminal = element("session-bar")
-        if terminal.exists { XCTAssertEqual(terminal.frame.minX, landed, accuracy: 1, "the terminal slid sideways") }
+        waitFor(terminal, timeout: 4)
+        XCTAssertEqual(terminal.frame.minX, landed, accuracy: 1, "the terminal slid sideways")
     }
 
     /// A split that appears with a session already open (a rotation, an unfold) shows it where it belongs.
@@ -984,8 +990,8 @@ final class MotionUITests: AtelierUITestCase {
     /// The decision comes as the sheet goes: a row that shows only later (its computer's next state late) gets no
     /// spark, and the terminal opens then, never later than without the spark.
     func testNewSessionDecidesAsTheSheetGoes() {
-        // The new session reaches the list half a second after `created`; the sheet has gone at 0.35 s.
-        launch(paired: true, extra: ["-ExposeMotion", "YES", "-MotionScale", "4", "-FakeHostCreatedStateLag", "500"])
+        // The new session reaches the list 1.5 s after `created`, well after the sheet has gone (0.35 s).
+        launch(paired: true, extra: ["-ExposeMotion", "YES", "-MotionScale", "4", "-FakeHostCreatedStateLag", "1500"])
         waitFor(element("session-s-polish"), timeout: 10)
         startNewSession(from: "plus-w-main")
         let deadline = Date().addingTimeInterval(8)
@@ -1000,10 +1006,12 @@ final class MotionUITests: AtelierUITestCase {
     /// No row on screen to fly to (the default place is below the fold): no dot, and the terminal opens as the sheet
     /// goes, as it did before the spark.
     func testNewSessionOffScreenOpensAtOnce() {
-        launch(paired: true, extra: ["-ExposeMotion", "YES"])
+        // Ten times slower: a dot would open the terminal 5.2 s after the sheet has gone; without one it opens as the
+        // sheet goes (0.35 s, not slowed) and the system's push takes half a second.
+        launch(paired: true, extra: ["-ExposeMotion", "YES", "-MotionScale", "10"])
         waitFor(element("session-s-polish"), timeout: 10)
         let tapped = startNewSession(inMain: false)
-        let deadline = tapped.addingTimeInterval(8)
+        let deadline = tapped.addingTimeInterval(12)
         // Timed by what the reads find, never by how long they take (XCTest's tap and each read take from under half
         // a second to well over one, as busy as the Mac is): a late open shows as a read that began well after an
         // earlier one had found the sheet gone and still missed the terminal. Each read is one snapshot, so the
@@ -1019,10 +1027,9 @@ final class MotionUITests: AtelierUITestCase {
         }
         shot("motion-36-no-spark-opened")
         XCTAssertTrue(opened, "the terminal never opened")
-        // The terminal opens as the sheet goes (0.35 s) and pushes in half a second.
         if let sheetGone, let lastMiss {
             let late = lastMiss.timeIntervalSince(sheetGone)
-            XCTAssertLessThan(late, 1.5, "the terminal was still shut \(late) s after the sheet had gone")
+            XCTAssertLessThan(late, 3.5, "the terminal was still shut \(late) s after the sheet had gone")
         }
     }
 
@@ -1230,18 +1237,23 @@ final class MotionUITests: AtelierUITestCase {
         notify_post(scriptSignal)
     }
 
+    /// The state cues' probes.
+    private let stateCues = ["motion-wave", "motion-ring-draw", "motion-breath", "motion-state-dissolve"]
+
     /// The state cues' probes on screen.
     private var stateCueProbes: XCUIElementQuery {
-        app.descendants(matching: .any).matching(NSPredicate(
-            format: "identifier IN %@", ["motion-wave", "motion-ring-draw", "motion-breath", "motion-state-dissolve"]))
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN %@", stateCues))
     }
 
-    /// The probe's middle lies on the element `id`.
-    private func expect(_ probe: XCUIElement, on id: String, file: StaticString = #filePath, line: UInt = #line) {
-        let frame = element(id).frame
-        let at = probe.frame
-        XCTAssertTrue(frame.contains(CGPoint(x: at.midX, y: at.midY)),
-                      "\(probe.identifier) at \(at), not on \(id) at \(frame)", file: file, line: line)
+    /// The probe's middle lies on the element `id`: both read at the same instant, in the first snapshot (within a
+    /// second or two) that has the probe.
+    private func expect(_ probe: String, on id: String, file: StaticString = #filePath, line: UInt = #line) {
+        var now: [String: [CGRect]] = [:]
+        waitUntil(timeout: 2, { now = self.framesNow(); return now[probe] != nil }, "\(probe) went before it was read",
+                  file: file, line: line)
+        let at = now[probe]?.first ?? .null, frame = now[id]?.first ?? .null
+        XCTAssertTrue(frame.contains(CGPoint(x: at.midX, y: at.midY)), "\(probe) at \(at), not on \(id) at \(frame)",
+                      file: file, line: line)
     }
 
     /// Swipes until the row's middle is on screen. Unlike `scrollTo` it doesn't ask whether the row can be tapped: a
@@ -1268,7 +1280,9 @@ final class MotionUITests: AtelierUITestCase {
     private func expectNoStateCues(for seconds: TimeInterval, file: StaticString = #filePath, line: UInt = #line) {
         let deadline = Date().addingTimeInterval(seconds)
         while Date() < deadline {
-            let shown = stateCueProbes.allElementsBoundByIndex.map(\.identifier)
+            // One snapshot: a probe ending between counting and reading it can't fail the read.
+            let now = framesNow(file: file, line: line)
+            let shown = stateCues.filter { now[$0] != nil }
             if !shown.isEmpty {
                 XCTFail("state cues played: \(shown)", file: file, line: line)
                 return
@@ -1277,18 +1291,27 @@ final class MotionUITests: AtelierUITestCase {
         }
     }
 
-    /// How long the element stays, from when it shows up: asked one query after another, so both ends are seen
-    /// within a query's time. Nil if it never shows up within `timeout`. `seen` runs as it shows up.
-    private func presence(of element: XCUIElement, within timeout: TimeInterval, lastingAtMost limit: TimeInterval,
-                          seen: () -> Void = {}) -> TimeInterval? {
+    /// What a breath probe showed, from one snapshot to the next until it went: the highest breath its animation drew
+    /// (the probe's value), and the snapshots read meanwhile. Nil if it never showed within `timeout`. `seen` runs
+    /// with the first snapshot that has it.
+    private func breaths(of probe: String, within timeout: TimeInterval, lastingAtMost limit: TimeInterval = 30,
+                         seen: ([String: [Seen]]) -> Void = { _ in }) -> (highest: Int, looks: [[String: [Seen]]])? {
         let deadline = Date().addingTimeInterval(timeout)
-        while !element.exists {
+        var now = seenNow()
+        while now[probe] == nil {
             if Date() > deadline { return nil }
+            now = seenNow()
         }
-        let start = Date()
-        seen()
-        while element.exists, Date().timeIntervalSince(start) < limit {}
-        return Date().timeIntervalSince(start)
+        seen(now)
+        var looks: [[String: [Seen]]] = []
+        let end = Date().addingTimeInterval(limit)
+        while now[probe] != nil, Date() < end {
+            looks.append(now)
+            now = seenNow()
+        }
+        looks.append(now)
+        let highest = looks.compactMap { $0[probe]?.compactMap { Int($0.value) }.max() }.max() ?? 0
+        return (highest, looks)
     }
 
     /// A session finishing while its row is on screen: the wave crosses the row and the avatar's ring draws itself,
@@ -1302,7 +1325,7 @@ final class MotionUITests: AtelierUITestCase {
         startScript()
         let wave = element("motion-wave")
         waitFor(wave, timeout: 12)
-        expect(wave, on: "session-s-tests")
+        expect("motion-wave", on: "session-s-tests")
         XCTAssertTrue(element("motion-ring-draw").exists, "the avatar's ring didn't draw itself")
         waitUntil(timeout: 10, { self.stateCueProbes.count == 0 }, "the cue never ended")
         XCTAssertTrue(row.label.contains("done"), "the row doesn't show the session done: \(row.label)")
@@ -1320,7 +1343,7 @@ final class MotionUITests: AtelierUITestCase {
         startScript()
         let move = element("motion-move")
         waitFor(move, timeout: 12)
-        expect(move, on: "session-s-tests")
+        expect("motion-move", on: "session-s-tests")
         waitUntil(timeout: 8, { !move.exists }, "the row never finished fading in")
     }
 
@@ -1336,7 +1359,7 @@ final class MotionUITests: AtelierUITestCase {
         startScript()
         let wave = element("motion-wave")
         waitFor(wave, timeout: 14)
-        expect(wave, on: "session-bar")
+        expect("motion-wave", on: "session-bar")
         // On a phone the bar shows no avatar: no ring to draw.
         XCTAssertFalse(element("motion-ring-draw").exists, "the bar drew a ring it has no avatar for")
         waitUntil(timeout: 8, { !wave.exists }, "the bar's wave never ended")
@@ -1344,7 +1367,7 @@ final class MotionUITests: AtelierUITestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(1.5))
         back()
         waitFor(wave, timeout: 6)
-        expect(wave, on: "session-s-tests")
+        expect("motion-wave", on: "session-s-tests")
         waitUntil(timeout: 10, { self.stateCueProbes.count == 0 }, "the row's cue never ended")
         // Played: scrolled away and back, the row doesn't play it again.
         let list = app.collectionViews.firstMatch
@@ -1355,22 +1378,27 @@ final class MotionUITests: AtelierUITestCase {
         expectAbsent("motion-wave", for: 2)
     }
 
-    /// A session starting to wait: its amber ring breathes twice, then rests, steady.
+    /// A session starting to wait: its amber ring breathes twice, then rests, steady. The breaths are counted as the
+    /// ring's own animation draws them (its probe's value), not timed.
     func testWaitingBreathesTwiceThenRests() {
-        // At full speed: two breaths last 4.4 s. The session asks 2.5 s after the script starts, once its row, further
-        // down, is on screen.
-        launchStates(scale: 1, delay: 500)
+        // Twice slower: each breath lasts 4.4 s. The session asks 2.5 s after the script starts, once its row,
+        // further down, is on screen.
+        launchStates(scale: 2, delay: 500)
         let row = scrollOnScreen("session-s-limits")
         XCTAssertTrue(row.label.contains("working"), "the session asked before its row was on screen: \(row.label)")
         startScript()
-        let breath = element("motion-breath")
-        let lasted = presence(of: breath, within: 16, lastingAtMost: 8)
-        XCTAssertNotNil(lasted, "the ring never breathed")
-        // Two breaths, not one (2.2 s): 1.5 of them at least; and done within 6 s.
-        XCTAssertGreaterThanOrEqual(lasted ?? 0, 3.3, "fewer than two breaths")
-        XCTAssertLessThan(lasted ?? .infinity, 6, "the ring kept breathing")
+        let counted = breaths(of: "motion-ring-breath", within: 16)
+        XCTAssertNotNil(counted, "the ring never breathed")
+        XCTAssertEqual(counted?.highest, 2, "the ring didn't breathe twice")
+        if let look = counted?.looks.first(where: { $0["motion-ring-breath"] != nil }) {
+            let ring = look["motion-ring-breath"]?.first?.frame ?? .null
+            let frame = look["session-s-limits"]?.first?.frame ?? .null
+            XCTAssertTrue(frame.contains(CGPoint(x: ring.midX, y: ring.midY)), "breathed at \(ring), not on \(frame)")
+        }
         XCTAssertTrue(row.label.contains("waiting for you"), "the row doesn't show the session waiting: \(row.label)")
-        expectAbsent("motion-breath", for: 3)
+        // At rest: no third breath, and the cue ends with the two.
+        expectAbsent("motion-ring-breath", for: 3)
+        waitUntil(timeout: 3, { self.stateCueProbes.count == 0 }, "the cue outlasted the breaths")
     }
 
     /// The list's first load: rows already done or waiting, on screen or scrolled to, play nothing.
@@ -1405,7 +1433,7 @@ final class MotionUITests: AtelierUITestCase {
             XCTAssertFalse(element("motion-ring-draw").exists, "Reduce Motion drew the ring")
         }
         XCTAssertTrue(dissolve.exists, "the colours didn't dissolve")
-        expect(dissolve, on: "session-s-tests")
+        expect("motion-state-dissolve", on: "session-s-tests")
         waitUntil(timeout: 8, { !dissolve.exists }, "the dissolve never ended")
         XCTAssertTrue(row.label.contains("done"), "the row doesn't show the session done: \(row.label)")
         expectNoStateCues(for: 2)
@@ -1441,7 +1469,7 @@ final class MotionUITests: AtelierUITestCase {
         element("settings-done").tap()
         let wave = element("motion-wave")
         waitFor(wave, timeout: 6)
-        expect(wave, on: "session-s-tests")
+        expect("motion-wave", on: "session-s-tests")
         waitUntil(timeout: 10, { self.stateCueProbes.count == 0 }, "the cue never ended")
     }
 
@@ -1463,60 +1491,66 @@ final class MotionUITests: AtelierUITestCase {
         app.alerts.buttons["Cancel"].tap()
         let wave = element("motion-wave")
         waitFor(wave, timeout: 6)
-        expect(wave, on: "session-s-tests")
+        expect("motion-wave", on: "session-s-tests")
         waitUntil(timeout: 10, { self.stateCueProbes.count == 0 }, "the cue never ended")
     }
 
     /// On a phone, a session that has worked a long while with its terminal open (well past the working dot's eight
     /// pulses) starts to wait: the session bar's dot visibly breathes twice in amber. Its probe follows the dot's own
-    /// animation, so it shows only while a breath is really drawn.
+    /// animation, so the breaths counted are the ones really drawn.
     func testTheBarsDotBreathesAfterALongTurn() {
-        // At full speed: the working dot pulses 12.8 s from the terminal's opening; the session asks 20 s after the
-        // script starts, with the terminal open, long after. The two breaths take 3.2 s.
-        launchStates(scale: 1, delay: 18000)
+        // Twice slower: the working dot pulses 25.6 s from the terminal's opening; the session asks 30 s after the
+        // script starts, with the terminal open, long after. Each breath takes 3.2 s.
+        launchStates(scale: 2, delay: 28000)
         scrollOnScreen("session-s-limits").tap()
         waitFor(element("session-bar"))
         startScript()
-        let breath = element("motion-dot-breath")
-        let lasted = presence(of: breath, within: 40, lastingAtMost: 8) {
+        let counted = breaths(of: "motion-dot-breath", within: 45) { _ in
             for take in 1...3 {
                 shot("motion-44-bar-dot-after-long-turn-\(take)")
                 RunLoop.current.run(until: Date().addingTimeInterval(0.5))
             }
         }
-        XCTAssertNotNil(lasted, "the bar's dot never breathed")
-        XCTAssertGreaterThan(lasted ?? 0, 2.4, "fewer than two breaths")
-        XCTAssertLessThan(lasted ?? .infinity, 4.5, "the dot kept breathing")
+        XCTAssertNotNil(counted, "the bar's dot never breathed")
+        XCTAssertEqual(counted?.highest, 2, "the bar's dot didn't breathe twice")
+        expectAbsent("motion-dot-breath", for: 3)
         waitUntil({ self.element("terminal-detail").label.contains("Has a question") }, "the bar doesn't show the wait")
     }
 
     /// On a phone, a session starting to wait while its terminal is open: the session bar's state dot breathes
-    /// twice, and the bar's cue lasts as long as those two pulses (3.2 s), not the avatar's breaths (4.4 s).
+    /// twice, and the bar's cue lasts as long as those two pulses, not the avatar's longer breaths.
     func testTheSessionBarsDotBreathesTwice() {
-        // Twice slower: the dot's two pulses last 6.4 s (the avatar's breaths would last 8.8 s). The session asks 3 s
-        // after the script starts, once its terminal is open.
-        launchStates(scale: 2, delay: 1000)
+        // Four times slower: each of the dot's pulses lasts 6.4 s, the cue 12.8 s (the avatar's breaths would keep it
+        // 4.8 s longer). The session asks 3 s after the script starts, once its terminal is open.
+        launchStates(scale: 4, delay: 1000)
         scrollOnScreen("session-s-limits").tap()
         waitFor(element("session-bar"))
         startScript()
-        let breath = element("motion-breath")
         // The working dot was still pulsing: the waiting breath takes over from it, drawn in amber. A few shots through
         // the first pulse: the bar's dot spreads its ring, the title's stays still.
-        var dotBreathed = false
-        let lasted = presence(of: breath, within: 20, lastingAtMost: 12) {
-            // The dot sets off a turn or two after the cue, once the cue is claimed; XCTest's reads hold the app's
-            // main thread meanwhile, so a single read just as the cue shows can come before it. Within the cue's
-            // first seconds, though, it must breathe.
-            dotBreathed = element("motion-dot-breath").waitForExistence(timeout: 2)
+        let counted = breaths(of: "motion-dot-breath", within: 20) { _ in
             for take in 1...3 {
                 shot("motion-43-bar-dot-breath-\(take)")
                 RunLoop.current.run(until: Date().addingTimeInterval(0.5))
             }
         }
-        XCTAssertTrue(dotBreathed, "the bar's dot didn't breathe on the cue")
-        XCTAssertNotNil(lasted, "the bar's cue never played")
-        XCTAssertGreaterThan(lasted ?? 0, 4.8, "the bar's cue ended before the dot's two pulses")
-        XCTAssertLessThan(lasted ?? .infinity, 7.6, "the bar's cue outlasted the dot's two pulses")
+        let gone = Date()
+        XCTAssertNotNil(counted, "the bar's dot never breathed")
+        XCTAssertEqual(counted?.highest, 2, "the bar's dot didn't breathe twice")
+        XCTAssertTrue(counted?.looks.contains { $0["motion-dot-breath"]?.first?.value == "2" && $0["motion-breath"] != nil }
+                      ?? false, "the bar's cue ended before the dot's second pulse")
+        // Gone with the dot's pulses: no read begun well after the dot was seen at rest still finds the cue.
+        var lastPlaying: Date?
+        while Date() < gone.addingTimeInterval(8) {
+            let began = Date()
+            guard framesNow()["motion-breath"] != nil else { break }
+            lastPlaying = began
+        }
+        if let lastPlaying {
+            let late = lastPlaying.timeIntervalSince(gone)
+            XCTAssertLessThan(late, 2.4, "the bar's cue outlasted the dot's two pulses by \(late) s at least")
+        }
+        expectAbsent("motion-dot-breath", for: 2)
     }
 
     /// Drags the list so the row's middle comes to the window's middle, and holds it there until the list stops.
