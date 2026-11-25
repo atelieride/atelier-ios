@@ -176,9 +176,9 @@ PY
     return 1
   fi
   say "Archive checked: $BUNDLE_ID \"$DISPLAY_NAME\" $version ($(plist "$app" CFBundleVersion)), icon $ICON_SET, privacy manifests, signed for team ${signed_team:-?}, no Debug extras."
-  # Left out on purpose until the owner settles it: App Store Connect then asks about encryption on each build.
-  plutil -extract ITSAppUsesNonExemptEncryption raw -o - "$app/Info.plist" >/dev/null 2>&1 \
-    || say "No ITSAppUsesNonExemptEncryption: App Store Connect asks the export compliance questions for this build."
+  # The owner's export compliance answer (README "Export compliance"), so App Store Connect asks nothing per build.
+  [[ "$(plutil -extract ITSAppUsesNonExemptEncryption raw -o - "$app/Info.plist" 2>/dev/null)" == "false" ]] \
+    || fail "The archive doesn't say ITSAppUsesNonExemptEncryption false (App/Support/Info.plist): README \"Export compliance\"."
 }
 
 if [[ $mode == check ]]; then

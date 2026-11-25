@@ -52,10 +52,10 @@ overrides). The archive and its logs stay in `build/TestFlight/<build>-<commit>/
   `dev.useatelier.ios.notifications`) with push, and the App Group `group.dev.useatelier.ios`, were registered by the
   first `try-local.sh --device` build. The widget extension's App ID `dev.useatelier.ios.widgets`, in the same App
   Group, is registered by the first `try-local.sh --device` (or full `testflight.sh`) run after the widgets landed.
-- **Export compliance**: the build carries no `ITSAppUsesNonExemptEncryption` yet, so App Store Connect asks its
-  encryption questions for every build (TestFlight › the build › Manage) and shows it as "Missing Compliance" until
-  they're answered. The app encrypts its own traffic end to end (Noise on CryptoKit, PBKDF2 from CommonCrypto), so the
-  answers are the owner's to settle; once they are, the key in `project.yml` spares the question.
+- **Export compliance**: the app encrypts its own traffic end to end (Noise on CryptoKit, PBKDF2 from CommonCrypto),
+  with standard algorithms only. The owner's answer, given for builds 33, 79 and 124, is that it uses no non-exempt
+  encryption: the Release Info.plist (`App/Support/Info.plist`) carries `ITSAppUsesNonExemptEncryption` false, so App
+  Store Connect no longer asks for each build ("Missing Compliance"). Change that answer only with the owner.
 - **Privacy manifests**: `App/Resources/PrivacyInfo.xcprivacy` (the app, SwiftTerm included: user defaults, and `fstat`
   in SwiftTerm's Kitty graphics) and `Sources/AtelierCore/PrivacyInfo.xcprivacy` (user defaults). App Store Connect
   refuses an upload whose binaries call a required-reason API without a declared reason, and each bundle declares what
