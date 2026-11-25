@@ -392,6 +392,20 @@ struct FakeHostTests {
         #expect(await eventually { tests() == .done })
     }
 
+    @Test("a create held by a signal is answered only once the signal is posted, however long that takes")
+    func createWaitsForItsSignal() async throws {
+        let signal = "dev.useatelier.ios.tests.create.\(UUID().uuidString)"
+        let (_, connection) = try await Self.online { $0.createSignal = signal }
+        var answered: String?
+        Task { answered = try await connection.create(project: "p-notes", kind: .claude) }
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(answered == nil, "answered before the signal")
+        #expect(!connection.sessions.contains { $0.project == "p-notes" && $0.claude })
+        notify_post(signal)
+        #expect(await eventually { answered != nil })
+        #expect(await eventually { connection.sessions.contains { $0.id == answered } })
+    }
+
     @Test("the Debug relay override is used for typed codes")
     func relayOverride() {
         let model = Self.model(host: FakeHost(options: Self.options()))

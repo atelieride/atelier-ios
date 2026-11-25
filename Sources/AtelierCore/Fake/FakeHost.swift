@@ -28,6 +28,9 @@ public final class FakeHost {
         public var usageLag: Duration = .zero
         /// How long the "Mac" takes to start a session before it answers `created`.
         public var createLag: Duration = .zero
+        /// The name of a Darwin notification: with one, each create is answered (`created`) only once it is posted
+        /// (`notify_post`), so a UI test lets a slow computer answer once it has the screen it watches.
+        public var createSignal: String?
         /// How long after answering `created` the new session shows in the state: a computer whose next state comes
         /// late (its terminal can be opened meanwhile).
         public var createdStateLag: Duration = .zero
@@ -280,6 +283,7 @@ public final class FakeHost {
             if link.attached.contains(id) { link.deliver(Self.json(["t": "out", "id": id, "data": terminal.screen()])) }
         case "create":
             guard let rid else { return }
+            if let signal = options.createSignal { return create(data, rid: rid, link: link, on: signal) }
             let lag = options.createLag
             guard lag > .zero else { return create(message, rid: rid, link: link) }
             Task { [weak self] in
@@ -408,6 +412,20 @@ public final class FakeHost {
             try? await Task.sleep(for: lag)
             self?.publish(session, place: place)
             self?.broadcastState()
+        }
+    }
+
+    /// A create held until `signal` is posted. The request travels as it came (`data`, decoded again then): the
+    /// notification's handler runs outside the host's actor.
+    private func create(_ data: Data, rid: Int, link: FakeHostLink, on signal: String) {
+        var token: Int32 = 0
+        notify_register_dispatch(signal, &token, .main) { [weak self, weak link] token in
+            notify_cancel(token)
+            MainActor.assumeIsolated {
+                guard let self, let link,
+                      let message = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+                self.create(message, rid: rid, link: link)
+            }
         }
     }
 
