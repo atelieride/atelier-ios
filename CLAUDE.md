@@ -125,6 +125,8 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
 - A Debug build keeps the app's code in `Atelier.debug.dylib` (previews), beside a stub `Atelier`.
 - `Config/Local.xcconfig` and `.tools/` are git-ignored: a new worktree needs copies.
 - Under `set -euo pipefail`, `x=$(cmd | sed …)` ends the script silently when `cmd` fails: add `|| true`.
+  A variable right before a non-ASCII character (`$runtime…`) is braced (`${runtime}…`): in a UTF-8 locale bash
+  reads those bytes as part of the name, unbound under `-u`.
   `strings f | grep -q` can fail on SIGPIPE: grep a process substitution instead. `plutil -extract <dict> raw` fails as
   if the key were missing: use `xml1`.
 - Alert text fields drop accessibility identifiers (`app.alerts.textFields`), and an identifier on a container

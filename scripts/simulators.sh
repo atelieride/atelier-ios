@@ -24,7 +24,8 @@ simulator_ensure() {
   udid=$(simulator_udid_of "$1")
   if [[ -z "$udid" ]]; then
     runtime=$(xcrun simctl list runtimes | awk '/^iOS / && /com.apple.CoreSimulator.SimRuntime.iOS-[0-9-]*$/ {id=$NF} END {print id}')
-    echo "Creating the \"$1\" simulator on $runtime…" >&2
+    # Braced: in a UTF-8 locale bash reads the bytes of "…" as part of an unbraced name.
+    echo "Creating the \"$1\" simulator on ${runtime}…" >&2
     udid=$(xcrun simctl create "$1" "$SIMULATOR_TYPE" "$runtime")
   fi
   printf '%s\n' "$udid"
