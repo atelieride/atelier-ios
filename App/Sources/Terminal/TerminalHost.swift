@@ -99,6 +99,9 @@ struct TerminalHost: UIViewRepresentable {
     var keysAllowed = true
     /// The look to wear (the app's, read by the screen so a change updates this view).
     var look: EffectiveLook = .aurora
+    /// Taps and drags may reach the program as mouse reports (`TerminalStream.reportsMouse`): off, they stay on the
+    /// phone (a tap brings the keyboard, a drag scrolls what the phone holds).
+    var reportsMouse = true
 
     func makeCoordinator() -> Coordinator { Coordinator(stream: stream, controller: controller) }
 
@@ -112,6 +115,7 @@ struct TerminalHost: UIViewRepresentable {
         context.coordinator.setAccessoryShown(!keysInRail)
         context.coordinator.setKeys(keyboardKey: keyboardKey && !keysInRail, allowed: keysAllowed)
         context.coordinator.wear(look)
+        context.coordinator.reportMouse(reportsMouse)
     }
 
     static func dismantleUIView(_ container: TerminalContainerView, coordinator: Coordinator) {
@@ -184,6 +188,13 @@ struct TerminalHost: UIViewRepresentable {
         private func coverKeys() {
             guard !keysAllowed, let terminal = container?.terminalView, terminal.isFirstResponder else { return }
             _ = terminal.resignFirstResponder()
+        }
+
+        /// SwiftTerm's own switch for every mouse report it would send: taps, drags (and `ProgramScroll`'s, which
+        /// asks it), a pointer's moves.
+        func reportMouse(_ reports: Bool) {
+            guard let terminalView = container?.terminalView, terminalView.allowMouseReporting != reports else { return }
+            terminalView.allowMouseReporting = reports
         }
 
         /// The keys above the keyboard, or not (folding and unfolding change it live).

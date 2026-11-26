@@ -131,7 +131,8 @@ struct TerminalScreen: View {
                     // One block, moved and faded, never resized: SwiftTerm keeps its size throughout.
                     ZStack {
                         TerminalHost(stream: stream, controller: controller, keysInRail: actionRail,
-                                     keyboardKey: docksKeys, keysAllowed: inSight, look: LiveLook.shared.look)
+                                     keyboardKey: docksKeys, keysAllowed: inSight, look: LiveLook.shared.look,
+                                     reportsMouse: stream.reportsMouse)
                             // A stream let go while out of sight is a new one on the way back: a new view draws it.
                             .id(ObjectIdentifier(stream))
                         overlays(stream)

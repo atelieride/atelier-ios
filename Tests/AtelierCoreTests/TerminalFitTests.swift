@@ -178,6 +178,45 @@ struct TerminalFitTests {
         #expect(Self.resizes(next).isEmpty)
     }
 
+    @Test("kept at the computer's size, the terminal reports no taps or drags until the person types or fits")
+    func noMouseUntilTypingOrFit() async throws {
+        let (connection, link, factory) = try await Self.online(follows: true)
+        let typed = connection.openTerminal("t1", fit: true)
+        typed.setViewSize(Self.size)
+        #expect(await eventually { !Self.attaches(link).isEmpty })
+        link.host(.snapshot(id: "t1", cols: 120, rows: 40, data: "hello"))
+        #expect(await eventually { typed.hostSize == TerminalSize(cols: 120, rows: 40) })
+        // A tap or a wheel notch is input, and input takes the size: none goes while nobody typed.
+        #expect(!typed.reportsMouse)
+        typed.send("x")
+        #expect(typed.reportsMouse)
+        // An Atelier window takes the size back: what the person started goes on as in any terminal.
+        link.host(.size(id: "t1", cols: 120, rows: 40))
+        #expect(await eventually { !typed.ownsSize })
+        #expect(typed.reportsMouse)
+
+        // Attached again fitted after a reconnect: nothing typed there yet.
+        link.emit(.closed(.network("lost")))
+        let next = try #require(await factory.link(2))
+        next.comeOnline()
+        #expect(await eventually { !Self.attaches(next).isEmpty })
+        next.host(.snapshot(id: "t1", cols: 120, rows: 40, data: "hello"))
+        #expect(await eventually { typed.hostSize == TerminalSize(cols: 120, rows: 40) && !typed.ownsSize })
+        #expect(!typed.reportsMouse)
+        // Fit to iPhone takes the size: taps and drags go from then on.
+        typed.takeSize()
+        #expect(typed.reportsMouse)
+
+        // A terminal attached plain owns its size from the start: it reports, even once a window takes it back.
+        let plain = connection.openTerminal("t2")
+        plain.setViewSize(Self.size)
+        #expect(await eventually { Self.attaches(next).count == 2 })
+        #expect(plain.reportsMouse)
+        next.host(.size(id: "t2", cols: 120, rows: 40))
+        #expect(await eventually { !plain.ownsSize })
+        #expect(plain.reportsMouse)
+    }
+
     @Test("a plain terminal never fits")
     func notForAPlainTerminal() async throws {
         let (connection, link, _) = try await Self.online(follows: true)
