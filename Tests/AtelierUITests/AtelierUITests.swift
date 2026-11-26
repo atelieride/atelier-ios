@@ -242,6 +242,9 @@ final class AtelierUITests: AtelierUITestCase {
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'notes'")).firstMatch.exists)
         shot("52-open-window-menu")
         relay.tap()
+        // The open's toast first: until then the menu's window, empty, still covers the list and no row can be hit.
+        waitFor(element("toast"))
+        XCTAssertTrue(element("toast").label.contains("Opened relay"), element("toast").label)
         // The list brings the window it opened into view.
         waitFor(element("project-head-p-relay"))
         scrollTo("session-s-limits")
