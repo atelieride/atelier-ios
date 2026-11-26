@@ -172,7 +172,9 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
   with `-FakeHostScriptDelay <ms>` and `-FakeHostScriptSignal <name>`; `-LaunchPlacementLag <ms>` tells every part of
   the landing late. `-FakeHostCreateSignal <name>` holds `created` itself until the test posts that Darwin
   notification (a computer slow to start a session: the test goes where it wants first, checks it got there, then
-  posts); `-FakeHostCreatedStateLag` delays only the state after it.
+  posts), and posts `<name>.held` as it holds one: a link's create shows nothing while it is out, so a test waits for
+  that (`XCTDarwinNotificationExpectation`; `FakeHostTests.HeldCreate` in unit tests) before going elsewhere.
+  `-FakeHostCreatedStateLag` delays only the state after it.
 - Motion probes are accessibility elements `motion-<name>` (`.motionProbe`), there only in Debug with `-ExposeMotion
   YES`: what a test reads of an animation (its moment under way, a signpost interval open, a breath's number as the
   animation draws it). A full-size probe over something people tap misdirects XCTest's taps (a phone on its side): such

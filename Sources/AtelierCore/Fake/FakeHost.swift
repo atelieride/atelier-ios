@@ -29,7 +29,8 @@ public final class FakeHost {
         /// How long the "Mac" takes to start a session before it answers `created`.
         public var createLag: Duration = .zero
         /// The name of a Darwin notification: with one, each create is answered (`created`) only once it is posted
-        /// (`notify_post`), so a UI test lets a slow computer answer once it has the screen it watches.
+        /// (`notify_post`), so a UI test lets a slow computer answer once it has the screen it watches. The host posts
+        /// `<name>.held` as it holds a create: the request has gone out (a link's shows nothing while it is out).
         public var createSignal: String?
         /// How long after answering `created` the new session shows in the state: a computer whose next state comes
         /// late (its terminal can be opened meanwhile).
@@ -427,6 +428,7 @@ public final class FakeHost {
                 self.create(message, rid: rid, link: link)
             }
         }
+        notify_post("\(signal).held")
     }
 
     /// A new session joins the computer's sessions, its project's window open and, if it was asked for, its place.

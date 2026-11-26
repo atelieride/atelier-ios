@@ -406,6 +406,40 @@ struct FakeHostTests {
         #expect(await eventually { connection.sessions.contains { $0.id == answered } })
     }
 
+    /// Listens, from before any request goes, for the fake host's word that it holds a create (`<signal>.held`).
+    final class HeldCreate {
+        private var token: Int32 = 0
+
+        init(_ signal: String) {
+            notify_register_check("\(signal).held", &token)
+            // A token's first check always reports a post: it is spent here.
+            var posted: Int32 = 0
+            notify_check(token, &posted)
+        }
+
+        deinit { notify_cancel(token) }
+
+        /// Whether the host has said so since the last time this was asked.
+        var said: Bool {
+            var posted: Int32 = 0
+            notify_check(token, &posted)
+            return posted != 0
+        }
+    }
+
+    /// A link's create shows nothing while it is out (the New session sheet's says "Starting…"): a test learns from
+    /// the host that the request has gone out before it goes elsewhere.
+    @Test("a create held by a signal says so as the host holds it")
+    func heldCreateSaysSo() async throws {
+        let signal = "dev.useatelier.ios.tests.create.\(UUID().uuidString)"
+        let held = HeldCreate(signal)
+        let (_, connection) = try await Self.online { $0.createSignal = signal }
+        #expect(!held.said, "said before any create")
+        Task { _ = try await connection.create(project: "p-notes", kind: .claude) }
+        #expect(await eventually { held.said }, "the host didn't say it holds the create")
+        notify_post(signal)
+    }
+
     @Test("the Debug relay override is used for typed codes")
     func relayOverride() {
         let model = Self.model(host: FakeHost(options: Self.options()))

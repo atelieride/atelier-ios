@@ -43,7 +43,7 @@ import UIKit
 ///                               computer that reads the limits later sends it
 ///   -FakeHostCreateSignal <name>   with the fake host: it answers each new session's `created` only once the Darwin
 ///                               notification <name> is posted, as a computer slow to start it does (a UI test posts
-///                               it once it has gone where it wanted)
+///                               it once it has gone where it wanted); it posts <name>.held as it holds one
 ///   -FakeHostCreatedStateLag <ms>   with the fake host: a new session shows in the state that long after `created`
 ///   -FakeHostScript states      with the fake host: a working session finishes 2 s after the first state, another
 ///                               starts waiting 2 s later (the state cues)
