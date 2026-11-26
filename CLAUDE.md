@@ -110,6 +110,10 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
   `test-without-building -xctestrun` per simulator, each with its own `-derivedDataPath`, the bundles merged with
   `xcresulttool merge`.
 - Xcode 27 has no Simulator.app; Device Hub replaced it.
+- Keys docked at the bottom with no keyboard (an input accessory with no text field focused) take no touches on iOS
+  27, XCUITest finds no hit point for them, and `UIPasteControl` draws nothing there: keys shown without the keyboard
+  live in the app's own window (`DockedKeys`), and `TerminalAccessoryBar` is a plain `UIView`, not a `UIInputView`.
+  `UIPasteControl` also draws nothing when it gets too narrow (ten keys on a phone need tight gaps).
 - App Intent titles, descriptions and phrases can't name an Apple product ("Mac", "iPhone", "Siri"…): App Store
   Connect refuses the build only after the upload (ITMS-90626, "Upload succeeded" and then nothing in TestFlight).
   Say "computer"; `testflight.sh`'s check reads the compiled App Intents metadata for them.

@@ -545,6 +545,97 @@ final class AtelierUITests: AtelierUITestCase {
         waitUntil({ ctrl.value as? String == "off" }, "ctrl stayed on")
     }
 
+    /// A shell's terminal on a phone, its prompt on screen, the keyboard closed.
+    private func openShellTerminal() -> XCUIElement {
+        scrollTo("session-s-zsh").tap()
+        let terminal = element("terminal")
+        waitFor(terminal)
+        waitUntil({ (terminal.value as? String)?.contains("~/mobile") == true }, "no prompt on screen")
+        return terminal
+    }
+
+    /// On a phone the keys an iPhone lacks stay at the bottom with the keyboard closed, and the keyboard's own key is
+    /// the last of them, not in the navigation bar: it opens the keyboard (the keys ride above it, their return key
+    /// a new line) and closes it again (the keys stay, their return key Return).
+    func testTerminalKeysStayAtTheBottom() throws {
+        openSessions()
+        try XCTSkipIf(hasActionRail, "a folded Duo keeps its keys in the rail")
+        let terminal = openShellTerminal()
+        let esc = element("key-esc"), toggle = element("toggle-keyboard"), enter = element("key-newline")
+        waitFor(esc)
+        let bottom = app.windows.firstMatch.frame.maxY
+        XCTAssertEqual(app.keyboards.count, 0, "the keyboard opened by itself")
+        XCTAssertGreaterThan(esc.frame.minY, bottom - 110, "the keys aren't at the bottom")
+        XCTAssertGreaterThan(toggle.frame.minY, bottom - 110, "the keyboard's key isn't among the keys")
+        XCTAssertGreaterThan(toggle.frame.minX, element("key-paste").frame.maxX - 1, "the keyboard's key isn't the last")
+        XCTAssertFalse(app.navigationBars.buttons["toggle-keyboard"].exists, "the keyboard's key is still at the top")
+        XCTAssertLessThanOrEqual(terminal.frame.maxY, esc.frame.minY + 1, "the keys cover the terminal")
+        XCTAssertEqual(enter.label, "Return")
+        XCTAssertEqual(toggle.label, "Show keyboard")
+        shot("19b-terminal-keys")
+
+        toggle.tap()
+        waitUntil({ self.app.keyboards.count > 0 && toggle.label == "Hide keyboard" }, "no keyboard")
+        let keyboardTop = app.keyboards.firstMatch.frame.minY
+        XCTAssertLessThanOrEqual(esc.frame.maxY, keyboardTop + 1, "the keys aren't above the keyboard")
+        XCTAssertLessThanOrEqual(toggle.frame.maxY, keyboardTop + 1, "the keyboard's key isn't above the keyboard")
+        XCTAssertEqual(enter.label, "New line")
+        shot("19c-terminal-keys-keyboard")
+
+        toggle.tap()
+        waitUntil({ self.app.keyboards.count == 0 && toggle.label == "Show keyboard" }, "the keyboard stayed")
+        waitUntil({ esc.frame.minY > bottom - 110 }, "the keys didn't go back to the bottom")
+        XCTAssertEqual(enter.label, "Return")
+    }
+
+    /// With the keyboard closed, the keys' return key is Return: a menu's choice, or here a shell's empty command.
+    func testTerminalReturnWithoutTheKeyboard() throws {
+        openSessions()
+        try XCTSkipIf(hasActionRail, "a folded Duo keeps its keys in the rail")
+        let terminal = openShellTerminal()
+        let prompts = { ((terminal.value as? String) ?? "").components(separatedBy: "~/mobile").count }
+        let before = prompts()
+        element("key-newline").tap()
+        waitUntil({ prompts() > before }, "Return didn't reach the shell")
+        XCTAssertEqual(app.keyboards.count, 0, "the keyboard opened")
+    }
+
+    /// Dragging the keys down closes the keyboard, as dragging a conversation down does in Messages; the keys stay.
+    func testDraggingTheTerminalKeysDownClosesTheKeyboard() throws {
+        openSessions()
+        try XCTSkipIf(hasActionRail, "a folded Duo keeps its keys in the rail")
+        _ = openShellTerminal()
+        let toggle = element("toggle-keyboard")
+        waitFor(toggle)
+        toggle.tap()
+        waitUntil({ self.app.keyboards.count > 0 }, "no keyboard")
+        // From the strip above the keys, not from a key: a key would type.
+        let keys = element("terminal-keys")
+        let start = keys.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 160)))
+        waitUntil({ self.app.keyboards.count == 0 }, "the drag didn't close the keyboard")
+        waitFor(element("key-esc"))
+        XCTAssertEqual(toggle.label, "Show keyboard")
+    }
+
+    /// The keys never sit over the lock screen: they go with the lock and come back once unlocked.
+    func testTheTerminalKeysGoUnderTheLock() throws {
+        launch(paired: true, appLock: true)
+        waitFor(lockScreen, timeout: 10)
+        unlock()
+        waitFor(element("session-s-polish"))
+        hasActionRail = element("open-settings").frame.minX > app.windows.firstMatch.frame.maxX - 110
+        try XCTSkipIf(hasActionRail, "a folded Duo keeps its keys in the rail")
+        _ = openShellTerminal()
+        waitFor(element("key-esc"))
+        leaveAndComeBack()
+        waitFor(lockScreen)
+        XCTAssertFalse(element("key-esc").exists, "the keys are over the lock screen")
+        shot("19d-terminal-keys-locked")
+        unlock()
+        waitFor(element("key-esc"))
+    }
+
     func testClaudeSessionScreen() {
         openSessions()
         scrollTo("session-s-refactor").tap()

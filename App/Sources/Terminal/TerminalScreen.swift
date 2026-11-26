@@ -2,8 +2,9 @@ import AtelierCore
 import SwiftUI
 
 /// A session's terminal: SwiftTerm, the session's state and what it's doing above it, the keys an iPhone lacks, and
-/// "Fit to iPhone" while an Atelier window owns the size. The keys sit above the keyboard, or in the action rail
-/// where the window has one (a folded iPhone Duo).
+/// "Fit to iPhone" while an Atelier window owns the size. On a phone the keys stay at the bottom, the keyboard's own
+/// key last among them, and ride above the keyboard while it is up; beside the list they come with the keyboard; on a
+/// folded iPhone Duo they sit in the action rail.
 struct TerminalScreen: View {
     let connection: ComputerConnection
     let sessionID: String
@@ -34,31 +35,35 @@ struct TerminalScreen: View {
         session.map { SessionBar.parts(session: $0, account: chipAccount($0.account), feedback: answer) } ?? 0
     }
 
+    /// No sheet, alert, lock or launch over the screen.
+    private var inSight: Bool { !router.coversSessions && (launch?.phase ?? .done) == .done }
+
+    /// A phone's own terminal: the keys stay at the bottom, the keyboard's key last among them. Beside the list
+    /// (two hands, a wide screen) the keyboard's key stays in the column's bar and the keys come with the keyboard;
+    /// on a folded Duo everything is in the rail.
+    private var docksKeys: Bool { !actionRail && !isSplit }
+
+    /// The room under the terminal the keys at the bottom take: kept while something covers them, so a sheet or
+    /// the lock never resizes the terminal (nor the computer's).
+    private var keysRoom: Bool { docksKeys && stream != nil && controller.attached }
+
+    /// The keys at the bottom are on screen: their room, and nothing over the terminal.
+    private var keysAtBottom: Bool { keysRoom && inSight }
+
     var body: some View {
-        VStack(spacing: 0) {
-            if let session {
-                SessionBar(session: session, project: project, account: chipAccount(session.account),
-                           showsTitle: actionRail, feedback: answer, rises: partsRise,
-                           inSight: !router.coversSessions && (launch?.phase ?? .done) == .done) { choice in
-                    respond(session, choice)
-                }
-                .transition(.opacity)
-            }
-            ZStack {
-                // The terminal's own background, so its margins and the moment before it attaches are one surface.
-                Color(LiveLook.shared.look.terminalPalette.background)
-                if let stream {
-                    // One block, moved and faded, never resized: SwiftTerm keeps its size throughout.
-                    ZStack {
-                        TerminalHost(stream: stream, controller: controller, keysInRail: actionRail,
-                                     look: LiveLook.shared.look)
-                        overlays(stream)
+        ZStack(alignment: .bottom) {
+            content
+            if keysAtBottom {
+                // Once the keyboard is all the way up it covers them and its own keys take over: they step out until
+                // it starts going, so the keyboard always slides over one row of keys.
+                DockedKeys(controller: controller, look: LiveLook.shared.look, hidden: controller.keyboardSettled)
+                    .frame(height: TerminalAccessoryBar.rowHeight)
+                    // Above the home indicator, their color down to the screen's edge.
+                    .background(alignment: .top) {
+                        Aurora.bg1.ignoresSafeArea(.container, edges: .bottom).opacity(controller.keyboardSettled ? 0 : 1)
                     }
-                    .enterRise(step: terminalStep, if: partsRise)
-                }
+                    .ignoresSafeArea(.keyboard)
             }
-            .motionProbe("enter", active: entering)
-            .ignoresSafeArea(.container, edges: .bottom)
         }
         .environment(\.enterStart, enteredAt)
         .background(Aurora.bg0.ignoresSafeArea())
@@ -86,19 +91,56 @@ struct TerminalScreen: View {
         .animation(Aurora.medium, value: session?.state)
     }
 
+    /// The session bar, then the terminal.
+    private var content: some View {
+        VStack(spacing: 0) {
+            if let session {
+                SessionBar(session: session, project: project, account: chipAccount(session.account),
+                           showsTitle: actionRail, feedback: answer, rises: partsRise,
+                           inSight: inSight) { choice in
+                    respond(session, choice)
+                }
+                .transition(.opacity)
+            }
+            ZStack {
+                // The terminal's own background, so its margins and the moment before it attaches are one surface.
+                Color(LiveLook.shared.look.terminalPalette.background)
+                if let stream {
+                    // One block, moved and faded, never resized: SwiftTerm keeps its size throughout.
+                    ZStack {
+                        TerminalHost(stream: stream, controller: controller, keysInRail: actionRail,
+                                     keyboardKey: docksKeys, keysAllowed: inSight, look: LiveLook.shared.look)
+                        overlays(stream)
+                    }
+                    .enterRise(step: terminalStep, if: partsRise)
+                }
+            }
+            .motionProbe("enter", active: entering)
+            // The keys at the bottom hold the room under the terminal while the keyboard is closed; with it up, the
+            // keyboard's room is SwiftUI's own.
+            .padding(.bottom, keysRoom && !controller.keyboardShown ? TerminalAccessoryBar.rowHeight : 0)
+            .ignoresSafeArea(.container, edges: docksKeys ? [] : .bottom)
+        }
+    }
+
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .principal) { title }
-        ToolbarItem(placement: .topBarTrailing) {
-            Button {
-                controller.toggleKeyboard()
-            } label: {
-                Image(systemName: controller.keyboardShown ? "keyboard.chevron.compact.down" : "keyboard")
-                    .contentTransition(.symbolEffect(.replace))
-            }
-            .accessibilityLabel(controller.keyboardShown ? "Hide keyboard" : "Show keyboard")
-            .accessibilityIdentifier("toggle-keyboard")
+        // On a phone the keyboard's key is the last of the keys at the bottom instead.
+        if !docksKeys {
+            ToolbarItem(placement: .topBarTrailing) { keyboardButton }
         }
+    }
+
+    private var keyboardButton: some View {
+        Button {
+            controller.toggleKeyboard()
+        } label: {
+            Image(systemName: controller.keyboardShown ? "keyboard.chevron.compact.down" : "keyboard")
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .accessibilityLabel(controller.keyboardShown ? "Hide keyboard" : "Show keyboard")
+        .accessibilityIdentifier("toggle-keyboard")
     }
 
     private var title: some View {
@@ -562,5 +604,27 @@ private struct FitBar: View {
             .padding(.horizontal, 12)
             .padding(.bottom, 12)
         }
+    }
+}
+
+/// The keys at the bottom of a phone's terminal while the keyboard is closed, in the app's own window: the keys the
+/// keyboard brings, with Return for a menu's choice and the keyboard's key last.
+private struct DockedKeys: UIViewRepresentable {
+    let controller: TerminalController
+    let look: EffectiveLook
+    /// Under the keyboard: out of sight, out of reach, out of VoiceOver's way.
+    let hidden: Bool
+
+    func makeUIView(context: Context) -> TerminalAccessoryBar {
+        let keys = TerminalAccessoryBar(terminal: controller.terminalView, place: .bottom)
+        keys.withKeyboardKey = true
+        keys.toggleKeyboard = { [controller] in controller.toggleKeyboard() }
+        return keys
+    }
+
+    func updateUIView(_ keys: TerminalAccessoryBar, context: Context) {
+        keys.terminal = controller.terminalView
+        keys.wear(look.palette)
+        keys.isHidden = hidden
     }
 }

@@ -5,15 +5,22 @@ import SwiftUI
 import UIKit
 
 /// What the SwiftUI screen needs from the UIKit terminal: the keyboard, whether anything was shown yet, and the keys
-/// an iPhone lacks for when they sit in the action rail rather than above the keyboard.
+/// an iPhone lacks for when they sit in the action rail or at the bottom rather than above the keyboard.
 @MainActor
 @Observable
 final class TerminalController {
+    /// The terminal has the keyboard (from the moment it starts coming up until it starts going).
     private(set) var keyboardShown = false
+    /// The keyboard is all the way up: the keys at the bottom, under it, step out until it starts going.
+    private(set) var keyboardSettled = false
     private(set) var hasContent = false
     /// Ctrl applies to the next key.
     private(set) var controlArmed = false
-    @ObservationIgnored weak var terminalView: AtelierTerminalView?
+    @ObservationIgnored weak var terminalView: AtelierTerminalView? {
+        didSet { attached = terminalView != nil }
+    }
+    /// The terminal view is there: the keys at the bottom can type into it.
+    private(set) var attached = false
     @ObservationIgnored private var resetObserver: NSObjectProtocol?
 
     /// Follows SwiftTerm's own reset of Ctrl after the next key.
@@ -63,8 +70,14 @@ final class TerminalController {
         }
     }
 
-    func setKeyboardShown(_ shown: Bool) {
+    func hideKeyboard() {
+        guard let terminalView, terminalView.isFirstResponder else { return }
+        _ = terminalView.resignFirstResponder()
+    }
+
+    func setKeyboard(shown: Bool, settled: Bool) {
         if keyboardShown != shown { keyboardShown = shown }
+        if keyboardSettled != settled { keyboardSettled = settled }
     }
 
     func markContent() {
@@ -79,6 +92,11 @@ struct TerminalHost: UIViewRepresentable {
     let controller: TerminalController
     /// The keys sit in the action rail: none above the keyboard.
     var keysInRail = false
+    /// A phone's own terminal: the keyboard's key is the last of the keys (not beside the list, not in the rail).
+    var keyboardKey = false
+    /// Nothing covers the terminal (a sheet, an alert, the lock, the launch). Covered, the keyboard goes, so nothing
+    /// reaches the terminal unseen.
+    var keysAllowed = true
     /// The look to wear (the app's, read by the screen so a change updates this view).
     var look: EffectiveLook = .aurora
 
@@ -92,6 +110,7 @@ struct TerminalHost: UIViewRepresentable {
 
     func updateUIView(_ container: TerminalContainerView, context: Context) {
         context.coordinator.setAccessoryShown(!keysInRail)
+        context.coordinator.setKeys(keyboardKey: keyboardKey && !keysInRail, allowed: keysAllowed)
         context.coordinator.wear(look)
     }
 
@@ -126,19 +145,45 @@ struct TerminalHost: UIViewRepresentable {
             controller.terminalView = container.terminalView
             container.onNaturalSize = { [weak self] size in self?.naturalSizeChanged(size) }
             controller.observeControlReset()
-            let accessory = TerminalAccessoryBar(terminal: container.terminalView)
+            let accessory = TerminalAccessoryBar(terminal: container.terminalView, place: .aboveKeyboard)
+            accessory.toggleKeyboard = { [weak self] in self?.controller.toggleKeyboard() }
+            accessory.hideKeyboard = { [weak self] in self?.controller.hideKeyboard() }
             self.accessory = accessory
             container.terminalView.inputAccessoryView = accessory
+            container.onWindow = { [weak self] in self?.coverKeys() }
+            // Only the terminal's own keyboard counts (a sheet's text field posts these too).
             let center = NotificationCenter.default
-            observers.append(center.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil,
-                                                queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.controller.setKeyboardShown(true) }
-            })
-            observers.append(center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil,
-                                                queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.controller.setKeyboardShown(false) }
-            })
+            let follow: [(Notification.Name, Bool?)] = [
+                (UIResponder.keyboardWillShowNotification, false), (UIResponder.keyboardDidShowNotification, true),
+                (UIResponder.keyboardWillHideNotification, false), (UIResponder.keyboardWillChangeFrameNotification, nil),
+            ]
+            for (name, settles) in follow {
+                observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.followKeyboard(settles: settles) }
+                })
+            }
             stream.sink = { [weak self] event in self?.apply(event) }
+        }
+
+        private var keysAllowed = true
+
+        /// `settles`: the keyboard is all the way up (true), on its way (false), or as it was (nil).
+        private func followKeyboard(settles: Bool?) {
+            let shown = container?.terminalView.isFirstResponder == true
+            controller.setKeyboard(shown: shown, settled: shown && (settles ?? controller.keyboardSettled))
+        }
+
+        /// The keyboard's key among the keys (a phone), and whether anything covers the terminal.
+        func setKeys(keyboardKey: Bool, allowed: Bool) {
+            accessory?.withKeyboardKey = keyboardKey
+            keysAllowed = allowed
+            coverKeys()
+        }
+
+        /// Covered, the terminal lets the keyboard go.
+        private func coverKeys() {
+            guard !keysAllowed, let terminal = container?.terminalView, terminal.isFirstResponder else { return }
+            _ = terminal.resignFirstResponder()
         }
 
         /// The keys above the keyboard, or not (folding and unfolding change it live).
@@ -232,6 +277,13 @@ final class TerminalContainerView: UIView {
     private var fixedSize: TerminalSize?
     private var lastNatural: TerminalSize?
     private let insets = UIEdgeInsets(top: 4, left: 6, bottom: 4, right: 6)
+    /// The container got a window (or lost it).
+    var onWindow: (() -> Void)?
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        onWindow?()
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
