@@ -449,6 +449,7 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
             if abs(collectionView.contentOffset.y - target) > 0.5 { setOffset(target) }
         }
         reportPosition()
+        askForOlderIfNear()
     }
 
     /// Tells SwiftUI whether the reader is at the bottom and how many entries came meanwhile, after this pass.
@@ -468,9 +469,12 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
     }
 
     private func askForOlderIfNear() {
-        // While an update waits, what is shown is stale: the older page may be in it already.
-        guard positioned, olderReachable, !held, !askedOlder, let list, case .top(.more)? = shownContent[Self.topID]
-        else { return }
+        // While an update waits, what is shown is stale: the older page may be in it already. While the list moves
+        // itself (a page going in, the reader's place being put back), the offset passes where the reader never was:
+        // the page in a moment ago, not yet under the reader, would ask for the one before. Whoever moved the list
+        // asks once it is where it stays.
+        guard ownMoves == 0, positioned, olderReachable, !held, !askedOlder, let list,
+              case .top(.more)? = shownContent[Self.topID] else { return }
         let fromTop = collectionView.contentOffset.y + collectionView.adjustedContentInset.top
         guard fromTop < Self.olderReach else { return }
         askedOlder = true
@@ -488,6 +492,7 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         }
         guard positioned else { return }
         if stuck { scrollToBottom(animated: false) } else { restore(anchors) }
+        askForOlderIfNear()
     }
 
     // MARK: Scrolling

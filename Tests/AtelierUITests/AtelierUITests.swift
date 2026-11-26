@@ -913,9 +913,10 @@ final class AtelierUITests: AtelierUITestCase {
         XCTAssertEqual(probe()["resize"], 0, "the Mac window was resized: \(probeLabel)")
     }
 
-    /// An older page comes in above the reader without moving what they read.
+    /// An older page comes in above the reader without moving what they read, and only one: once it is in, the reader
+    /// is a page away from the top, and the page before waits until they near it.
     func testOlderPagesKeepTheReadersPlace() {
-        openSessions()
+        openSessions(extra: ["-FakeHostProbe", "YES"])
         openConversation("s-refactor")
         waitFor(element("entry-160"), timeout: 10)
         // Entry 121 is the oldest of the first page: nearing it asks for the page before, which comes in above while
@@ -925,6 +926,9 @@ final class AtelierUITests: AtelierUITestCase {
         while !isOnScreen(reader), swipes < 30 {
             conversationList.swipeDown(velocity: .slow)
             settleConversation()
+            // The first page's follow, then at most one older page's.
+            XCTAssertLessThanOrEqual(probe()["follow"] ?? 0, 2,
+                                     "another older page was asked for as the first came in: \(probeLabel)")
             let visible = visibleEntries()
             XCTAssertFalse(visible.contains { $0 < 121 } && !visible.contains(121),
                            "the older page moved the reader past entry 121: \(visible)")
@@ -937,6 +941,7 @@ final class AtelierUITests: AtelierUITestCase {
         settleConversation()
         XCTAssertLessThan(abs(reader.frame.minY - before.minY), 40,
                           "the older page moved the reader: \(before.minY) → \(reader.frame.minY)")
+        XCTAssertEqual(probe()["follow"], 2, "not one older page: \(probeLabel)")
     }
 
     /// A tool row unfolds its detail with a tap, staying where it was with its detail in view (though the list is at
