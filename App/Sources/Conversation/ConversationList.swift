@@ -39,8 +39,8 @@ enum RowContent: Hashable {
 
 /// The conversation as a native list: UIKit's collection view with SwiftUI cells, so it scrolls with UIKit's own
 /// physics. It opens at the bottom and stays there while entries come if the reader is there; it asks for older
-/// pages near the top and keeps the reader's place when they come in above; every update waits while the list is
-/// dragged or gliding.
+/// pages near the top and keeps the reader's place when they come in above, or when the style changes and every row
+/// is drawn again; every update waits while the list is dragged or gliding.
 struct ConversationList: UIViewControllerRepresentable {
     var rows: [ConversationRow]
     var content: [String: RowContent]
@@ -89,6 +89,8 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
     /// What the list shows: the rows' ids in order, and what each draws.
     private var shownIDs: [String] = []
     private var shownContent: [String: RowContent] = [:]
+    /// How the rows shown are drawn.
+    private var shownStyle = ConversationStyle.conversation
     /// An update came while the list moved: it is applied once it stops.
     private var held = false
     /// Placed at the bottom once, before it first shows.
@@ -183,9 +185,13 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
     private func configure(_ cell: UICollectionViewCell, _ id: String) {
         guard let content = shownContent[id] else { return }
         let state = state
+        let style = shownStyle
         cell.contentConfiguration = UIHostingConfiguration {
             // A cell another row used before starts afresh.
-            ConversationCell(content: content, state: state).id(id)
+            switch style {
+            case .conversation: ConversationCell(content: content, state: state).id(id)
+            case .terminal: TerminalCell(content: content, state: state).id(id)
+            }
         }
         .margins(.all, 0)
         .minSize(width: 0, height: 0)
@@ -219,7 +225,7 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         guard let list else { return }
         if moving {
             // What is shown stays while the list moves; only something new waits for it to stop.
-            held = list.rows.map(\.id) != shownIDs || list.content != shownContent
+            held = list.rows.map(\.id) != shownIDs || list.content != shownContent || list.style != shownStyle
             return
         }
         held = false
@@ -231,8 +237,10 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
     private func apply(_ list: ConversationList) {
         let ids = list.rows.map(\.id)
         let content = list.content
-        guard ids != shownIDs || content != shownContent else { return }
-        let changed = ids.filter { id in shownContent[id].map { $0 != content[id] } ?? false }
+        let restyled = list.style != shownStyle
+        guard ids != shownIDs || content != shownContent || restyled else { return }
+        // A new style draws every row again; otherwise only the rows whose content changed.
+        let changed = ids.filter { id in shownContent[id].map { restyled || $0 != content[id] } ?? false }
         let entries = list.rows.compactMap { row -> Int? in
             if case .entry(let n) = row.kind { n } else { nil }
         }
@@ -240,11 +248,16 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         let anchors = positioned && !stuck ? visibleAnchors() : []
         shownIDs = ids
         shownContent = content
+        shownStyle = list.style
         var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
         snapshot.appendSections([0])
         snapshot.appendItems(ids)
         snapshot.reconfigureItems(changed)
-        itself { dataSource.apply(snapshot, animatingDifferences: false) }
+        itself {
+            // The rows measured in the other style, off screen too, are measured again as they come in.
+            if restyled { collectionView.collectionViewLayout.invalidateLayout() }
+            dataSource.apply(snapshot, animatingDifferences: false)
+        }
         newestEntry = entries.max() ?? newestEntry
         guard positioned else {
             positionAtBottom()

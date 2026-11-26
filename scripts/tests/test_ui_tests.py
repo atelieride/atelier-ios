@@ -79,6 +79,8 @@ class Affected(unittest.TestCase):
 
     CONVERSATION = ["AtelierUITests/testSendAPromptAndSeeItAnswered", "AtelierUITests/testPlanCard",
                     "AtelierUITests/testASlowNewSessionOpensWhenThePersonWaited",
+                    "AtelierUITests/testSettingsChoosesTheTerminalStyle", "AtelierUITests/testTerminalStyleEscAndTab",
+                    "AtelierUITests/testSwitchingToTheTerminalStyleKeepsTheReadersPlace",
                     "WidgetLinkUITests/testOpenLinkOpensTheConversation"]
 
     def test_a_conversation_file_selects_the_conversation_tests_only(self):
@@ -87,6 +89,13 @@ class Affected(unittest.TestCase):
             everything, selected, _ = ui_tests.affected([path], self.TESTS + self.CONVERSATION, {})
             self.assertFalse(everything, path)
             self.assertEqual(selected, set(self.CONVERSATION), path)
+
+    def test_the_style_picker_selects_the_test_that_chooses_a_style(self):
+        everything, selected, _ = ui_tests.affected(["App/Sources/Settings/SessionStylePicker.swift"],
+                                                    self.TESTS + self.CONVERSATION, {})
+        self.assertFalse(everything)
+        self.assertIn("AtelierUITests/testSettingsChoosesTheTerminalStyle", selected)
+        self.assertNotIn("AtelierUITests/testPairingByCode", selected)
 
     def test_the_session_screen_selects_the_conversation_and_the_terminal_tests(self):
         everything, selected, _ = ui_tests.affected(["App/Sources/Conversation/SessionScreen.swift"],

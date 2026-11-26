@@ -39,6 +39,15 @@ final class LookUITests: AtelierUITestCase {
         waitUntil({ toggle.value as? String != before }, "the switch didn't flip", file: file, line: line)
     }
 
+    /// Drags Settings › Appearance up near the sheet's top, past the sections above it: the rows its switch unfolds
+    /// stay in view under it. Held at the end, so the list stops there.
+    private func appearanceAtTheTop(_ customize: XCUIElement) {
+        let list = app.collectionViews["settings-list"]
+        let from = customize.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+        let to = list.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.2))
+        from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.3)
+    }
+
     func testDressesLikeTheComputer() {
         openSessions(extra: ["-FakeHostTheme", "daylight", "-SteadyCaret", "YES", "-FakeHostOldAtelier", "YES"])
         waitUntil({ self.app.backgroundLevel() > 200 }, "the list isn't in Daylight")
@@ -75,6 +84,7 @@ final class LookUITests: AtelierUITestCase {
         let customize = element("look-customize")
         waitFor(customize)
         XCTAssertFalse(element("look-theme").exists, "the phone's choices show while it follows the computer")
+        appearanceAtTheTop(customize)
         flip(customize)
         waitFor(element("look-theme"))
         element("look-theme").tap()

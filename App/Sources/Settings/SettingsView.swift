@@ -49,6 +49,8 @@ struct SettingsView: View {
                     Text("Unpairing forgets the computer on this \(UIDevice.current.model). To remove this \(UIDevice.current.model) from the computer too, use Atelier › Settings › iPhone there.")
                 }
 
+                SessionStylePicker(defaults: model.environment.defaults)
+
                 AppearanceSection()
 
                 Section {
@@ -133,6 +135,7 @@ struct SettingsView: View {
             .background(Aurora.bg1.ignoresSafeArea())
             .font(AuroraFont.ui(16, relativeTo: .body))
             .listSectionSpacing(18)
+            .accessibilityIdentifier("settings-list")
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -35,6 +35,9 @@ import UIKit
 ///                               the app connects again by itself
 ///   -FakeHostStartOverAfter <ms>   that long after s-refactor's conversation is first followed, another replaces it,
 ///                               as `/clear` on the computer does
+///   -ClaudeSessionStyle terminal   with the fake host: Claude sessions open in Terminal style, as Settings › Claude
+///                               sessions sets it (spelled apart from the setting's key, `claudeSessionStyle`: an
+///                               argument under that name would shadow every write Settings makes)
 ///   -LinkWaitSeconds <s>        how long a link from outside waits for its computer, instead of 15 seconds
 ///   -OpenLinkAtLaunch <url>     a link handed over as the app starts, as when a widget's tap launches it
 ///   -RunStartSessionIntent <project>   runs Start a session (Claude) in that project id as the app starts, as when
@@ -95,6 +98,8 @@ struct LaunchOptions {
     var fakeHostPromptSignal: String?
     var fakeHostDropOnOlderPage = false
     var fakeHostStartOverAfter: Duration?
+    /// The Claude sessions' style the fake host's settings start with.
+    var claudeSessionStyle: String?
     var linkWait = Router.linkWait
     var openLinkAtLaunch: URL?
     var runStartSessionIntent: String?
@@ -161,6 +166,7 @@ struct LaunchOptions {
         if let milliseconds = defaults.string(forKey: "FakeHostStartOverAfter").flatMap(Double.init) {
             options.fakeHostStartOverAfter = .milliseconds(milliseconds)
         }
+        options.claudeSessionStyle = defaults.string(forKey: "ClaudeSessionStyle")
         if let seconds = defaults.string(forKey: "LinkWaitSeconds").flatMap(Double.init) {
             options.linkWait = .seconds(seconds)
         }
@@ -303,6 +309,8 @@ enum AppServices {
         let host = FakeHost(options: hostOptions)
         fakeHost = host
         let defaults = Self.defaults(options)
+        // Into the suite just emptied: Settings and the screens read and write it there.
+        if let style = options.claudeSessionStyle { defaults.set(style, forKey: ConversationStyle.key) }
         var records: [VaultRecord] = []
         let computerID = options.fakeComputerID ?? UUID()
         if options.fakeHostPaired {

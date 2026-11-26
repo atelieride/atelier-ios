@@ -18,11 +18,16 @@ final class MotionUITests: AtelierUITestCase {
         try await super.tearDown()
     }
 
+    /// Settings' Launch animation switch, below the sections above it: the sheet's own list scrolls to it.
+    private func launchAnimationToggle() -> XCUIElement {
+        waitFor(element("settings-done"))
+        return scrollTo("launch-animation-toggle", in: app.collectionViews["settings-list"])
+    }
+
     func testLaunchAnimationSettingIsOnByDefault() {
         launch(paired: true)
         waitFor(element("open-settings")); element("open-settings").tap()
-        let toggle = element("launch-animation-toggle")
-        waitFor(toggle)
+        let toggle = launchAnimationToggle()
         XCTAssertEqual(toggle.value as? String, "1")
     }
 
@@ -39,16 +44,14 @@ final class MotionUITests: AtelierUITestCase {
     func testLaunchAnimationSettingCanBeTurnedOff() {
         launch(paired: true)
         waitFor(element("open-settings")); element("open-settings").tap()
-        let toggle = element("launch-animation-toggle")
-        waitFor(toggle)
+        let toggle = launchAnimationToggle()
         // The row's middle is its label: the switch sits at the trailing end.
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         waitUntil({ self.element("launch-animation-toggle").value as? String == "0" }, "the switch didn't turn off")
 
         element("settings-done").tap()
         waitFor(element("open-settings")); element("open-settings").tap()
-        waitFor(element("launch-animation-toggle"))
-        XCTAssertEqual(element("launch-animation-toggle").value as? String, "0")
+        XCTAssertEqual(launchAnimationToggle().value as? String, "0")
     }
 
     // MARK: The launch

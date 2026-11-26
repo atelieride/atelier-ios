@@ -211,7 +211,7 @@ enum MarkdownCache {
         }
     }
 
-    private static func inlinePlain(_ text: String) -> String {
+    static func inlinePlain(_ text: String) -> String {
         String(inlineParse(text).characters).replacingOccurrences(of: "\n", with: " ")
     }
 }
@@ -230,7 +230,8 @@ struct InlineMarkdown: View {
 }
 
 /// A reply's Markdown blocks: paragraphs, headings, lists, code blocks that scroll sideways (folded past 30 lines),
-/// quotes, tables that scroll sideways, rules.
+/// quotes, tables that scroll sideways, rules. In the Terminal look, as Claude Code prints them: code indented two
+/// columns in `text3`, tables as padded columns, quotes behind `│ `.
 struct MarkdownView: View {
     let blocks: [MarkdownBlock]
     let look: MarkdownLook
@@ -240,6 +241,8 @@ struct MarkdownView: View {
     var state: ConversationViewState?
     /// Inside a quote: the quieter text colour.
     var quoted = false
+    /// One column of the Terminal look's monospace (0.6 em of 12.5 pt), growing with the text size.
+    @ScaledMetric(relativeTo: .body) private var column: CGFloat = 7.5
 
     var body: some View {
         let codeIndexes = Self.codeIndexes(blocks)
@@ -266,19 +269,40 @@ struct MarkdownView: View {
         case .list(let ordered, let items):
             list(ordered: ordered, items: items)
         case .code(_, let text):
-            CodeBlockView(text: text, look: look, id: prefix.flatMap { prefix in code.map { "\(prefix)-code-\($0)" } },
-                          state: state)
+            let id = prefix.flatMap { prefix in code.map { "\(prefix)-code-\($0)" } }
+            if look == .terminal {
+                TerminalCodeBlock(text: text, id: id, state: state)
+            } else {
+                CodeBlockView(text: text, look: look, id: id, state: state)
+            }
         case .quote(let inner):
-            MarkdownView(blocks: inner, look: look, prefix: prefix.map { "\($0)-quote-\(index)" }, state: state,
-                         quoted: true)
-                .padding(.leading, 13)
-                .overlay(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 1.5)
-                        .fill(Aurora.lineStrong)
-                        .frame(width: 3)
-                }
+            let quote = MarkdownView(blocks: inner, look: look, prefix: prefix.map { "\($0)-quote-\(index)" },
+                                     state: state, quoted: true)
+            if look == .terminal {
+                // `│ `: a box-drawing bar in the first of two columns, joined from line to line as a terminal draws it.
+                quote
+                    .padding(.leading, column * 2)
+                    .overlay(alignment: .leading) {
+                        Rectangle()
+                            .fill(Aurora.text4)
+                            .frame(width: 1)
+                            .padding(.leading, (column / 2).rounded())
+                    }
+            } else {
+                quote
+                    .padding(.leading, 13)
+                    .overlay(alignment: .leading) {
+                        RoundedRectangle(cornerRadius: 1.5)
+                            .fill(Aurora.lineStrong)
+                            .frame(width: 3)
+                    }
+            }
         case .table(let header, let alignments, let rows):
-            MarkdownTable(header: header, alignments: alignments, rows: rows, look: look)
+            if look == .terminal {
+                TerminalTable(header: header, alignments: alignments, rows: rows)
+            } else {
+                MarkdownTable(header: header, alignments: alignments, rows: rows, look: look)
+            }
         case .rule:
             Rectangle()
                 .fill(Aurora.lineSoft)
@@ -410,6 +434,113 @@ struct CodeBlockView: View {
                 .accessibilityIdentifier("\(id)-end")
         }
         #endif
+    }
+}
+
+/// A code block as Claude Code prints it: its lines two columns in, in `text3`, never wrapped (the block scrolls
+/// sideways). Past 30 lines it shows the first 30 and "… +N lines", which shows the rest.
+struct TerminalCodeBlock: View {
+    let text: String
+    /// `entry-<n>-code-<i>`: for the UI tests, and the key of the block shown whole in `state`.
+    let id: String?
+    let state: ConversationViewState?
+    @State private var shownWhole = false
+
+    private var whole: Bool {
+        if let id, let state { return state.expandedCode.contains(id) }
+        return shownWhole
+    }
+
+    var body: some View {
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        let folds = lines.count > CodeBlockView.foldedLines
+        let shown = folds && !whole ? lines.prefix(CodeBlockView.foldedLines) : lines[...]
+        VStack(alignment: .leading, spacing: 0) {
+            ScrollView(.horizontal) {
+                Text(verbatim: shown.map { "  " + $0 }.joined(separator: "\n"))
+                    .font(AuroraFont.mono(12.5))
+                    .foregroundStyle(Aurora.text3)
+                    .lineSpacing(2)
+                    .fixedSize()
+            }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .modifier(SidewaysFade())
+            .accessibilityElement(children: .contain)
+            .modifier(Identified(id: id))
+            if folds {
+                Button {
+                    if let id, let state { state.toggleCode(id) } else { shownWhole.toggle() }
+                } label: {
+                    Text(verbatim: whole ? "  Show fewer lines"
+                         : "  \u{2026} +\(lines.count - CodeBlockView.foldedLines) lines")
+                        .font(AuroraFont.mono(12.5))
+                        .foregroundStyle(Aurora.link)
+                        .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(RowButtonStyle())
+                .accessibilityLabel(whole ? "Show fewer lines" : "Show all \(lines.count) lines")
+                .modifier(Identified(id: id.map { "\($0)-more" }))
+            }
+        }
+    }
+}
+
+/// A Markdown table as Claude Code prints it: its columns padded to their widest cell, two spaces apart, the header in
+/// bold over a rule; it scrolls sideways when wider than the reply.
+struct TerminalTable: View {
+    let header: [String]
+    let alignments: [TableAlignment]
+    let rows: [[String]]
+
+    var body: some View {
+        let cells = ([header] + rows).map { $0.map(MarkdownCache.inlinePlain) }
+        let widths = Self.widths(cells)
+        ScrollView(.horizontal) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(verbatim: line(cells[0], widths: widths))
+                    .font(AuroraFont.mono(12.5, .bold))
+                    .foregroundStyle(Aurora.text)
+                Text(verbatim: widths.map { String(repeating: "\u{2500}", count: $0) }.joined(separator: "  "))
+                    .foregroundStyle(Aurora.text4)
+                ForEach(Array(cells.dropFirst().enumerated()), id: \.offset) { _, row in
+                    Text(verbatim: line(row, widths: widths))
+                        .foregroundStyle(Aurora.text2)
+                }
+            }
+            .font(AuroraFont.mono(12.5))
+            .lineSpacing(2)
+            .fixedSize()
+        }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .modifier(SidewaysFade())
+    }
+
+    /// Each column's width, in characters: its widest cell.
+    static func widths(_ cells: [[String]]) -> [Int] {
+        let count = cells.map(\.count).max() ?? 0
+        return (0..<count).map { column in
+            cells.map { $0.indices.contains(column) ? $0[column].count : 0 }.max() ?? 0
+        }
+    }
+
+    /// One row, each cell padded to its column's width as the column is aligned.
+    private func line(_ row: [String], widths: [Int]) -> String {
+        widths.indices.map { column in
+            let cell = row.indices.contains(column) ? row[column] : ""
+            let room = max(0, widths[column] - cell.count)
+            let alignment = alignments.indices.contains(column) ? alignments[column] : .leading
+            switch alignment {
+            case .leading: return cell + String(repeating: " ", count: room)
+            case .trailing: return String(repeating: " ", count: room) + cell
+            case .center:
+                let before = room / 2
+                return String(repeating: " ", count: before) + cell + String(repeating: " ", count: room - before)
+            }
+        }
+        .joined(separator: "  ")
     }
 }
 

@@ -42,11 +42,11 @@ TERMINAL_TESTS = (
     "LookUITests/Terminals|CustomizeOnThisPhone",
     "WidgetLinkUITests/OpensTheTerminal|LinkAtLaunch",
 )
-# A Claude session's conversation: its rows, cards and composer, the older Atelier that opens the terminal instead,
-# and the new sessions that open on their conversation.
+# A Claude session's conversation: its rows, cards and composer in both styles, the older Atelier that opens the
+# terminal instead, and the new sessions that open on their conversation.
 CONVERSATION_TESTS = (
     "AtelierUITests/Conversation|OlderAtelier|ToolRow|OlderPages|StatusBarTap|Prompt|StopWhile|NewMessages|TextLeft|"
-    "Permission|Question|Card|RefusedRead|NewSession",
+    "Permission|Question|Card|RefusedRead|NewSession|TerminalStyle",
     "WidgetLinkUITests/Conversation",
 )
 

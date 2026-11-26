@@ -240,7 +240,7 @@ struct ReplyView: View {
         }
     }
 
-    private static func scrollsSideways(_ block: MarkdownBlock) -> Bool {
+    static func scrollsSideways(_ block: MarkdownBlock) -> Bool {
         switch block {
         case .code, .table: true
         case .quote(let inner): inner.contains(where: scrollsSideways)
@@ -562,7 +562,7 @@ struct DiffView: View {
         .clipShape(shape)
     }
 
-    private static func sign(_ kind: DiffLine.Kind) -> String {
+    static func sign(_ kind: DiffLine.Kind) -> String {
         switch kind {
         case .added: "+ "
         case .removed: "- "
@@ -571,7 +571,7 @@ struct DiffView: View {
         }
     }
 
-    private static func ink(_ kind: DiffLine.Kind) -> Color {
+    static func ink(_ kind: DiffLine.Kind) -> Color {
         switch kind {
         case .added: Aurora.doneSoft
         case .removed: Aurora.textError
@@ -580,7 +580,7 @@ struct DiffView: View {
         }
     }
 
-    private static func wash(_ kind: DiffLine.Kind) -> Color {
+    static func wash(_ kind: DiffLine.Kind) -> Color {
         switch kind {
         case .added: Aurora.done.opacity(0.13)
         case .removed: Aurora.error.opacity(0.13)

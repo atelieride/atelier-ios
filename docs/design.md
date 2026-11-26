@@ -380,34 +380,51 @@ read and to answer on a small screen.
 - **`interrupted`** draws "Interrupted · What should Claude do instead?" under the entry; **`feedback`** draws under the
   rejected tool, visible without unfolding: "You said: …".
 - **The composer's pending prompt:** a prompt shows as sending, then sent, and goes away when a prompt entry with the
-  same text (trimmed, whitespace collapsed) arrives after it. A refusal gives the text back, except the one that leaves
+  same text (trimmed, whitespace collapsed) arrives after it, newer than the last entry shown when it was said. A refusal gives the text back, except the one that leaves
   it on the computer, which a notice above the bottom area says until dismissed or the next send.
 - **A card takes the composer's place.** A field or an amend arms the composer again with a placeholder (the field's
-  label; for an amend, "<label>, and tell Claude what to do differently") and a chip to cancel. After an answer the
-  phone re-reads the dialog every 500 ms, up to 6 times, until the question differs, then shows what it read.
+  label; for an amend, "<label>, and tell Claude what to do differently") and a chip to cancel. After an answer, while
+  the session still waits, the phone re-reads the dialog every 500 ms, up to 6 times, until the question differs,
+  then shows what it read.
 - **A refusal shows once, in the card** where the person is looking, not also in the composer.
-- **A permission or a plan answered from a phone shows no card until the request changes**: the computer says "This
-  request was answered already" to a second answer, so a card that came back for the same request would only fail.
-  Between the pages of a question the card stays and is dimmed until the next page.
-- **Dialogs the phone can't read** (cut off above a long diff, an unknown screen) get "Answer in the terminal", which
-  opens the fitted terminal.
+- **A permission or a plan answered from a phone stays on its card, dimmed and taking no taps, until the computer says
+  "This request was answered already"; then no card shows until the request changes**: a card that came back for
+  the same request would only fail. Between the pages of a question the card stays and is dimmed until the next
+  page.
+- **What only the terminal answers** gets a card of its own with "Open the terminal" (fitted): a dialog the computer
+  can't read (cut off above a long diff, an unknown screen; the computer's reason, "Answer in the terminal", becomes
+  the card's "Answer this one in the terminal"), a question that takes several choices, the folder trust dialog, and
+  a slash command's menu, which "Close the menu" also closes from here (Esc on the computer).
+- **Terminal style** draws the same rows in Claude Code's monospace: a prompt behind `>` on `bg2`, each reply and call
+  behind `⏺` (a call's in its state's colour), what a call came to under `⎿`, Markdown as a terminal prints it (code
+  two columns in, tables as padded columns, quotes behind `│ `). A tap still unfolds a call's detail, 48 pt in, an
+  edit's diff in the conversation's diff colours. The dialog is a card of text rows: its own rows, the first in the
+  waiting colour (a command between dashed rules), and its options to tap, the first under `❯`. The cards only the
+  terminal answers are the Conversation style's, in monospace. Identifiers and VoiceOver labels are the same in both
+  styles (one `entryLabel` builds every entry's).
 - **Terminal style's "Esc to cancel"** chooses the permission's `amend` option without text (its digit rejects as Esc
   does; `escape` is refused outside menus); **"Tab to amend"** arms that option's text. Both show only on a permission
   with an `amend` option.
 - **Terminal style's result lines** are built on the phone from the tool and its summary, as Claude Code words them:
   Read "N lines" becomes "Read N lines"; Write "Wrote N lines"; Edit and MultiEdit "+A −R" "Updated with A additions
-  and R removals"; Grep and Glob "Found N …"; Bash with a `detail` its first line plus "… +K lines" when longer;
-  anything else, and every error, the summary verbatim. Edit is named "Update" in this style. Conversation style
-  shows the summary as sent.
+  and R removals" (the additions green, the removals red; "Updated" when both are none); Grep and Glob "Found N …";
+  Bash with a `detail` its first line plus "… +K lines" when longer; anything else, and every error, the summary
+  verbatim. A call turned down with words says `Rejected · "<feedback>"` instead, one Esc stopped says "Interrupted ·
+  What should Claude do instead?", and the call the card is about says nothing yet. Edit is named "Update" in this
+  style. Conversation style shows the summary as sent.
 - **The style** is stored under `claudeSessionStyle` (`conversation` or `terminal`) and read by Settings and the
-  screen, so a change applies to screens already open.
-- **Cards sit on `Aurora.bgFloat`** with the material, like the app's other floating surfaces.
+  screen, so a change applies to screens already open: the list draws every row again and keeps the reader's place
+  as it does for an older page.
+- **Cards sit on `Aurora.bgFloat`** with the material, like the app's other floating surfaces; Terminal style's
+  answer card sits on `bg1` with a hairline in the waiting colour, as a terminal's dialog box.
 - **Fake host:** `s-refactor` has a 160-entry conversation of every kind ending in its Bash permission; `s-question`
-  asks two questions, then the review page; `s-migrate`'s dialog can't be read; a Claude session started in `notes`
-  waits on the folder trust dialog; in an idle session a prompt containing "steps" leads to a plan approval, one
-  containing "database" is refused as "Claude asked something meanwhile…" and starts a permission, one starting with
-  "/" opens a menu. Switches: `-FakeHostOldAtelier YES`, `-FakeHostProbe YES`, `-FakeHostClaudeLag <ms>`,
-  `-ClaudeSessionStyle terminal`. UI tests of a Claude session's terminal launch with `-FakeHostOldAtelier YES`.
+  asks two questions, then the review page; `s-migrate`'s dialog can't be answered from the phone (it has no plain
+  Yes); a Claude session started in `notes` waits on the folder trust dialog; in an idle session a prompt containing
+  "steps" leads to a plan approval, one containing "database" is refused as "Claude asked something meanwhile…" and
+  starts a permission, one starting with "/" opens a menu. Switches, among them: `-FakeHostOldAtelier YES`, `-FakeHostProbe YES`, `-FakeHostClaudeLag <ms>`,
+  `-FakeHostPromptSignal <name>`, `-FakeHostStartOverAfter <ms>`, `-FakeHostDropOnOlderPage YES` and
+  `-ClaudeSessionStyle terminal` (spelled apart from the setting's key: an argument named `claudeSessionStyle` would
+  shadow every write Settings makes). UI tests of a Claude session's terminal launch with `-FakeHostOldAtelier YES`.
 
 ### Checked on a device
 

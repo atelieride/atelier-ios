@@ -1470,6 +1470,121 @@ final class AtelierUITests: AtelierUITestCase {
         XCTAssertTrue(progress.label == "2 of 2" && isOnScreen(progress), "the shot came after the second question")
     }
 
+    /// The largest text: a card only the terminal answers takes at most 60 % of the screen too, and scrolls inside
+    /// itself to its button.
+    func testTerminalOnlyCardAtLargeText() {
+        launch(paired: true, extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+                                     "-SteadyCaret", "YES"])
+        waitFor(element("connection-status"), timeout: 10)
+        waitUntil({ self.element("connection-status").label.contains("Online") }, "not online")
+        openConversation("s-polish")
+        waitFor(element("entry-4"), timeout: 10)
+        send("/agents")
+        let scroll = element("dialog-card-scroll")
+        waitFor(scroll, timeout: 10)
+        XCTAssertEqual(element("dialog-card").value as? String, "menu")
+        let window = app.windows.firstMatch.frame
+        XCTAssertLessThanOrEqual(scroll.frame.height, window.height * 0.6 + 1, "the card takes most of the screen")
+        let open = reachInCard("dialog-open-terminal")
+        shot("55c-menu-large-text")
+        XCTAssertTrue(open.isHittable, "the shot came after the button was in reach")
+    }
+
+    // MARK: Terminal style
+
+    /// Settings › Claude sessions: the conversation by default; with Terminal style chosen, a Claude session opens
+    /// drawn as Claude Code draws it, its permission as text rows that answer the dialog.
+    func testSettingsChoosesTheTerminalStyle() {
+        openSessions()
+        element("open-settings").tap()
+        let conversation = element("style-conversation")
+        let terminal = element("style-terminal")
+        waitFor(conversation)
+        XCTAssertTrue(conversation.isSelected, "Conversation isn't the style at first")
+        XCTAssertFalse(terminal.isSelected, "Terminal style is chosen at first")
+        shot("57-settings-style")
+        XCTAssertTrue(conversation.isSelected && !terminal.isSelected, "the shot came after the choice")
+        terminal.tap()
+        waitUntil({ terminal.isSelected && !conversation.isSelected }, "Terminal style wasn't chosen")
+        element("settings-done").tap()
+        openConversation("s-refactor")
+        waitUntil({ (self.conversationList.value as? String) == "terminal" }, "the conversation isn't in Terminal style")
+        let card = element("dialog-card")
+        waitFor(card, timeout: 10)
+        XCTAssertEqual(card.value as? String, "permission")
+        XCTAssertEqual(element("dialog-option-1").label, "1. Yes")
+        // The request's row, waiting, right above the card.
+        let call = element("entry-160")
+        waitUntil({ self.isOnScreen(call) }, "the waiting call isn't in view above the card")
+        shot("56-terminal-style")
+        XCTAssertTrue(card.exists && (conversationList.value as? String) == "terminal", "the shot came after the card")
+        element("dialog-option-1").tap()
+        waitUntil({ !card.exists }, "the card stayed after 1. Yes")
+        waitUntil(timeout: 10, { call.label.contains("done") }, "the call didn't run: \(call.label)")
+    }
+
+    /// Terminal style's permission, as Claude Code words its keys: "Tab to amend" arms the composer with the amend
+    /// wording and × brings the options back; "Esc to cancel" chooses No without text, and the call is turned down.
+    func testTerminalStyleEscAndTab() {
+        openSessions(extra: ["-ClaudeSessionStyle", "terminal", "-SteadyCaret", "YES"])
+        openConversation("s-refactor")
+        let escape = element("dialog-escape")
+        let amend = element("dialog-amend")
+        waitFor(escape, timeout: 10)
+        waitFor(amend)
+        XCTAssertEqual(conversationList.value as? String, "terminal")
+        amend.tap()
+        let field = element("composer-field")
+        waitFor(field)
+        XCTAssertEqual(field.placeholderValue, "No, and tell Claude what to do differently")
+        XCTAssertFalse(element("dialog-option-1").exists, "the options show while the composer takes the text")
+        element("composer-cancel-field").tap()
+        waitFor(escape)
+        XCTAssertFalse(field.exists, "the composer stayed beside the whole card")
+        escape.tap()
+        let card = element("dialog-card")
+        waitUntil({ !card.exists }, "the card stayed after Esc to cancel")
+        let call = element("entry-160")
+        waitUntil(timeout: 10, { call.label.contains("failed") }, "the call wasn't turned down: \(call.label)")
+    }
+
+    /// Side by side (a phone on its side), the conversation stays open beside the list: Terminal style chosen in
+    /// Settings draws every row of it again at once (Claude's task list, a card, becomes Claude Code's shorter lines),
+    /// the reader's place kept.
+    func testSwitchingToTheTerminalStyleKeepsTheReadersPlace() {
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        openSessions(extra: ["-ForceSplit", "YES", "-SteadyCaret", "YES"])
+        openConversation("s-refactor")
+        // Answered, the permission's card makes way for the composer: the list has the room to read in.
+        let yes = element("dialog-option-1")
+        waitFor(yes, timeout: 10)
+        yes.tap()
+        let composer = element("composer-field")
+        waitFor(composer, timeout: 10)
+        // On its side, the phone shows the list beside the conversation.
+        XCUIDevice.shared.orientation = .landscapeLeft
+        waitUntil(timeout: 10, { self.element("open-settings").isHittable && composer.exists }, "no split")
+        // Claude's task list, a card of its own in the conversation.
+        let tasks = scrollToEntry("entry-135")
+        let before = tasks.frame
+        XCTAssertGreaterThan(before.height, 130, "the task list isn't the conversation's card: \(before)")
+        XCTAssertEqual(conversationList.value as? String, "conversation")
+        element("open-settings").tap()
+        let terminal = element("style-terminal")
+        waitFor(terminal)
+        terminal.tap()
+        waitUntil({ terminal.isSelected }, "Terminal style wasn't chosen")
+        element("settings-done").tap()
+        waitUntil({ (self.conversationList.value as? String) == "terminal" }, "the conversation isn't in Terminal style")
+        settleConversation()
+        XCTAssertTrue(isOnScreen(tasks), "the reader's place was lost: \(visibleEntries())")
+        XCTAssertLessThan(abs(tasks.frame.minY - before.minY), 40,
+                          "the reader's place moved: \(before.minY) → \(tasks.frame.minY)")
+        // Drawn again: Claude Code's lines, shorter than the card.
+        XCTAssertLessThan(tasks.frame.height, before.height - 30, "the task list wasn't drawn again: \(tasks.frame)")
+        XCTAssertFalse(isOnScreen(element("entry-160")), "the list went to the bottom")
+    }
+
     // MARK: New sessions
 
     /// The bar's "+" (the rail's on a folded Duo) offers what a project's does: a terminal from it.
@@ -1903,6 +2018,8 @@ final class AtelierUITests: AtelierUITestCase {
 
         func setLock(_ on: Bool) {
             element("open-settings").tap()
+            // Below the sections above it: the sheet's own list scrolls to it.
+            scrollTo("app-lock-toggle", in: app.collectionViews["settings-list"])
             let toggle = app.switches["app-lock-toggle"]
             waitFor(toggle)
             XCTAssertTrue(toggle.isEnabled, "the toggle is off limits")

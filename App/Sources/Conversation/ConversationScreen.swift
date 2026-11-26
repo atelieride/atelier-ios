@@ -39,7 +39,8 @@ enum ConversationState: Equatable {
 
 /// A Claude session's conversation (protocol §6.6): the session's name and what it is doing on top, the ··· menu with
 /// Open Terminal, the conversation, or what stands in for it while there is none to show, and the composer at the
-/// bottom. The stream is the session screen's, kept across Open Terminal.
+/// bottom. The stream is the session screen's, kept across Open Terminal. It is drawn in the style Settings › Claude
+/// sessions chose, and drawn again at once when it changes there.
 struct ConversationScreen: View {
     let connection: ComputerConnection
     let stream: ConversationStream
@@ -61,6 +62,16 @@ struct ConversationScreen: View {
     /// The screen's height, its bars included: a card takes at most 60 % of it.
     @State private var screenHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Conversation or Terminal style, as Settings keeps it in `defaults`.
+    @AppStorage private var style: ConversationStyle
+
+    init(connection: ComputerConnection, stream: ConversationStream, session: Session, defaults: UserDefaults) {
+        self.connection = connection
+        self.stream = stream
+        self.session = session
+        self.defaults = defaults
+        _style = AppStorage(wrappedValue: .conversation, ConversationStyle.key, store: defaults)
+    }
 
     static let olderAtelier = "The conversation needs a newer Atelier on the computer."
 
@@ -157,7 +168,7 @@ struct ConversationScreen: View {
                                       waitingFor: waitingFor, detail: session.detail)
         // Read here, so the list hears the stream come back after a dropped link: nothing it shows changes then.
         let olderReachable = stream.phase == .live && connection.status == .online
-        return ConversationList(rows: rows, content: content, style: .conversation, state: viewState,
+        return ConversationList(rows: rows, content: content, style: style, state: viewState,
                                 loadOlder: { [stream] in stream.loadOlder() }, olderReachable: olderReachable,
                                 bottom: $atBottom, unseen: $unseen, scrollRequest: scrollRequest)
             // Edge to edge, inset by the bars: rows scroll beneath the navigation bar and the home indicator, and the
@@ -186,16 +197,24 @@ struct ConversationScreen: View {
             }
             switch dialog.card {
             case .answer(let screen):
-                DialogCard(content: CardContent.make(screen, entry: screen.entry.flatMap { stream.entry($0) }),
-                           dialog: dialog, openTerminal: { router.openLiveTerminal() },
-                           maxHeight: screenHeight > 0 ? screenHeight * 0.6 : .infinity)
-                    .transition(rises)
+                let content = CardContent.make(screen, entry: screen.entry.flatMap { stream.entry($0) })
+                Group {
+                    if style == .terminal {
+                        TerminalDialogCard(content: content, screen: screen, dialog: dialog,
+                                           openTerminal: { router.openLiveTerminal() }, maxHeight: cardLimit)
+                    } else {
+                        DialogCard(content: content, dialog: dialog, openTerminal: { router.openLiveTerminal() },
+                                   maxHeight: cardLimit)
+                    }
+                }
+                .transition(rises)
                 if dialog.field != nil {
                     composer
                         .transition(.opacity)
                 }
             case .terminal(let reason):
-                TerminalOnlyCard(reason: reason, dialog: dialog, openTerminal: { router.openLiveTerminal() })
+                TerminalOnlyCard(reason: reason, dialog: dialog, openTerminal: { router.openLiveTerminal() },
+                                 mono: style == .terminal, maxHeight: cardLimit)
                     .transition(rises)
             case .none:
                 composer
@@ -206,6 +225,9 @@ struct ConversationScreen: View {
         .animation(reduceMotion ? nil : Aurora.medium, value: dialog.card)
         .animation(reduceMotion ? nil : Aurora.medium, value: dialog.field)
     }
+
+    /// A card takes at most 60 % of the screen.
+    private var cardLimit: CGFloat { screenHeight > 0 ? screenHeight * 0.6 : .infinity }
 
     private var composer: some View {
         let field = stream.dialog.field

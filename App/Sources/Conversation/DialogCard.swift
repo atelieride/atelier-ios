@@ -272,15 +272,8 @@ private struct OptionButton: View {
             .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
         }
         .buttonStyle(OptionButtonStyle(prominent: prominent, quiet: quiet))
-        .accessibilityLabel(Self.label(choice))
+        .accessibilityLabel(choice.accessibilityLabel)
         .accessibilityIdentifier("dialog-option-\(option.n)")
-    }
-
-    /// "<n>. <label>", and what it means when Claude said.
-    static func label(_ choice: CardContent.Choice) -> String {
-        let label = "\(choice.option.n). \(choice.option.label)"
-        guard let description = choice.description else { return label }
-        return "\(label), \(description)"
     }
 
     private func number(_ n: Int, prominent: Bool) -> some View {
@@ -298,6 +291,16 @@ private struct OptionButton: View {
             }
         }
         .frame(width: circle, height: circle)
+    }
+}
+
+extension CardContent.Choice {
+    /// What VoiceOver and the UI tests read for an option, in both styles: "<n>. <label>", and what it means when
+    /// Claude said.
+    var accessibilityLabel: String {
+        let label = "\(option.n). \(option.label)"
+        guard let description else { return label }
+        return "\(label), \(description)"
     }
 }
 
@@ -363,8 +366,10 @@ private struct CodeBox: View {
 }
 
 /// The plan in Markdown on `bg0`, folded to its start with a fade; "Read the whole plan" shows the rest.
-private struct PlanBox: View {
+struct PlanBox: View {
     let markdown: String
+    /// The Conversation style's text, or the Terminal style's monospace.
+    var look: MarkdownLook = .conversation
     /// Shown whole rather than folded.
     @State private var shown = false
     /// The plan's own height, unfolded.
@@ -378,7 +383,7 @@ private struct PlanBox: View {
         let folds = natural > Self.folded
         let folded = folds && !shown
         VStack(alignment: .leading, spacing: 6) {
-            MarkdownView(blocks: MarkdownCache.blocks(markdown), look: .conversation)
+            MarkdownView(blocks: MarkdownCache.blocks(markdown), look: look)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -423,9 +428,10 @@ private struct PlanBox: View {
     }
 }
 
-/// Why the last answer didn't go, on the card.
-private struct DialogProblem: View {
+/// Why the last answer didn't go, on the card; in the Terminal style's monospace when `mono`.
+struct DialogProblem: View {
     let message: String
+    var mono = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -433,7 +439,7 @@ private struct DialogProblem: View {
                 .font(AuroraFont.ui(12, .semibold, relativeTo: .footnote))
                 .foregroundStyle(Aurora.error)
             Text(message)
-                .font(AuroraFont.ui(13, relativeTo: .footnote))
+                .font(mono ? AuroraFont.mono(12.5) : AuroraFont.ui(13, relativeTo: .footnote))
                 .foregroundStyle(Aurora.textError)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -448,18 +454,37 @@ private struct DialogProblem: View {
 
 /// What a card can't answer: a menu a slash command opened, the folder trust dialog, a question with several choices,
 /// a dialog the computer can't read. One tap opens the terminal (fitted: the computer keeps its size); a menu can
-/// also be closed from here.
+/// also be closed from here. `mono`: in the Terminal style's monospace. It scrolls inside itself when taller than
+/// `maxHeight`.
 struct TerminalOnlyCard: View {
     let reason: SessionDialog.TerminalOnly
     let dialog: SessionDialog
     let openTerminal: () -> Void
+    var mono = false
+    /// The most the card takes of the screen.
+    var maxHeight: CGFloat = .infinity
 
     static let keepsItsSize = "Answer it in the terminal. The computer keeps its size until you type there."
 
     /// The icon's tile, growing with the text size.
     @ScaledMetric(relativeTo: .body) private var tile: CGFloat = 34
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        UpTo(limit: maxHeight) {
+            ScrollView(.vertical) {
+                content
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .accessibilityIdentifier("dialog-card-scroll")
+        }
+        .dialogSurface(rim: Aurora.lineStrong)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 10) {
                 Image(systemName: Self.symbol(reason))
@@ -470,10 +495,10 @@ struct TerminalOnlyCard: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(Self.title(reason))
-                        .font(AuroraFont.ui(15.5, .semibold, relativeTo: .headline))
+                        .font(mono ? AuroraFont.mono(12.5, .bold) : AuroraFont.ui(15.5, .semibold, relativeTo: .headline))
                         .foregroundStyle(Aurora.text)
                     Text(verbatim: Self.message(reason))
-                        .font(AuroraFont.ui(13, relativeTo: .footnote))
+                        .font(mono ? AuroraFont.mono(12.5) : AuroraFont.ui(13, relativeTo: .footnote))
                         .foregroundStyle(Aurora.text3)
                         .lineSpacing(2)
                 }
@@ -486,10 +511,13 @@ struct TerminalOnlyCard: View {
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("dialog-card")
             if let problem = dialog.problem {
-                DialogProblem(message: SessionsView.answerError(problem))
+                DialogProblem(message: SessionsView.answerError(problem), mono: mono)
                     .transition(.opacity)
             }
-            WeightedRow(weights: reason == .menu ? [1, 1.3] : [1], spacing: 8) {
+            // Side by side, or one under the other at the accessibility sizes, where words would break inside.
+            let buttons = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8))
+                : AnyLayout(WeightedRow(weights: reason == .menu ? [1, 1.3] : [1], spacing: 8))
+            buttons {
                 if reason == .menu {
                     // Esc on the computer: the menu goes, nothing chosen.
                     Button {
@@ -502,21 +530,15 @@ struct TerminalOnlyCard: View {
                             }
                         }
                     }
-                    .buttonStyle(CardButtonStyle(prominent: false))
+                    .buttonStyle(CardButtonStyle(prominent: false, mono: mono))
                     .disabled(dialog.busy != nil)
                     .accessibilityIdentifier("dialog-close-menu")
                 }
                 Button("Open the terminal", action: openTerminal)
-                    .buttonStyle(CardButtonStyle(prominent: true))
+                    .buttonStyle(CardButtonStyle(prominent: true, mono: mono))
                     .accessibilityIdentifier("dialog-open-terminal")
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 16)
-        .padding(.bottom, 14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .dialogSurface(rim: Aurora.lineStrong)
-        .accessibilityElement(children: .contain)
     }
 
     static func title(_ reason: SessionDialog.TerminalOnly) -> String {
@@ -556,12 +578,14 @@ struct TerminalOnlyCard: View {
 /// The terminal card's buttons, 46 pt: Open the terminal on the brand fill, Close the menu raised indigo.
 private struct CardButtonStyle: ButtonStyle {
     let prominent: Bool
+    var mono = false
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
         configuration.label
-            .font(AuroraFont.ui(15, prominent ? .semibold : .medium, relativeTo: .body))
+            .font(mono ? AuroraFont.mono(12.5, prominent ? .bold : .medium)
+                  : AuroraFont.ui(15, prominent ? .semibold : .medium, relativeTo: .body))
             .foregroundStyle(prominent ? Aurora.onBrand : Aurora.text)
             .multilineTextAlignment(.center)
             .padding(.horizontal, 16)
@@ -604,7 +628,7 @@ extension View {
 /// Its one child at its own height, up to `limit`, whatever height it is offered: a scroll view inside shows the
 /// rest. (Taking what it is offered, the card would share the screen with the conversation, as two flexible views
 /// do.)
-private struct UpTo: SwiftUI.Layout {
+struct UpTo: SwiftUI.Layout {
     let limit: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
