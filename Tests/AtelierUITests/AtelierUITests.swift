@@ -1096,58 +1096,75 @@ final class AtelierUITests: AtelierUITestCase {
         element("composer-send").tap()
     }
 
+    /// A name for the fake host's prompt signal, this test's own.
+    private func promptSignal() -> String {
+        "dev.useatelier.ios.uitests.prompt.\(UUID().uuidString)"
+    }
+
     /// A prompt shows at once as pending, then as its own entry once the transcript has it; while Claude works, the
-    /// working line shows above the composer and Stop in it, and both go when the reply comes.
+    /// working line shows above the composer and Stop in it, and both go when the reply comes. Each step of the fake
+    /// Claude waits for the test's signal, so each phase holds while the test looks at it.
     func testSendAPromptAndSeeItAnswered() {
-        // The transcript takes 4 s to write the prompt, so the pending bubble is there for the test to see.
-        openSessions(extra: ["-FakeHostClaudeLag", "5000", "-FakeHostPromptLag", "4000", "-SteadyCaret", "YES"])
+        let signal = promptSignal()
+        openSessions(extra: ["-FakeHostPromptSignal", signal, "-SteadyCaret", "YES"])
         openConversation("s-polish")
         waitFor(element("entry-4"), timeout: 10)
-        XCTAssertFalse(element("composer-stop").exists, "Stop shows while Claude waits for a prompt")
+        let stop = element("composer-stop")
+        XCTAssertFalse(stop.exists, "Stop shows while Claude waits for a prompt")
         send("Add a test")
         let field = element("composer-field")
         XCTAssertFalse((field.value as? String)?.contains("Add a test") == true, "the field kept the sent text")
+        // Typed into Claude's prompt, not yet in the transcript: the bubble waits, and Claude works already.
         let pending = element("pending-prompt")
-        waitFor(pending, timeout: 3)
-        waitUntil({ pending.exists && pending.label == "You: Add a test, sent" }, "the prompt never went")
-        // Claude works from the moment the prompt goes: the working line under the bubble, Stop in the composer.
+        waitFor(pending, timeout: 5)
+        waitUntil({ pending.label == "You: Add a test, sent" }, "the prompt never went")
         let working = element("working-line")
         waitFor(working)
-        waitFor(element("composer-stop"))
+        waitFor(stop)
         // The newest rows show above the composer, not under it.
         XCTAssertLessThanOrEqual(working.frame.maxY, field.frame.minY, "the working line is under the composer")
         shot("51a-pending")
-        // The transcript's entry takes the pending bubble's place.
+        XCTAssertTrue(pending.exists && pending.label.hasSuffix(", sent"), "the shot came after the pending bubble")
+        // The transcript writes the prompt, and the Read Claude starts with: the entry takes the bubble's place.
+        notify_post(signal)
         let prompt = element("entry-5")
-        waitFor(prompt, timeout: 6)
+        waitFor(prompt, timeout: 5)
         XCTAssertEqual(prompt.label, "You: Add a test")
+        waitFor(element("entry-6"))
         waitUntil({ !pending.exists }, "the pending bubble stayed beside its entry")
+        XCTAssertTrue(working.exists && stop.exists, "Claude stopped working before the reply")
         shot("51-working")
+        XCTAssertTrue(working.exists && stop.exists, "the shot came after Claude's work")
+        // Claude replies, and the work ends.
+        notify_post(signal)
         let reply = element("entry-7")
-        waitFor(reply, timeout: 10)
+        waitFor(reply, timeout: 5)
         XCTAssertTrue(reply.label.hasPrefix("Claude: "), reply.label)
-        waitUntil({ !working.exists && !self.element("composer-stop").exists }, "Claude still shows as working")
+        waitUntil({ !working.exists && !stop.exists }, "Claude still shows as working")
         XCTAssertTrue(element("composer-send").exists)
     }
 
     /// Stop interrupts Claude where it is: the running Read says so, and the reply it was working toward never comes.
     func testStopWhileClaudeWorks() {
-        openSessions(extra: ["-FakeHostClaudeLag", "5000", "-SteadyCaret", "YES"])
+        let signal = promptSignal()
+        openSessions(extra: ["-FakeHostPromptSignal", signal, "-SteadyCaret", "YES"])
         openConversation("s-polish")
         waitFor(element("entry-4"), timeout: 10)
         send("Add a test")
         let stop = element("composer-stop")
         waitFor(stop)
+        // The transcript writes the prompt and the Read Claude starts with; the reply waits for the next signal.
+        notify_post(signal)
         let read = element("entry-6")
         waitFor(read, timeout: 5)
         XCTAssertTrue(read.label.hasPrefix("Read "), read.label)
         XCTAssertTrue(read.label.contains("running"), read.label)
-        let stopped = Date()
         stop.tap()
         waitUntil({ read.label.hasSuffix(", interrupted") }, "the running Read wasn't interrupted: \(read.label)")
         waitUntil({ !self.element("working-line").exists && !stop.exists }, "Claude still shows as working")
-        // Past the moment the reply was due, none came.
-        RunLoop.current.run(until: stopped.addingTimeInterval(6))
+        // The signal that would bring the reply: Claude let that work go, so none comes.
+        notify_post(signal)
+        RunLoop.current.run(until: Date().addingTimeInterval(2))
         XCTAssertFalse(element("entry-7").exists, "a reply came after Stop: \(element("entry-7").label)")
     }
 

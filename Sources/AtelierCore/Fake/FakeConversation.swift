@@ -1,5 +1,6 @@
 #if DEBUG
 import Foundation
+import notify
 
 /// What the fake host's Claude sessions hold as conversations (protocol §6.6): their transcripts as entries, and the
 /// dialogs their screens show. s-refactor has a long transcript (160 entries, every kind) to page through; the other
@@ -761,6 +762,21 @@ extension FakeHost {
         }
     }
 
+    /// A step of Claude's work on a prompt: after `delay`, or, with `promptSignal`, once the signal is posted. Like
+    /// `after`, it does nothing if the session is gone or, given a `turn`, its Claude moved on meanwhile.
+    private func promptStep(_ delay: Duration, _ id: String, turn: Int? = nil,
+                            _ step: @escaping @MainActor (FakeHost, FakeChat) -> Void) {
+        guard let signal = options.promptSignal else { return after(delay, id, turn: turn, step) }
+        var token: Int32 = 0
+        notify_register_dispatch(signal, &token, .main) { [weak self] token in
+            notify_cancel(token)
+            MainActor.assumeIsolated {
+                guard let self, let chat = self.chats[id], turn == nil || turn == chat.turn else { return }
+                step(self, chat)
+            }
+        }
+    }
+
     private func nextAsk(_ kind: String) -> Int {
         let next = (askCounts[kind] ?? 0) + 1
         askCounts[kind] = next
@@ -791,7 +807,7 @@ extension FakeHost {
     }
 
     /// Claude takes a prompt: a slash command opens its menu, a prompt about steps gets a plan, any other a Read and a
-    /// reply. The transcript writes the prompt's entry `promptLag` after the Enter.
+    /// reply. The transcript writes the prompt's entry `promptLag` after the Enter (or on `promptSignal`).
     private func take(_ text: String, in id: String, _ chat: FakeChat) {
         let command = text.hasPrefix("/")
         let plans = !command && text.lowercased().contains("steps")
@@ -800,14 +816,14 @@ extension FakeHost {
         if command {
             // Its screen is there as soon as the Enter goes.
             chat.dialog = FakeConversation.agentsMenu
-            return after(options.promptLag, id) { host, chat in host.writeDue(id, chat) }
+            return promptStep(options.promptLag, id) { host, chat in host.writeDue(id, chat) }
         }
         chat.turn += 1
         let turn = chat.turn
         update(id) { $0.startWorking(plans ? "Writing the plan" : "Reading the files involved") }
-        after(options.promptLag, id, turn: turn) { host, chat in
+        promptStep(options.promptLag, id, turn: turn) { host, chat in
             host.writeDue(id, chat)
-            host.after(claudeLag, id, turn: turn) { host, chat in
+            host.promptStep(claudeLag, id, turn: turn) { host, chat in
                 if plans { host.planReady(id, chat) } else { host.replied(id, chat) }
             }
         }

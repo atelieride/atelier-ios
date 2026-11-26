@@ -672,6 +672,27 @@ struct FakeHostTests {
         #expect(await eventually { Self.session(connection, "s-polish")?.state == .idle })
     }
 
+    @Test("with a prompt signal, a prompt's entry and then its reply each wait for a post of it, however long")
+    func promptStepsWaitForTheirSignal() async throws {
+        let signal = "dev.useatelier.ios.tests.prompt.\(UUID().uuidString)"
+        let (_, connection) = try await Self.conversing { $0.promptSignal = signal }
+        let stream = await Self.live(connection, "s-polish")
+        let last = try #require(stream.entries.last?.n)
+        try await stream.say("Add a test")
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(stream.pendingPrompts.map(\.state) == [.sent], "the prompt's entry came before the signal")
+        #expect(Self.session(connection, "s-polish")?.state == .running)
+        notify_post(signal)
+        #expect(await eventually { stream.pendingPrompts.isEmpty })
+        #expect(stream.entry(last + 1)?.body == .prompt("Add a test"))
+        #expect(Self.tool(stream, last + 2)?.status == .running)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(stream.entry(last + 3) == nil, "the reply came before the signal")
+        notify_post(signal)
+        #expect(await eventually { stream.entry(last + 3).map { Self.kind($0.body) } == "reply" })
+        #expect(await eventually { Self.session(connection, "s-polish")?.state == .idle })
+    }
+
     @Test("a prompt about steps gets a plan to approve; a slash command opens a menu that closes")
     func planAndMenuFlows() async throws {
         let (_, connection) = try await Self.conversing()

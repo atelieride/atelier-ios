@@ -69,6 +69,10 @@ public final class FakeHost {
         public var olderPageLag: Duration = .milliseconds(600)
         /// How long after a prompt's `ok` the transcript has its entry, so a phone shows it pending a moment.
         public var promptLag: Duration = .milliseconds(300)
+        /// The name of a Darwin notification: with one, a prompt's steps wait for it instead of `promptLag` and
+        /// `claudeLag`. Each post (`notify_post`) lets the next step go: the transcript writes the prompt's entry, then
+        /// Claude replies. A UI test holds each phase on screen for as long as it looks at it.
+        public var promptSignal: String?
         /// This long after s-refactor's conversation is first followed, another one replaces it, as `/clear` on the
         /// computer does. Nil: never.
         public var startOverAfter: Duration?
