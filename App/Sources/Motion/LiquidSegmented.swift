@@ -199,11 +199,10 @@ private struct HighlightLayer: Sendable {
 
     private func pill(_ frame: (x: CGFloat, width: CGFloat)) -> some View {
         RoundedRectangle(cornerRadius: Aurora.radius, style: .continuous)
-            .fill(LinearGradient(colors: [Aurora.violet.opacity(0.55), Aurora.pink.opacity(0.38)],
-                                 startPoint: .topLeading, endPoint: .bottomTrailing))
+            .fill(Aurora.brand.opacity(0.5))
             .overlay(RoundedRectangle(cornerRadius: Aurora.radius, style: .continuous)
                 .strokeBorder(Aurora.violetSoft.opacity(0.45), lineWidth: 1))
-            .shadow(color: Aurora.pink.opacity(0.35), radius: 8, y: 3)
+            .shadow(color: Aurora.brand.opacity(0.35), radius: 8, y: 3)
             .frame(width: frame.width, height: size.height)
             .offset(x: frame.x)
     }

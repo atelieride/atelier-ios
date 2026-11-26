@@ -35,6 +35,18 @@ public struct RGBA: Sendable, Hashable {
         copy.alpha = UInt8((max(0, min(1, value)) * 255).rounded())
         return copy
     }
+
+    /// CSS's `color-mix(in srgb, self p, other)`: premultiplied by alpha, as Atelier resolves its tokens.
+    public func mixed(with other: RGBA, _ p: Double = 0.5) -> RGBA {
+        let a = Double(alpha) / 255, b = Double(other.alpha) / 255
+        let mixedAlpha = a * p + b * (1 - p)
+        guard mixedAlpha > 0 else { return RGBA(0, alpha: 0) }
+        func channel(_ x: UInt8, _ y: UInt8) -> UInt32 {
+            UInt32(max(0, min(255, ((Double(x) * a * p + Double(y) * b * (1 - p)) / mixedAlpha).rounded())))
+        }
+        return RGBA(channel(red, other.red) << 16 | channel(green, other.green) << 8 | channel(blue, other.blue),
+                    alpha: UInt8((mixedAlpha * 255).rounded()))
+    }
 }
 
 extension RGBA: Codable {

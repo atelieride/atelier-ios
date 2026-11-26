@@ -108,6 +108,42 @@ final class LookUITests: AtelierUITestCase {
         shot("look-07-customized-terminal")
     }
 
+    /// A screenshot's red, green and blue at a point of the screen, 0–255.
+    private func color(at point: CGPoint) -> [Int] {
+        let shot = XCUIScreen.main.screenshot()
+        let cg = shot.image.cgImage!
+        let scale = shot.image.scale
+        let x = Int(point.x * scale), y = Int(point.y * scale)
+        var rgba = [UInt8](repeating: 0, count: 4)
+        let context = CGContext(data: &rgba, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.draw(cg, in: CGRect(x: -x, y: y - cg.height + 1, width: cg.width, height: cg.height))
+        return rgba.prefix(3).map(Int.init)
+    }
+
+    func testBrandFillIsTheComputers() {
+        // Ember fills with its orange alone, as the computer's window does: no orange-to-rose gradient.
+        openSessions(extra: ["-FakeHostTheme", "ember"])
+        let plus = element("new-session")
+        waitUntil({ plus.isEnabled }, "the + never enabled")
+        let center = CGPoint(x: plus.frame.midX, y: plus.frame.midY)
+        // Both ends of the diagonal a gradient runs along, clear of the "+" glyph.
+        let ends = [CGPoint(x: center.x - 8, y: center.y - 8), CGPoint(x: center.x + 8, y: center.y + 8)]
+        // Exactly the computer's orange: a plain color in the bar would come out lighter.
+        let isOrange = { (rgb: [Int]) in zip(rgb, [0xDC, 0x62, 0x28]).allSatisfy { abs($0 - $1) <= 14 } }
+        // Read again until it is orange or time is up, so a failure says what the two ends were.
+        var read: [[Int]] = []
+        let deadline = Date().addingTimeInterval(8)
+        repeat {
+            read = ends.map { color(at: $0) }
+            if read.allSatisfy(isOrange) { break }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        } while Date() < deadline
+        XCTAssertTrue(read.allSatisfy(isOrange), "the + isn't Ember's orange end to end: \(read)")
+        shot("look-09-ember-brand")
+    }
+
     func testWidgetsWearTheTheme() {
         app = XCUIApplication()
         app.launchArguments = ["-UseFakeHost", "YES", "-DisableNotifications", "YES", "-WidgetGallery", "YES",

@@ -89,12 +89,12 @@ struct UsageBars: View {
             Text(usage.label)
                 .font(AuroraFont.ui(12, .semibold, relativeTo: .caption))
                 .foregroundStyle(Aurora.text4)
-            // The bar: the brand's gradient while there is headroom, amber from 80%, rose from 95%.
+            // The bar: the brand while there is headroom, amber from 80%, rose from 95%.
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
                     Capsule().fill(Aurora.bg3)
                     Capsule()
-                        .fill(pct >= 80 ? AnyShapeStyle(tone) : AnyShapeStyle(Aurora.brandHorizontal))
+                        .fill(pct >= 80 ? AnyShapeStyle(tone) : AnyShapeStyle(Aurora.brand))
                         .frame(width: max(proxy.size.width * min(pct, 100) / 100, 5))
                 }
             }
@@ -255,9 +255,9 @@ private struct AccountUsageCard: View {
                     ZStack(alignment: .leading) {
                         Capsule().fill(Aurora.bg3)
                         Capsule()
-                            .fill(window.pct >= 80 ? AnyShapeStyle(tone) : AnyShapeStyle(Aurora.brandHorizontal))
+                            .fill(window.pct >= 80 ? AnyShapeStyle(tone) : AnyShapeStyle(Aurora.brand))
                             .frame(width: max(proxy.size.width * min(window.pct, 100) / 100, 6))
-                            .shadow(color: (window.pct >= 80 ? tone : Aurora.pink).opacity(0.4), radius: 6)
+                            .shadow(color: (window.pct >= 80 ? tone : Aurora.brand).opacity(0.4), radius: 6)
                     }
                 }
                 .frame(height: 6)

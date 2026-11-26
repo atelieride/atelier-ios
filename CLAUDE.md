@@ -198,6 +198,9 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
   focused run is `scripts/test.sh -only-testing:AtelierUITests/<Class>/<test>`, without `ui`.
 - An animator's content closure (`phaseAnimator`, `keyframeAnimator`) runs off the main actor: a `View` helper called
   there is `nonisolated` (`reportsBreath`).
+- In a toolbar (iOS 26) a plain `Color` fill comes out lighter, +31 on each channel; a gradient keeps the exact color,
+  so the sessions' "+" fills with a one-color `LinearGradient`. A UI test reading a toolbar item's pixels sees the
+  lightened color.
 - Aurora's tokens are live (`LiveLook`): read them in a view's body or a computed property, never into a `static let`,
   which keeps the first theme for good.
 - A sheet keeps the color scheme it was presented with: every sheet's root calls `.wornScheme()`, or a theme changed

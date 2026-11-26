@@ -264,7 +264,7 @@ private struct NoticePreview: View {
         .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Aurora.bgFloat))
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Aurora.lineStrong, lineWidth: 1))
-        .shadow(color: Aurora.pink.opacity(0.25), radius: 24, y: 12)
+        .shadow(color: Aurora.brand.opacity(0.25), radius: 24, y: 12)
         .frame(maxWidth: 360)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("A notification: Refactor the sidebar, aurora-web, needs permission")

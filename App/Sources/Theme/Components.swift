@@ -17,18 +17,25 @@ struct AuroraBackground: View {
     }
 }
 
-/// The Atelier mark (stacked panes, Λ without crossbar), with a soft glow.
+/// The Atelier mark (stacked panes, Λ without crossbar) in the theme's brand and on-brand, as the computer's window
+/// draws it, with a soft glow. The launch's plates are the same shapes, so they land on it exactly.
 struct BrandMark: View {
     var size: CGFloat = 72
     var glow = true
 
     var body: some View {
-        Image("Mark")
-            .resizable()
-            .scaledToFit()
-            .frame(width: size, height: size)
-            .shadow(color: glow ? Aurora.pink.opacity(0.35) : .clear, radius: size / 4, y: size / 10)
-            .accessibilityHidden(true)
+        let mark = CGRect(x: 0, y: 0, width: size, height: size)
+        ZStack {
+            ForEach(Array(MarkGeometry.plates(in: mark).enumerated()), id: \.offset) { i, plate in
+                PlateShape(rect: plate, radius: plate.width * MarkGeometry.roundness)
+                    .fill(Aurora.brand.opacity(MarkGeometry.opacities[i]))
+            }
+            LambdaShape(mark: mark, drawn: 1)
+                .fill(Aurora.onBrand)
+        }
+        .frame(width: size, height: size)
+        .shadow(color: glow ? Aurora.brand.opacity(0.35) : .clear, radius: size / 4, y: size / 10)
+        .accessibilityHidden(true)
     }
 }
 
@@ -65,7 +72,7 @@ extension View {
 
 // MARK: Buttons
 
-/// Filled with the brand gradient and a soft pink glow. Pressed, it darkens; nothing shrinks or shifts.
+/// Filled with the brand and a soft glow of it. Pressed, it darkens; nothing shrinks or shifts.
 struct PrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
@@ -81,7 +88,7 @@ struct PrimaryButtonStyle: ButtonStyle {
                         RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous)
                             .strokeBorder(.white.opacity(0.18), lineWidth: 1)
                     }
-                    .shadow(color: Aurora.pink.opacity(isEnabled ? 0.38 : 0), radius: 16, y: 8)
+                    .shadow(color: Aurora.brand.opacity(isEnabled ? 0.38 : 0), radius: 16, y: 8)
             }
             .brightness(configuration.isPressed ? -0.08 : 0)
             .opacity(isEnabled ? 1 : 0.4)
@@ -262,7 +269,7 @@ struct Pill<Content: View>: View {
     }
 }
 
-/// A rotating brand-gradient ring: waiting on something, length unknown.
+/// A rotating brand ring, its tail fading: waiting on something, length unknown.
 struct BrandSpinner: View {
     var size: CGFloat = 22
     var lineWidth: CGFloat = 2.5
@@ -272,7 +279,7 @@ struct BrandSpinner: View {
     var body: some View {
         Circle()
             .trim(from: 0.1, to: 0.9)
-            .stroke(AngularGradient(colors: [Aurora.violet.opacity(0), Aurora.violet, Aurora.pink], center: .center),
+            .stroke(AngularGradient(colors: [Aurora.brand.opacity(0), Aurora.brand], center: .center),
                     style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
             .frame(width: size, height: size)
             .rotationEffect(.degrees(spin ? 360 : 0))

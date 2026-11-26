@@ -415,7 +415,7 @@ private struct RequestWell: View {
     }
 }
 
-/// A capsule in the well: the brand gradient for the answer that moves on, a quiet veil for Deny.
+/// A capsule in the well: the brand for the answer that moves on, a quiet veil for Deny.
 private struct WellButton: View {
     let title: String
     let primary: Bool
@@ -431,7 +431,7 @@ private struct WellButton: View {
             .background {
                 if primary {
                     Capsule().fill(Aurora.brand)
-                        .shadow(color: Aurora.pink.opacity(0.45), radius: 6, y: 4)
+                        .shadow(color: Aurora.brand.opacity(0.45), radius: 6, y: 4)
                 } else {
                     Capsule().fill(Aurora.widgetControl)
                         .overlay { Capsule().strokeBorder(Aurora.widgetControl, lineWidth: 1) }

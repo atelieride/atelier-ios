@@ -51,7 +51,7 @@ func askLink(_ snapshot: WidgetSnapshot) -> URL {
     AtelierLink.new(computer: snapshot.computer.id, project: "", kind: .claude, account: nil).url
 }
 
-/// The plus on the brand gradient.
+/// The plus on the brand.
 private struct PlusDisc: View {
     let size: CGFloat
     let glyph: CGFloat
@@ -138,7 +138,7 @@ struct LauncherSmall: View {
             VStack(spacing: 4) {
                 PlusDisc(size: 62, glyph: 26, weight: .bold)
                     .overlay { Circle().strokeBorder(Aurora.violetSoft.opacity(0.45), lineWidth: 1) }
-                    .shadow(color: Aurora.pink.opacity(0.6), radius: 12, y: 8)
+                    .shadow(color: Aurora.brand.opacity(0.6), radius: 12, y: 8)
                 Text("New session")
                     .font(AuroraFont.ui(14, .semibold, relativeTo: .subheadline))
                     .foregroundStyle(Aurora.text)
@@ -153,7 +153,7 @@ struct LauncherSmall: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background {
                 // The brand glow behind the plus: the one big button reads as the widget's whole action.
-                EllipticalGradient(colors: [Aurora.violet.opacity(0.30), Aurora.pink.opacity(0.10), Aurora.pink.opacity(0)],
+                EllipticalGradient(colors: [Aurora.brand.opacity(0.30), Aurora.brand.opacity(0.10), Aurora.brand.opacity(0)],
                                    center: UnitPoint(x: 0.5, y: 0.35), startRadiusFraction: 0, endRadiusFraction: 0.6)
             }
         }

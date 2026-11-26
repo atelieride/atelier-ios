@@ -67,6 +67,29 @@ struct LookTests {
         #expect(terminal.ansi[2] == TerminalPalette.aurora.ansi[2])
     }
 
+    @Test("a theme's brand fill and selection are the computer's own, not made from its violet and pink")
+    func brandAndSelection() {
+        // Ember's brand is its orange alone, and Ink selects with a neutral step: neither comes from the pair.
+        let ember = LookTheme(id: "ember", name: "Ember", appearance: .dark, dark: "ember",
+                              colors: ["violet": RGBA(0xDC6228), "pink": RGBA(0xE8457E), "brand": RGBA(0xDC6228),
+                                       "bg-sel": RGBA(0xDC6228, alpha: 0x1F)])
+        #expect(ThemePalette(theme: ember).brand == RGBA(0xDC6228))
+        #expect(ThemePalette(theme: ember).bgSel == RGBA(0xDC6228, alpha: 0x1F))
+        let ink = LookTheme(id: "ink", name: "Ink", appearance: .dark, dark: "ink",
+                            colors: ["violet": RGBA(0xEDEDEE), "pink": RGBA(0xEDEDEE), "brand": RGBA(0xEDEDEE),
+                                     "bg-sel": RGBA(0x1E1E20)])
+        #expect(ThemePalette(theme: ink).bgSel == RGBA(0x1E1E20))
+    }
+
+    @Test("without a brand or a selection from the computer: the middle of the theme's pair and a violet tint")
+    func brandFallback() {
+        // Atelier's own default rule: color-mix(violet 50%, pink), and violet at 12% for a selected row.
+        let tide = LookTheme(id: "tide", name: "Tide", appearance: .dark, dark: "tide",
+                             colors: ["violet": RGBA(0x0D9488), "pink": RGBA(0x6366F1)])
+        #expect(ThemePalette(theme: tide).brand == RGBA(0x387DBD))
+        #expect(ThemePalette(theme: tide).bgSel == RGBA(0x0D9488, alpha: 0x1F))
+    }
+
     @Test("Aurora built in reads back as the theme it is")
     func auroraRoundTrip() {
         let aurora = LookTheme.aurora

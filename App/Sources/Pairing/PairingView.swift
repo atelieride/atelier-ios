@@ -142,7 +142,7 @@ struct PairingView: View {
     }
 }
 
-/// The phone and the computer, with a brand-gradient ring turning between them.
+/// The phone and the computer, with a brand ring turning between them.
 private struct PairingOrbit: View {
     let confirming: Bool
     @State private var spin = false
@@ -159,7 +159,7 @@ private struct PairingOrbit: View {
                 .frame(width: 132, height: 132)
             Circle()
                 .trim(from: 0, to: 0.32)
-                .stroke(Aurora.brandHorizontal, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .stroke(Aurora.brand, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                 .frame(width: 132, height: 132)
                 .rotationEffect(.degrees(spin ? 360 : 0))
             Image(systemName: confirming ? "laptopcomputer.and.iphone" : "iphone.radiowaves.left.and.right")

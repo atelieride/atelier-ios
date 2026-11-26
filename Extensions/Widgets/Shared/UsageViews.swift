@@ -31,7 +31,7 @@ func usageLink(_ snapshot: WidgetSnapshot) -> URL {
     AtelierLink.usage(computer: snapshot.computer.id).url
 }
 
-/// How a window draws: the fill (the brand gradient, then the app's usage tones near the limit), and its numbers.
+/// How a window draws: the fill (the brand, then the app's usage tones near the limit), and its numbers.
 struct UsageWindow {
     let label: String
     let window: Account.Window?
@@ -41,13 +41,12 @@ struct UsageWindow {
     var reset: String? { window.map { WidgetTime.remaining(until: $0.resetsAt, at: date) } }
     var fraction: Double { (window?.pct ?? 0) / 100 }
     /// The color near the limit, as the app's usage has it (`Aurora.usageTone`: amber from 80%, rose from 95%); nil
-    /// below, where the brand gradient fills.
+    /// below, where the brand fills.
     var tone: Color? {
         guard let pct = window?.pct, pct >= 80 else { return nil }
         return Aurora.usageTone(pct)
     }
     var fill: AnyShapeStyle { tone.map(AnyShapeStyle.init) ?? AnyShapeStyle(Aurora.brand) }
-    var barFill: AnyShapeStyle { tone.map(AnyShapeStyle.init) ?? AnyShapeStyle(Aurora.brandHorizontal) }
     var text: Color { tone ?? Aurora.text }
 
     static func pair(_ account: Account, at date: Date, long: Bool) -> [UsageWindow] {
@@ -288,7 +287,7 @@ struct UsageMedium: View {
                     ZStack(alignment: .leading) {
                         Capsule().fill(Aurora.widgetControl)
                         Capsule()
-                            .fill(window.barFill)
+                            .fill(window.fill)
                             .frame(width: geometry.size.width * window.fraction)
                             .shadow(color: window.tone?.opacity(0.6) ?? .clear, radius: 5)
                     }

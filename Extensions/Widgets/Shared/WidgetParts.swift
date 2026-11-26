@@ -68,7 +68,7 @@ enum WidgetTime {
 
 // MARK: Mark, avatar, labels
 
-/// The Atelier mark as widgets wear it: a Λ without crossbar on a tile of the brand gradient.
+/// The Atelier mark as widgets wear it: a Λ without crossbar on a tile of the brand.
 struct WidgetMark: View {
     var size: CGFloat = 18
 

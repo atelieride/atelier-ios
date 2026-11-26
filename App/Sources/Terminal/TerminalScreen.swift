@@ -316,7 +316,7 @@ private struct TerminalRail: View {
     }
 }
 
-/// One key of the rail: a glass circle, or the brand's gradient while it is armed (Ctrl).
+/// One key of the rail: a glass circle, or the brand fill while it is armed (Ctrl).
 private struct RailKey: View {
     var text: String?
     var symbol: String?
@@ -547,7 +547,7 @@ private struct FitBar: View {
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
                         .background(Capsule().fill(Aurora.brand))
-                        .shadow(color: Aurora.pink.opacity(0.4), radius: 8, y: 3)
+                        .shadow(color: Aurora.brand.opacity(0.4), radius: 8, y: 3)
                 }
                 .accessibilityIdentifier("fit-to-device")
             }

@@ -19,9 +19,9 @@ final class LiveLook: Observable, @unchecked Sendable {
     /// The palette as SwiftUI colors.
     struct Colors: Sendable {
         let light: Bool
-        let bg0, bg1, bg2, bg3, bgFloat, line, lineSoft, lineStrong: Color
+        let bg0, bg1, bg2, bg3, bgFloat, bgSel, line, lineSoft, lineStrong: Color
         let text, text2, text3, text4, textError, link: Color
-        let violet, violetSoft, violetLight, pink, onBrand: Color
+        let violet, violetSoft, violetLight, pink, brand, onBrand: Color
         let waiting, working, done, error, workingSoft, doneSoft: Color
         let worktree, worktreeText, abyss: Color
         let workspace, person: [Color]
@@ -29,11 +29,12 @@ final class LiveLook: Observable, @unchecked Sendable {
         init(_ p: ThemePalette) {
             light = p.appearance == .light
             bg0 = Color(p.bg0); bg1 = Color(p.bg1); bg2 = Color(p.bg2); bg3 = Color(p.bg3); bgFloat = Color(p.bgFloat)
+            bgSel = Color(p.bgSel)
             line = Color(p.line); lineSoft = Color(p.lineSoft); lineStrong = Color(p.lineStrong)
             text = Color(p.text); text2 = Color(p.text2); text3 = Color(p.text3); text4 = Color(p.text4)
             textError = Color(p.textError); link = Color(p.link)
             violet = Color(p.violet); violetSoft = Color(p.violetSoft); violetLight = Color(p.violetLight)
-            pink = Color(p.pink); onBrand = Color(p.onBrand)
+            pink = Color(p.pink); brand = Color(p.brand); onBrand = Color(p.onBrand)
             waiting = Color(p.waiting); working = Color(p.working); done = Color(p.done); error = Color(p.error)
             workingSoft = Color(p.workingSoft); doneSoft = Color(p.doneSoft)
             worktree = Color(p.worktree); worktreeText = Color(p.worktreeText); abyss = Color(p.abyss)

@@ -397,8 +397,11 @@ struct SessionsView: View {
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(Aurora.onBrand)
                         .frame(width: 32, height: 32)
-                        .background(Circle().fill(Aurora.brand))
-                        .shadow(color: Aurora.pink.opacity(0.4), radius: 6, y: 2)
+                        // The brand as a one-color gradient: in the bar the system draws a plain color lighter, a
+                        // gradient keeps the computer's exact fill.
+                        .background(Circle().fill(LinearGradient(colors: [Aurora.brand, Aurora.brand],
+                                                                 startPoint: .top, endPoint: .bottom)))
+                        .shadow(color: Aurora.brand.opacity(0.4), radius: 6, y: 2)
                 }
                 .disabled(!online || connection.projects.isEmpty)
                 .accessibilityLabel("New")

@@ -106,8 +106,9 @@ struct LaunchOverlay: View {
 
     // MARK: Drawing
 
-    /// One plate: the brand paint spanning the mark, on the plate's rounded rect; on its way to a surface, the
-    /// paint fades into the surface's own fills and hairline. Every layer is the plate's size.
+    /// One plate: the brand's solid fill on the plate's rounded rect, as the computer's window paints its mark; on
+    /// its way to a surface, the paint fades into the surface's own fills and hairline. Every layer is the plate's
+    /// size.
     @ViewBuilder
     private func plate(_ i: Int, mark: CGRect, origin: CGPoint) -> some View {
         let place = place(i, mark: mark, origin: origin)
@@ -115,7 +116,7 @@ struct LaunchOverlay: View {
         let shape = PlateShape(rect: place.rect, radius: radius)
         let look = place.look
         ZStack {
-            PlatePaint(rect: place.rect, radius: radius, mark: place.paintMark)
+            shape.fill(Aurora.brand)
                 .opacity(stages[i] == .hidden || painted[i] ? 0 : MarkGeometry.opacities[i])
             // Always there (clear until the plate has a surface), so they fly with the plate from where it is
             // instead of appearing at the target.
@@ -129,27 +130,26 @@ struct LaunchOverlay: View {
         }
     }
 
-    /// Where plate `i` is: its rect, the mark its paint spans, and the surface whose look it takes on landing.
-    private func place(_ i: Int, mark: CGRect, origin: CGPoint) -> (rect: CGRect, paintMark: CGRect,
-                                                                     look: LaunchSurfaceLook?) {
+    /// Where plate `i` is: its rect, and the surface whose look it takes on landing.
+    private func place(_ i: Int, mark: CGRect, origin: CGPoint) -> (rect: CGRect, look: LaunchSurfaceLook?) {
         let home = MarkGeometry.plates(in: mark)
         switch stages[i] {
         case .hidden:
             // Tucked under the front plate, a little smaller.
             let front = home[2]
-            return (front.insetBy(dx: front.width * 0.07, dy: front.height * 0.07), mark, nil)
+            return (front.insetBy(dx: front.width * 0.07, dy: front.height * 0.07), nil)
         case .home:
-            return (home[i], mark, nil)
+            return (home[i], nil)
         case .landed:
             switch launch.ending {
             case .gather(let target)?:
                 let target = target.offsetBy(dx: -origin.x, dy: -origin.y)
-                return (MarkGeometry.plates(in: target)[i], target, nil)
+                return (MarkGeometry.plates(in: target)[i], nil)
             case .plates(let surfaces)?:
                 let surface = surfaces[i]
-                return (surface.frame.offsetBy(dx: -origin.x, dy: -origin.y), mark, surface.look)
+                return (surface.frame.offsetBy(dx: -origin.x, dy: -origin.y), surface.look)
             default:
-                return (home[i], mark, nil)
+                return (home[i], nil)
             }
         }
     }
@@ -160,7 +160,7 @@ struct LaunchOverlay: View {
             lambdaMark = target.offsetBy(dx: -origin.x, dy: -origin.y)
         }
         return LambdaShape(mark: lambdaMark, drawn: drawn ? 1 : 0)
-            .fill(.white)
+            .fill(Aurora.onBrand)
             .opacity(lambdaGone ? 0 : 1)
     }
 
@@ -209,41 +209,6 @@ struct LaunchOverlay: View {
                 withAnimation(Motion.standard(Double(LaunchTimeline.paint)).delay(delay)) { painted[i] = true }
             }
         }
-    }
-}
-
-/// The brand gradient (violet to pink at 135°) spanning `mark` and holding its end colours beyond it, painted on
-/// one plate: sized to the plate, its ends placed where the mark's corners are. Animatable, so the ends follow the
-/// plate and the mark frame by frame as they move.
-private struct PlatePaint: View, Animatable {
-    var rect: CGRect
-    var radius: CGFloat
-    var mark: CGRect
-
-    // Plain values only: SwiftUI interpolates them off the view's actor.
-    nonisolated var animatableData: AnimatablePair<AnimatablePair<CGRect.AnimatableData, CGFloat>,
-                                                   CGRect.AnimatableData> {
-        get { AnimatablePair(AnimatablePair(rect.animatableData, radius), mark.animatableData) }
-        set {
-            rect.animatableData = newValue.first.first
-            radius = newValue.first.second
-            mark.animatableData = newValue.second
-        }
-    }
-
-    var body: some View {
-        LinearGradient(colors: [Aurora.violet, Aurora.pink], startPoint: unit(x: mark.minX, y: mark.minY),
-                       endPoint: unit(x: mark.maxX, y: mark.maxY))
-            .clipShape(RoundedRectangle(cornerRadius: max(0, min(radius, min(rect.width, rect.height) / 2)),
-                                        style: .continuous))
-            .frame(width: max(rect.width, 0), height: max(rect.height, 0))
-            .position(x: rect.midX, y: rect.midY)
-    }
-
-    /// A point of the window as a unit point of the plate (outside 0…1 when it lies beyond the plate).
-    private func unit(x: CGFloat, y: CGFloat) -> UnitPoint {
-        UnitPoint(x: rect.width > 0 ? (x - rect.minX) / rect.width : 0,
-                  y: rect.height > 0 ? (y - rect.minY) / rect.height : 0)
     }
 }
 

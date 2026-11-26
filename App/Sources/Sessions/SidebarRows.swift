@@ -967,7 +967,7 @@ struct SmallButtonStyle: ButtonStyle {
                 case .primary:
                     Capsule().fill(Aurora.brand)
                         .overlay(Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 1))
-                        .shadow(color: Aurora.pink.opacity(0.35), radius: 8, y: 3)
+                        .shadow(color: Aurora.brand.opacity(0.35), radius: 8, y: 3)
                 case .secondary:
                     Capsule().fill(Aurora.bg3).overlay(Capsule().strokeBorder(Aurora.lineStrong, lineWidth: 1))
                 case .tinted:

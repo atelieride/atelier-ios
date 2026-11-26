@@ -4,9 +4,14 @@ import Foundation
 public struct ThemePalette: Sendable, Hashable, Codable {
     public var appearance: ThemeAppearance
     public var bg0, bg1, bg2, bg3, bgFloat: RGBA
+    /// A selected row's background: a tint of the theme's violet, or a neutral step on Ink and Paper.
+    public var bgSel: RGBA
     public var line, lineSoft, lineStrong: RGBA
     public var text, text2, text3, text4, textError, link: RGBA
     public var violet, violetSoft, violetLight, pink, onBrand: RGBA
+    /// The theme's one solid fill (buttons, bars, the mark): not always the middle of violet and pink (Ember's is
+    /// its orange alone).
+    public var brand: RGBA
     public var waiting, working, done, error: RGBA
     /// A state chip's text on its own soft fill: the theme's bright ANSI blue and green, the lighter tints on a dark
     /// theme and the readable ones on a light theme.
@@ -23,10 +28,11 @@ public struct ThemePalette: Sendable, Hashable, Codable {
     /// Never written: key paths just aren't Sendable.
     nonisolated(unsafe) static let tokens: [(String, WritableKeyPath<ThemePalette, RGBA>)] = [
         ("bg-0", \.bg0), ("bg-1", \.bg1), ("bg-2", \.bg2), ("bg-3", \.bg3), ("bg-float", \.bgFloat),
-        ("line", \.line), ("line-soft", \.lineSoft), ("line-strong", \.lineStrong),
+        ("bg-sel", \.bgSel), ("line", \.line), ("line-soft", \.lineSoft), ("line-strong", \.lineStrong),
         ("text", \.text), ("text-2", \.text2), ("text-3", \.text3), ("text-4", \.text4), ("text-error", \.textError),
         ("link", \.link), ("violet", \.violet), ("violet-soft", \.violetSoft), ("violet-light", \.violetLight),
-        ("pink", \.pink), ("on-brand", \.onBrand), ("waiting", \.waiting), ("working", \.working), ("done", \.done),
+        ("pink", \.pink), ("brand", \.brand), ("on-brand", \.onBrand), ("waiting", \.waiting), ("working", \.working),
+        ("done", \.done),
         ("error", \.error), ("ansi-12", \.workingSoft), ("ansi-10", \.doneSoft), ("worktree", \.worktree),
         ("worktree-text", \.worktreeText), ("abyss", \.abyss),
     ]
@@ -37,19 +43,25 @@ public struct ThemePalette: Sendable, Hashable, Codable {
         for (token, path) in Self.tokens {
             if let color = theme.colors[token] { self[keyPath: path] = color }
         }
+        // A computer from before these two tokens: Atelier's own default rules, from this theme's pair rather than
+        // Aurora's fill.
+        if theme.colors["brand"] == nil { brand = violet.mixed(with: pink) }
+        if theme.colors["bg-sel"] == nil { bgSel = violet.opacity(0.12) }
         workspace = (1...8).map { theme.colors["ws-\($0)"] ?? Self.aurora.workspace[$0 - 1] }
         person = (1...8).map { theme.colors["person-\($0)"] ?? Self.aurora.person[$0 - 1] }
     }
 
-    private init(appearance: ThemeAppearance, _ c: [String: UInt32], bgFloat: RGBA, workspace: [UInt32], person: [UInt32]) {
+    private init(appearance: ThemeAppearance, _ c: [String: UInt32], bgFloat: RGBA, bgSel: RGBA, workspace: [UInt32],
+                 person: [UInt32]) {
         func at(_ token: String) -> RGBA { RGBA(c[token]!) }
         self.appearance = appearance
         bg0 = at("bg-0"); bg1 = at("bg-1"); bg2 = at("bg-2"); bg3 = at("bg-3"); self.bgFloat = bgFloat
+        self.bgSel = bgSel
         line = at("line"); lineSoft = at("line-soft"); lineStrong = at("line-strong")
         text = at("text"); text2 = at("text-2"); text3 = at("text-3"); text4 = at("text-4")
         textError = at("text-error"); link = at("link")
         violet = at("violet"); violetSoft = at("violet-soft"); violetLight = at("violet-light"); pink = at("pink")
-        onBrand = at("on-brand")
+        brand = at("brand"); onBrand = at("on-brand")
         waiting = at("waiting"); working = at("working"); done = at("done"); error = at("error")
         workingSoft = at("ansi-12"); doneSoft = at("ansi-10")
         worktree = at("worktree"); worktreeText = at("worktree-text"); abyss = at("abyss")
@@ -66,11 +78,12 @@ public struct ThemePalette: Sendable, Hashable, Codable {
             "line": 0x22223A, "line-soft": 0x1A1A2C, "line-strong": 0x2E2E4A,
             "text": 0xEEEDFF, "text-2": 0xC9C7E6, "text-3": 0xA3A1C4, "text-4": 0x646285, "text-error": 0xFDA4AF,
             "link": 0xA5B4FC, "violet": 0x8B5CF6, "violet-soft": 0xA78BFA, "violet-light": 0xC4B5FD, "pink": 0xEC4899,
-            "on-brand": 0xFFFFFF, "waiting": 0xFBBF24, "working": 0x60A5FA, "done": 0x34D399, "error": 0xFB7185,
+            "brand": 0xBC52C8, "on-brand": 0xFFFFFF, "waiting": 0xFBBF24, "working": 0x60A5FA, "done": 0x34D399, "error": 0xFB7185,
             "ansi-12": 0x93C5FD, "ansi-10": 0x6EE7B7, "worktree": 0x4FC3D9, "worktree-text": 0xBFEFF7,
             "abyss": 0x04040A,
         ],
         bgFloat: RGBA(0x121220, alpha: 0xDB),
+        bgSel: RGBA(0x8B5CF6, alpha: 0x1F),
         workspace: [0xA78BFA, 0x5EEAD4, 0xBEF264, 0xE8A0E8, 0x818CF8, 0xFDBA74, 0x7DD3FC, 0xFDA4AF],
         person: [0xB794F6, 0x4FC3D9, 0xF28FAD, 0xA3D977, 0xF2A766, 0x7CC4FF, 0xE8A0E8, 0xE6D06E])
 }

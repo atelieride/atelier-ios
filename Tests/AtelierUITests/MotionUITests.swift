@@ -617,7 +617,7 @@ final class MotionUITests: AtelierUITestCase {
         waitUntil(timeout: 6, { self.movingProbes.count == 0 }, "the moment never ended")
     }
 
-    /// On its way, the selection is the box a selected row wears: the same violet-to-pink wash. Read as the pill
+    /// On its way, the selection is the box a selected row wears: the same tint, the theme's `bg-sel`. Read as the pill
     /// arrives over the row it flies to (still unlit, waiting for it), then on that row's own box once it has landed.
     func testTheGlidingPillIsTheSelectionBox() {
         // Forty times slower: the glide lasts 15.2 s. At 12.5 s the pill has all but arrived (the soft spring's

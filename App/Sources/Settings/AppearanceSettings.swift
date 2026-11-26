@@ -151,7 +151,7 @@ private struct ThemePicker: View {
     }
 }
 
-/// A theme's name beside a small card in its colors: its background, its text, and its brand pair.
+/// A theme's name beside a small card in its colors: its background, its text, and its brand fill.
 private struct ThemeRow: View {
     let theme: LookTheme
     let selected: Bool
@@ -165,10 +165,7 @@ private struct ThemeRow: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Capsule().fill(Color(p.text)).frame(width: 22, height: 3)
                         Capsule().fill(Color(p.text3)).frame(width: 14, height: 3)
-                        HStack(spacing: 3) {
-                            Circle().fill(Color(p.violet)).frame(width: 6, height: 6)
-                            Circle().fill(Color(p.pink)).frame(width: 6, height: 6)
-                        }
+                        Capsule().fill(Color(p.brand)).frame(width: 15, height: 6)
                     }
                     .padding(.leading, 7)
                 }

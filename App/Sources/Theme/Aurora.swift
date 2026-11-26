@@ -26,8 +26,8 @@ enum Aurora {
     static var textError: Color { c.textError }
     static var link: Color { c.link }
 
-    /// The theme's brand pair: violet to pink in Aurora (`--violet`, `--pink`), and its softer and lighter accents
-    /// (darker ones on a light theme, where they must read on white).
+    /// The theme's pair: violet and pink in Aurora (`--violet`, `--pink`), and its softer and lighter accents
+    /// (darker ones on a light theme, where they must read on white). Fills take `brand`, not the pair.
     static var violet: Color { c.violet }
     static var violetSoft: Color { c.violetSoft }
     static var violetLight: Color { c.violetLight }
@@ -82,10 +82,8 @@ enum Aurora {
     static var worktree: Color { c.worktree }
     static var worktreeText: Color { c.worktreeText }
 
-    /// The selected row's wash (`--bg-sel`): violet at 18% to pink at 6%.
-    static var selection: LinearGradient {
-        LinearGradient(colors: [violet.opacity(0.18), pink.opacity(0.06)], startPoint: .leading, endPoint: .trailing)
-    }
+    /// The selected row's background (`--bg-sel`): a flat tint, or a neutral step on Ink and Paper.
+    static var selection: Color { c.bgSel }
 
     /// The dot of a connection's state: green online, amber on the way, rose a problem, grey paused.
     static func connection(_ tone: ConnectionTone) -> Color {
@@ -112,15 +110,11 @@ enum Aurora {
         pct >= 80 ? waiting : violetSoft
     }
 
-    /// The brand gradient, violet to pink at 135°.
-    static var brand: LinearGradient {
-        LinearGradient(colors: [violet, pink], startPoint: .topLeading, endPoint: .bottomTrailing)
-    }
-    static var brandHorizontal: LinearGradient {
-        LinearGradient(colors: [violet, pink], startPoint: .leading, endPoint: .trailing)
-    }
+    /// The theme's one solid fill (`--brand`), as the computer's window paints buttons, bars and the mark; their
+    /// glows take it too. The gradient is the app icon's alone.
+    static var brand: Color { c.brand }
 
-    /// Text and glyphs on the brand gradient (`--on-brand`).
+    /// Text and glyphs on the brand fill (`--on-brand`).
     static var onBrand: Color { c.onBrand }
     /// Shadows and backdrops: the theme's deepest shade, stronger on a dark theme.
     static func shade(_ opacity: Double) -> Color { c.abyss.opacity(c.light ? opacity * 0.4 : opacity) }

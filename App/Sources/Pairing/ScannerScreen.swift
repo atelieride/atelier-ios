@@ -124,7 +124,7 @@ struct ScannerScreen: View {
     }
 }
 
-/// The dimmed camera with a clear rounded square and brand-gradient corners.
+/// The dimmed camera with a clear rounded square and brand corners.
 private struct Viewfinder: View {
     @State private var pulse = false
 
@@ -143,7 +143,7 @@ private struct Viewfinder: View {
                     .stroke(Aurora.brand, style: StrokeStyle(lineWidth: 5, lineCap: .round))
                     .frame(width: rect.width, height: rect.height)
                     .position(x: rect.midX, y: rect.midY)
-                    .shadow(color: Aurora.pink.opacity(0.5), radius: 10)
+                    .shadow(color: Aurora.brand.opacity(0.5), radius: 10)
                     .scaleEffect(pulse ? 1.02 : 1)
             }
         }

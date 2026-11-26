@@ -142,7 +142,7 @@ struct SessionsLarge: View {
                             .foregroundStyle(Aurora.onBrand)
                     }
                     .frame(width: 30, height: 30)
-                    .shadow(color: Aurora.pink.opacity(0.45), radius: 6, y: 4)
+                    .shadow(color: Aurora.brand.opacity(0.45), radius: 6, y: 4)
             }
             .accessibilityLabel("New session")
         }
