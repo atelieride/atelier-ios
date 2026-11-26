@@ -53,29 +53,70 @@ enum MarkdownLook: Hashable {
     var blockSpacing: CGFloat { self == .conversation ? 8 : 6 }
 }
 
+/// A run of inline code in a reply: drawn on its own rounded box.
+struct InlineCode: TextAttribute {}
+
+/// Text whose inline code sits on rounded `bg3` boxes (an attributed string's background has no radius). A span can
+/// come as several runs (its padding is set in another font): one box takes each line's run of them.
+struct InlineCodeRenderer: TextRenderer {
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        for line in layout {
+            var box: CGRect?
+            for run in line {
+                if run[InlineCode.self] != nil {
+                    let bounds = run.typographicBounds.rect
+                    box = box.map { $0.union(bounds) } ?? bounds
+                } else if let span = box {
+                    fill(span, in: &context)
+                    box = nil
+                }
+            }
+            if let box { fill(box, in: &context) }
+            context.draw(line)
+        }
+    }
+
+    private func fill(_ span: CGRect, in context: inout GraphicsContext) {
+        let box = Path(roundedRect: span.insetBy(dx: 0, dy: -1), cornerRadius: Aurora.radiusCode, style: .continuous)
+        context.fill(box, with: .color(Aurora.bg3))
+    }
+}
+
+/// Inline Markdown made into text: `hasCode` when it has inline code to draw on boxes.
+struct InlineText {
+    let text: Text
+    let hasCode: Bool
+}
+
 /// Parsed replies and styled inline text, kept by their text so a row scrolled back into view isn't parsed again.
 @MainActor
 enum MarkdownCache {
-    /// The most texts each cache keeps.
+    /// The most replies whose blocks are kept.
     static let limit = 500
+    /// The most paragraphs, items and cells whose inline text is kept: a reply has several.
+    static let inlineLimit = 2000
 
     private final class Box<Value> {
         let value: Value
         init(_ value: Value) { self.value = value }
     }
 
-    private static func cache<Value>() -> NSCache<NSString, Box<Value>> {
+    private static func cache<Value>(_ limit: Int) -> NSCache<NSString, Box<Value>> {
         let cache = NSCache<NSString, Box<Value>>()
         cache.countLimit = limit
         return cache
     }
 
-    private static let parsed: NSCache<NSString, Box<[MarkdownBlock]>> = cache()
-    private static let styled: NSCache<NSString, Box<AttributedString>> = cache()
-    private static let plainTexts: NSCache<NSString, Box<String>> = cache()
+    private static let parsed: NSCache<NSString, Box<[MarkdownBlock]>> = cache(limit)
+    private static let parsedInline: NSCache<NSString, Box<AttributedString>> = cache(inlineLimit)
+    private static let texts: NSCache<NSString, Box<InlineText>> = cache(inlineLimit)
+    private static let plainTexts: NSCache<NSString, Box<String>> = cache(limit)
 
     private static let inlineOptions = AttributedString.MarkdownParsingOptions(
         interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
+
+    /// A thin space each side of inline code: its box's padding.
+    private static let codePadding = "\u{2009}"
 
     static func blocks(_ text: String) -> [MarkdownBlock] {
         let key = text as NSString
@@ -85,28 +126,60 @@ enum MarkdownCache {
         return blocks
     }
 
-    /// Inline Markdown (emphasis, code spans, links) in the look's fonts and colours.
-    static func inline(_ text: String, look: MarkdownLook) -> AttributedString {
+    /// Inline Markdown (emphasis, code spans, links) as parsed, unstyled.
+    private static func inlineParse(_ text: String) -> AttributedString {
+        let key = text as NSString
+        if let hit = parsedInline.object(forKey: key) { return hit.value }
+        let string = (try? AttributedString(markdown: text, options: inlineOptions)) ?? AttributedString(text)
+        parsedInline.setObject(Box(string), forKey: key)
+        return string
+    }
+
+    /// Inline Markdown in the look's fonts and colours. In the Conversation look inline code is marked to sit on a
+    /// rounded box (`InlineCodeRenderer`), with a little room each side.
+    static func text(_ text: String, look: MarkdownLook) -> InlineText {
         let key = "\(look)\u{0}\(text)" as NSString
-        if let hit = styled.object(forKey: key) { return hit.value }
-        var string = (try? AttributedString(markdown: text, options: inlineOptions)) ?? AttributedString(text)
-        for run in string.runs {
+        if let hit = texts.object(forKey: key) { return hit.value }
+        let parsed = inlineParse(text)
+        var result = Text(verbatim: "")
+        var hasCode = false
+        var pending = AttributedString()
+        func flush() {
+            guard !pending.characters.isEmpty else { return }
+            result = result + Text(pending)
+            pending = AttributedString()
+        }
+        for run in parsed.runs {
+            var piece = AttributedString(parsed[run.range])
             let intent = run.inlinePresentationIntent ?? []
             if intent.contains(.code) {
-                string[run.range].font = look.inlineCode
-                string[run.range].foregroundColor = look.inlineCodeColor
-                if look == .conversation { string[run.range].backgroundColor = Aurora.bg3 }
-            } else if intent.contains(.stronglyEmphasized) {
-                string[run.range].font = look.strong
-                string[run.range].foregroundColor = Aurora.text
-            } else if intent.contains(.emphasized) {
-                string[run.range].font = look.body.italic()
+                flush()
+                let code = String(piece.characters)
+                let boxed = look == .conversation
+                var segment = Text(verbatim: boxed ? codePadding + code + codePadding : code)
+                    .font(look.inlineCode)
+                    .foregroundStyle(look.inlineCodeColor)
+                if boxed {
+                    segment = segment.customAttribute(InlineCode())
+                    hasCode = true
+                }
+                result = result + segment
+                continue
             }
-            if intent.contains(.strikethrough) { string[run.range].strikethroughStyle = .single }
-            if run.link != nil { string[run.range].foregroundColor = Aurora.link }
+            if intent.contains(.stronglyEmphasized) {
+                piece.font = look.strong
+                piece.foregroundColor = Aurora.text
+            } else if intent.contains(.emphasized) {
+                piece.font = look.body.italic()
+            }
+            if intent.contains(.strikethrough) { piece.strikethroughStyle = .single }
+            if run.link != nil { piece.foregroundColor = Aurora.link }
+            pending.append(piece)
         }
-        styled.setObject(Box(string), forKey: key)
-        return string
+        flush()
+        let inline = InlineText(text: result, hasCode: hasCode)
+        texts.setObject(Box(inline), forKey: key)
+        return inline
     }
 
     /// A reply as plain words, for VoiceOver and the UI tests: the Markdown marks dropped, one line.
@@ -131,8 +204,20 @@ enum MarkdownCache {
     }
 
     private static func inlinePlain(_ text: String) -> String {
-        let string = (try? AttributedString(markdown: text, options: inlineOptions)) ?? AttributedString(text)
-        return String(string.characters).replacingOccurrences(of: "\n", with: " ")
+        String(inlineParse(text).characters).replacingOccurrences(of: "\n", with: " ")
+    }
+}
+
+/// Inline text, with its code runs on boxes when it has any (the renderer stays off text without code).
+struct InlineMarkdown: View {
+    let inline: InlineText
+
+    var body: some View {
+        if inline.hasCode {
+            inline.text.textRenderer(InlineCodeRenderer())
+        } else {
+            inline.text
+        }
     }
 }
 
@@ -152,7 +237,7 @@ struct MarkdownView: View {
         let codeIndexes = Self.codeIndexes(blocks)
         VStack(alignment: .leading, spacing: look.blockSpacing) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
-                blockView(block, code: codeIndexes[index])
+                blockView(block, index: index, code: codeIndexes[index])
             }
         }
     }
@@ -160,12 +245,12 @@ struct MarkdownView: View {
     private var tone: Color { quoted ? Aurora.text3 : Aurora.text2 }
 
     @ViewBuilder
-    private func blockView(_ block: MarkdownBlock, code: Int?) -> some View {
+    private func blockView(_ block: MarkdownBlock, index: Int, code: Int?) -> some View {
         switch block {
         case .paragraph(let text):
             inlineText(text)
         case .heading(let level, let text):
-            Text(MarkdownCache.inline(text, look: look))
+            InlineMarkdown(inline: MarkdownCache.text(text, look: look))
                 .font(look.heading(level))
                 .foregroundStyle(Aurora.text)
                 .fixedSize(horizontal: false, vertical: true)
@@ -176,7 +261,8 @@ struct MarkdownView: View {
             CodeBlockView(text: text, look: look, id: prefix.flatMap { prefix in code.map { "\(prefix)-code-\($0)" } },
                           state: state)
         case .quote(let inner):
-            MarkdownView(blocks: inner, look: look, quoted: true)
+            MarkdownView(blocks: inner, look: look, prefix: prefix.map { "\($0)-quote-\(index)" }, state: state,
+                         quoted: true)
                 .padding(.leading, 13)
                 .overlay(alignment: .leading) {
                     RoundedRectangle(cornerRadius: 1.5)
@@ -194,7 +280,7 @@ struct MarkdownView: View {
     }
 
     private func inlineText(_ text: String) -> some View {
-        Text(MarkdownCache.inline(text, look: look))
+        InlineMarkdown(inline: MarkdownCache.text(text, look: look))
             .font(look.body)
             .foregroundStyle(tone)
             .lineSpacing(look.lineSpacing)
@@ -273,6 +359,7 @@ struct CodeBlockView: View {
             }
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .modifier(SidewaysFade())
             .accessibilityElement(children: .contain)
             .modifier(Identified(id: id))
             if folds {
@@ -281,7 +368,7 @@ struct CodeBlockView: View {
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: whole ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(AuroraFont.ui(11, .semibold, relativeTo: .subheadline))
                         Text(whole ? "Show fewer lines" : "Show all \(lines.count) lines")
                     }
                     .font(AuroraFont.ui(13.5, .medium, relativeTo: .subheadline))
@@ -329,7 +416,7 @@ struct MarkdownTable: View {
     static let cellWidth: CGFloat = 240
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Aurora.radiusSmall + 2, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Aurora.radiusInset, style: .continuous)
         ScrollView(.horizontal) {
             Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
                 GridRow {
@@ -351,10 +438,11 @@ struct MarkdownTable: View {
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .modifier(SidewaysFade())
     }
 
     private func cell(_ text: String, column: Int, header: Bool) -> some View {
-        Text(MarkdownCache.inline(text, look: look))
+        InlineMarkdown(inline: MarkdownCache.text(text, look: look))
             .font(header ? look.strong : look.body)
             .foregroundStyle(header ? Aurora.text : Aurora.text2)
             .multilineTextAlignment(textAlignment(column))
@@ -417,6 +505,54 @@ private struct CappedWidthLayout: SwiftUI.Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil))
+    }
+}
+
+/// A horizontal scroll view's trailing edge fades while more of its content lies that way: a line cut at the edge
+/// reads as one that goes on, not as clipped.
+struct SidewaysFade: ViewModifier {
+    @State private var more = false
+
+    static let width: CGFloat = 28
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentSize.width - geometry.contentOffset.x - geometry.containerSize.width > 1
+            } action: { _, now in
+                more = now
+            }
+            .mask {
+                // Only the mask's opacity counts.
+                HStack(spacing: 0) {
+                    Rectangle()
+                    LinearGradient(colors: [Aurora.bg0, Aurora.bg0.opacity(more ? 0 : 1)], startPoint: .leading,
+                                   endPoint: .trailing)
+                        .frame(width: Self.width)
+                }
+            }
+    }
+}
+
+/// Rows one under another, each as wide as the widest of them and at least `minWidth`: a short line's background
+/// reaches as far as the longest line's.
+struct WidestRows: SwiftUI.Layout {
+    var minWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = max(minWidth, subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0)
+        let height = subviews.reduce(0) { $0 + $1.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for subview in subviews {
+            let height = subview.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height
+            subview.place(at: CGPoint(x: bounds.minX, y: y),
+                          proposal: ProposedViewSize(width: bounds.width, height: height))
+            y += height
+        }
     }
 }
 

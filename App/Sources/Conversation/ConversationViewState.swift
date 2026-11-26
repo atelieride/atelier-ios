@@ -19,7 +19,8 @@ final class ConversationViewState {
     }
 
     func toggleCode(_ id: String) {
-        if let row = id.components(separatedBy: "-code-").first { willChange?(row) }
+        // `entry-<n>-code-<i>`, or `entry-<n>-quote-<b>-code-<i>` inside a quote: the row is `entry-<n>`.
+        if let row = id.prefixMatch(of: /entry-\d+/) { willChange?(String(row.output)) }
         if expandedCode.remove(id) == nil { expandedCode.insert(id) }
     }
 }

@@ -74,6 +74,14 @@ final class AtelierUITests: AtelierUITestCase {
         return frames
     }
 
+    /// A frame to the quarter point: frames read through accessibility carry floating-point noise
+    /// (874.0000000000003), which is no move.
+    private func steady(_ frame: CGRect) -> CGRect {
+        func quarter(_ value: CGFloat) -> CGFloat { (value * 4).rounded() / 4 }
+        return CGRect(x: quarter(frame.minX), y: quarter(frame.minY), width: quarter(frame.width),
+                      height: quarter(frame.height))
+    }
+
     /// The numbers of the entries the reader can see: the hittable `entry-<n>` elements.
     private func visibleEntries() -> [Int] {
         let window = app.windows.firstMatch.frame
@@ -905,17 +913,26 @@ final class AtelierUITests: AtelierUITestCase {
                           "the older page moved the reader: \(before.minY) → \(reader.frame.minY)")
     }
 
-    /// A tool row unfolds its detail with a tap; a rejection says what was said instead; a wide code block scrolls
-    /// sideways inside the reply, the list staying put; an interrupted reply says so.
+    /// A tool row unfolds its detail with a tap, staying where it was with its detail in view (though the list is at
+    /// the bottom); a rejection says what was said instead; a wide code block scrolls sideways inside the reply, the
+    /// list staying put; an interrupted reply says so.
     func testAToolRowUnfolds() {
         openSessions()
         let list = openConversation("s-refactor")
         waitFor(element("entry-160"), timeout: 10)
         let edit = scrollToEntry("entry-154")
         XCTAssertEqual(edit.value as? String, "folded")
+        let folded = edit.frame
         edit.tap()
-        waitFor(element("entry-154-detail"))
+        let detail = element("entry-154-detail")
+        waitFor(detail)
+        settleConversation()
         XCTAssertEqual(edit.value as? String, "unfolded")
+        // The row stays where it was; at most the list moves up for its detail to show, never by all of it (the
+        // bottom kept still would push the row up by its whole detail, under the navigation bar).
+        XCTAssertTrue(isOnScreen(edit), "the row the reader unfolded left the screen")
+        XCTAssertLessThan(folded.minY - edit.frame.minY, detail.frame.height / 2, "the row the reader unfolded moved")
+        XCTAssertTrue(isOnScreen(detail), "its detail isn't in view")
         shot("50b-tool-unfolded")
         let rejected = scrollToEntry("entry-156")
         XCTAssertTrue(rejected.label.contains("you said: Run it once"), rejected.label)
@@ -927,18 +944,87 @@ final class AtelierUITests: AtelierUITestCase {
         let lineEnd = element("entry-152-code-0-end")
         XCTAssertFalse(isOnScreen(lineEnd), "the long line fits on screen")
         let frame = list.frame
-        let entries = visibleEntries()
+        let entries = entryFrames()
         for _ in 0..<4 where !isOnScreen(lineEnd) {
             code.swipeLeft()
             settleConversation()
         }
         XCTAssertTrue(isOnScreen(lineEnd), "the code block didn't scroll sideways")
-        XCTAssertEqual(list.frame, frame, "the list moved sideways")
-        XCTAssertEqual(visibleEntries(), entries, "the list scrolled")
+        XCTAssertEqual(steady(list.frame), steady(frame), "the list moved sideways")
+        // Every entry where it was, both ways: the list neither scrolled nor slid.
+        XCTAssertEqual(entryFrames().mapValues { steady($0) }, entries.mapValues { steady($0) }, "the list moved")
         shot("50d-wide-code")
 
         let interrupted = scrollToEntry("entry-150")
         XCTAssertTrue(interrupted.label.hasSuffix("interrupted"), interrupted.label)
+    }
+
+    /// A tap on the status bar goes up to the oldest entry loaded and stays there: only the reader's own scrolling
+    /// takes the list back to the newest entry, not the rows sizing themselves on the way nor the older page.
+    func testTheStatusBarTapStaysAtTheTop() {
+        openSessions()
+        openConversation("s-refactor")
+        let newest = element("entry-160")
+        waitFor(newest, timeout: 10)
+        waitUntil({ self.isOnScreen(newest) }, "the conversation didn't open at its newest entry")
+        settleConversation()
+        // The clock's side of the status bar (its middle is the Dynamic Island).
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0)).withOffset(CGVector(dx: 0, dy: 25)).tap()
+        waitUntil(timeout: 15, { self.element("entry-120").exists }, "no older page came in above the reader")
+        settleConversation()
+        XCTAssertFalse(isOnScreen(newest), "the list went back to the newest entry")
+    }
+
+    /// The network drops while an older page is on its way, and the app connects again by itself: the older page is
+    /// asked for again, and the reader at the top gets its entries.
+    func testOlderPagesComeAfterTheLinkComesBack() {
+        openSessions(arguments: ["-FakeHostDropOnOlderPage", "YES"])
+        openConversation("s-refactor")
+        waitFor(element("entry-160"), timeout: 10)
+        let top = element("conversation-top")
+        // Up to the top, where the older page is asked for (the top row shows while it loads).
+        for _ in 0..<16 where !top.exists && !element("entry-120").exists {
+            conversationList.swipeDown(velocity: .fast)
+        }
+        waitFor(element("entry-120"), timeout: 20)
+    }
+
+    /// Another conversation replaces the one read (`/clear` on the computer) while the reader is further up: the list
+    /// shows the new one's newest entry, not the empty place where the old one was.
+    func testAReplacedConversationShowsItsNewestEntry() {
+        // Long enough for the reader to be in place first, on a slow run too (an entry gone while the test reads it
+        // fails the test).
+        openSessions(arguments: ["-FakeHostStartOverAfter", "25000"])
+        openConversation("s-refactor")
+        waitFor(element("entry-160"), timeout: 10)
+        scrollToEntry("entry-140")
+        XCTAssertFalse(isOnScreen(element("entry-160")), "the reader is still at the bottom")
+        // The new conversation is longer than the screen: where the reader was lands in the middle of it.
+        let newest = element("entry-60")
+        waitUntil(timeout: 40, { self.isOnScreen(newest) && newest.label.hasPrefix("Claude: Five") },
+                  "the new conversation's newest entry isn't in view")
+        // Its beginning, a screen or more above (the top row is laid out only near the screen), says it is new.
+        let top = element("conversation-top")
+        for _ in 0..<8 where !top.exists { conversationList.swipeDown(velocity: .fast) }
+        XCTAssertEqual(top.label, "New conversation")
+    }
+
+    /// A conversation shorter than the screen sits at its bottom, as a chat does, its working line last: what Claude
+    /// is doing and for how long.
+    func testAShortConversationSitsAtTheBottom() {
+        openSessions()
+        openConversation("s-tests")
+        let working = element("working-line")
+        waitFor(working, timeout: 10)
+        let first = element("entry-1")
+        waitFor(first)
+        settleConversation()
+        let window = app.windows.firstMatch.frame
+        XCTAssertGreaterThan(first.frame.minY, window.midY, "the conversation hangs from the top")
+        XCTAssertGreaterThan(working.frame.maxY, window.maxY - 120, "the working line isn't at the bottom")
+        XCTAssertNotNil(working.label.wholeMatch(of: /Edit SidebarRow\.test\.tsx, \d+ minutes?( \d+ seconds?)?/),
+                        working.label)
+        shot("50e-short-conversation")
     }
 
     /// The largest text: the conversation still opens at its newest entry.

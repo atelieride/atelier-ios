@@ -47,6 +47,9 @@ struct ConversationList: UIViewControllerRepresentable {
     var style: ConversationStyle
     var state: ConversationViewState
     var loadOlder: () -> Void
+    /// An older page can be asked for now: the conversation is followed and the computer online. The list asks only
+    /// then, and asks again once it is back.
+    var olderReachable: Bool
     /// The reader is at the bottom (within 24 pt of it).
     @Binding var bottom: Bool
     /// Entries that came while the reader was away from the bottom.
@@ -68,6 +71,13 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
     static let bottomSlack: CGFloat = 24
     /// Older entries are asked for once the top is this close.
     static let olderReach: CGFloat = 600
+    /// An animated scroll is over once the list has been still this long, even if UIKit never says so (it can drop
+    /// one when the view leaves the window): updates held for it go in then. A scroll in progress never is.
+    static let stillness: CFTimeInterval = 0.25
+    /// The status bar's scroll to the top ends only when UIKit says so (`scrollViewDidScrollToTop`): it takes up to
+    /// 1.7 s, can be still for a while on the way, and puts the list back at the top as it ends, over a page that
+    /// went in meanwhile. This long still is only a safety net.
+    static let stillnessToTop: CFTimeInterval = 2
 
     private static let topID = ConversationRow(kind: .top(.more)).id
 
@@ -83,11 +93,19 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
     private var held = false
     /// Placed at the bottom once, before it first shows.
     private var positioned = false
-    /// The reader is at the bottom: what comes keeps the list there.
+    /// The reader is at the bottom: what comes keeps the list there. Every scroll but the list's own decides it.
     private var stuck = true
-    /// A scroll the list animates itself.
-    private enum Glide { case toBottom, reveal }
+    /// The list is moving itself (its own offset writes, inset changes, updates): a scroll then isn't the reader's.
+    private var ownMoves = 0
+    /// An animated scroll: the list's own (to the bottom, revealing a detail), UIKit's back into the content after
+    /// it shrank under the offset (rows taking their real height), or the status bar's to the top.
+    private enum Glide { case toBottom, reveal, adjust, toTop }
     private var gliding: Glide?
+    private var glideToken = 0
+    /// When the list last moved, by anyone.
+    private var lastScroll: CFTimeInterval = 0
+    /// A scroll that never starts (the list already there) ends its glide after this long.
+    static let neverStarted: CFTimeInterval = 1
     /// The row the reader just unfolded or folded, and the rows on screen then: once it has its new height, the
     /// reader's place is kept and the row's detail scrolled into view.
     private var reading: (row: String, anchors: [Anchor], token: Int)?
@@ -95,7 +113,11 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
     private var scrollRequest: Int?
     private var newestEntry: Int?
     private var unseen = 0
+    /// Older entries were asked for under the top row shown. Each update from SwiftUI with the top row still `.more`
+    /// lets the list ask again: an ask that didn't take changes nothing, so it never comes back as an update.
     private var askedOlder = false
+    /// `ConversationList.olderReachable` as last given. It turning true is an update of its own, which asks again.
+    private var olderReachable = false
     private var published: (bottom: Bool, unseen: Int)?
     private var publishing = false
     private var laidOut: (content: CGFloat, bounds: CGFloat) = (0, 0)
@@ -115,6 +137,7 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         // Hidden until it is placed at the bottom.
         collectionView.alpha = 0
         collectionView.onLayout = { [weak self] in self?.listDidLayout() }
+        collectionView.onAdjustment = { [weak self] in self?.adjusting() }
         view.addSubview(collectionView)
         self.collectionView = collectionView
 
@@ -130,6 +153,15 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
                 : collectionView.dequeueConfiguredReusableCell(using: rowCell, for: path, item: id)
         }
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self], action: #selector(textSizeChanged))
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        // An animated scroll cut short by leaving the screen holds nothing back once the list shows again.
+        if gliding != nil {
+            gliding = nil
+            stopped()
+        }
     }
 
     /// One row, one item: each cell has its own space above, so runs of tool rows join into one card.
@@ -164,11 +196,14 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         collectionView.accessibilityValue = list.style.rawValue
         let askedDown = scrollRequest.map { $0 != list.scrollRequest } ?? false
         scrollRequest = list.scrollRequest
+        olderReachable = list.olderReachable
+        if case .top(.more)? = list.content[Self.topID] { askedOlder = false }
         update()
         if askedDown, positioned {
             stuck = true
             scrollToBottom(animated: true)
         }
+        askForOlderIfNear()
     }
 
     private var moving: Bool {
@@ -178,11 +213,14 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
     private func update() {
         guard let list else { return }
         if moving {
-            held = true
+            // What is shown stays while the list moves; only something new waits for it to stop.
+            held = list.rows.map(\.id) != shownIDs || list.content != shownContent
             return
         }
         held = false
         apply(list)
+        // Also when nothing changed: an ask that waited for the list to stop goes out now.
+        askForOlderIfNear()
     }
 
     private func apply(_ list: ConversationList) {
@@ -190,7 +228,6 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         let content = list.content
         guard ids != shownIDs || content != shownContent else { return }
         let changed = ids.filter { id in shownContent[id].map { $0 != content[id] } ?? false }
-        if changed.contains(Self.topID) { askedOlder = false }
         let entries = list.rows.compactMap { row -> Int? in
             if case .entry(let n) = row.kind { n } else { nil }
         }
@@ -202,7 +239,7 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         snapshot.appendSections([0])
         snapshot.appendItems(ids)
         snapshot.reconfigureItems(changed)
-        dataSource.apply(snapshot, animatingDifferences: false)
+        itself { dataSource.apply(snapshot, animatingDifferences: false) }
         newestEntry = entries.max() ?? newestEntry
         guard positioned else {
             positionAtBottom()
@@ -229,6 +266,41 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         let offset: CGFloat
     }
 
+    /// Runs `move` as the list's own: the scrolls it causes aren't the reader's.
+    private func itself(_ move: () -> Void) {
+        ownMoves += 1
+        defer { ownMoves -= 1 }
+        move()
+    }
+
+    private func setOffset(_ y: CGFloat) {
+        itself { collectionView.contentOffset.y = y }
+    }
+
+    /// Starts an animated scroll; updates wait until it ends, or, if UIKit never says it did, until the list has
+    /// moved and then been still for `stillness` (`stillnessToTop` for the status bar's, which starts a moment after
+    /// it is asked for).
+    private func glide(_ kind: Glide, to y: CGFloat? = nil) {
+        gliding = kind
+        glideToken += 1
+        let token = glideToken
+        let start = CACurrentMediaTime()
+        let still = kind == .toTop ? Self.stillnessToTop : Self.stillness
+        let unstarted = kind == .toTop ? Self.stillnessToTop : Self.neverStarted
+        if let y { collectionView.setContentOffset(CGPoint(x: collectionView.contentOffset.x, y: y), animated: true) }
+        Task { @MainActor [weak self] in
+            while true {
+                try? await Task.sleep(for: .seconds(Self.stillness))
+                guard let self, self.glideToken == token, self.gliding != nil else { return }
+                let now = CACurrentMediaTime()
+                let started = self.lastScroll > start
+                guard started ? now - self.lastScroll >= still : now - start >= unstarted else { continue }
+                self.glideEnded(kind)
+                return
+            }
+        }
+    }
+
     /// The rows on screen, top first (the top row aside: an older page comes in under it).
     private func visibleAnchors() -> [Anchor] {
         let top = collectionView.contentOffset.y + collectionView.adjustedContentInset.top
@@ -245,7 +317,7 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
     /// them is left.
     @discardableResult
     private func restore(_ anchors: [Anchor]) -> Bool {
-        collectionView.layoutIfNeeded()
+        itself { collectionView.layoutIfNeeded() }
         guard let anchor = anchors.first(where: { dataSource.indexPath(for: $0.id) != nil }),
               let path = dataSource.indexPath(for: anchor.id) else { return false }
         // Twice: rows laid out at the new place can take their real height and move the anchor again.
@@ -253,8 +325,8 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
             guard let frame = collectionView.layoutAttributesForItem(at: path)?.frame else { break }
             let y = min(max(frame.minY - anchor.offset, -collectionView.adjustedContentInset.top), bottomOffset)
             if abs(collectionView.contentOffset.y - y) < 0.5 { break }
-            collectionView.contentOffset.y = y
-            collectionView.layoutIfNeeded()
+            setOffset(y)
+            itself { collectionView.layoutIfNeeded() }
         }
         return true
     }
@@ -269,15 +341,21 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
     }
 
     private func scrollToBottom(animated: Bool) {
-        collectionView.layoutIfNeeded()
+        itself { collectionView.layoutIfNeeded() }
         let target = bottomOffset
         guard abs(collectionView.contentOffset.y - target) > 0.5 else { return }
-        if animated {
-            gliding = .toBottom
-            collectionView.setContentOffset(CGPoint(x: collectionView.contentOffset.x, y: target), animated: true)
+        if animated, !UIAccessibility.isReduceMotionEnabled {
+            glide(.toBottom, to: target)
         } else {
-            collectionView.contentOffset.y = target
+            setOffset(target)
         }
+    }
+
+    /// UIKit scrolls back into the content, animated, as it shrank under the offset: the list's own glide, not the
+    /// reader's, ending at the bottom if the list kept to it.
+    private func adjusting() {
+        guard positioned, gliding == nil, !collectionView.isTracking, !collectionView.isDecelerating else { return }
+        glide(.adjust)
     }
 
     /// The reader is about to unfold or fold something in `row`.
@@ -303,13 +381,11 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         let room = frame.minY - (offset + inset.top)
         let by = min(hidden, room)
         guard by > 0.5 else { return }
-        let target = CGPoint(x: collectionView.contentOffset.x, y: offset + by)
         if UIAccessibility.isReduceMotionEnabled {
-            collectionView.contentOffset = target
+            setOffset(offset + by)
             stuck = atBottom
         } else {
-            gliding = .reveal
-            collectionView.setContentOffset(target, animated: true)
+            glide(.reveal, to: offset + by)
         }
     }
 
@@ -320,11 +396,11 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
             return
         }
         for _ in 0..<6 {
-            collectionView.layoutIfNeeded()
+            itself { collectionView.layoutIfNeeded() }
             fitShortContent()
             let target = bottomOffset
             if abs(collectionView.contentOffset.y - target) < 0.5 { break }
-            collectionView.contentOffset.y = target
+            setOffset(target)
         }
         positioned = true
         collectionView.alpha = 1
@@ -338,7 +414,7 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         let safe = collectionView.safeAreaInsets
         let room = collectionView.bounds.height - safe.top - safe.bottom - collectionView.contentSize.height
         let above = max(0, room).rounded(.down)
-        if abs(collectionView.contentInset.top - above) > 0.5 { collectionView.contentInset.top = above }
+        if abs(collectionView.contentInset.top - above) > 0.5 { itself { collectionView.contentInset.top = above } }
     }
 
     private func listDidLayout() {
@@ -350,6 +426,8 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         let now = (content: collectionView.contentSize.height, bounds: collectionView.bounds.height)
         guard now != laidOut else { return }
         laidOut = now
+        // A row that grew may hold a new sideways scroll view (an unfolded diff).
+        for cell in collectionView.visibleCells { Self.leaveScrollToTop(in: cell.contentView) }
         if let reading, !moving {
             // The reader unfolded or folded a row: it stays where it was, its detail comes into view below it.
             self.reading = nil
@@ -359,7 +437,7 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         } else if stuck, !moving {
             // Something else changed height (the text size, the keyboard, a row's content): the bottom stays in view.
             let target = bottomOffset
-            if abs(collectionView.contentOffset.y - target) > 0.5 { collectionView.contentOffset.y = target }
+            if abs(collectionView.contentOffset.y - target) > 0.5 { setOffset(target) }
         }
         reportPosition()
     }
@@ -381,28 +459,52 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
     }
 
     private func askForOlderIfNear() {
-        guard positioned, !askedOlder, let list, case .top(.more)? = shownContent[Self.topID] else { return }
+        // While an update waits, what is shown is stale: the older page may be in it already.
+        guard positioned, olderReachable, !held, !askedOlder, let list, case .top(.more)? = shownContent[Self.topID]
+        else { return }
         let fromTop = collectionView.contentOffset.y + collectionView.adjustedContentInset.top
         guard fromTop < Self.olderReach else { return }
         askedOlder = true
         Task { @MainActor in list.loadOlder() }
     }
 
+    /// Every row measures again; the reader keeps their place (or the bottom).
     @objc private func textSizeChanged() {
-        collectionView.collectionViewLayout.invalidateLayout()
-        var snapshot = dataSource.snapshot()
-        snapshot.reconfigureItems(snapshot.itemIdentifiers)
-        dataSource.apply(snapshot, animatingDifferences: false)
+        let anchors = positioned && !stuck ? visibleAnchors() : []
+        itself {
+            collectionView.collectionViewLayout.invalidateLayout()
+            var snapshot = dataSource.snapshot()
+            snapshot.reconfigureItems(snapshot.itemIdentifiers)
+            dataSource.apply(snapshot, animatingDifferences: false)
+        }
+        guard positioned else { return }
+        if stuck { scrollToBottom(animated: false) } else { restore(anchors) }
     }
 
     // MARK: Scrolling
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        lastScroll = CACurrentMediaTime()
         guard positioned else { return }
-        // Only the reader's own scrolling decides whether the list keeps to the bottom.
-        if scrollView.isDragging || scrollView.isDecelerating { stuck = atBottom }
+        // Any scroll but the list's own is the reader's (a drag, a glide, the status bar, VoiceOver, a keyboard): it
+        // decides whether the list keeps to the bottom.
+        if ownMoves == 0, gliding == nil || gliding == .toTop { stuck = atBottom }
         reportPosition()
         askForOlderIfNear()
+    }
+
+    func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+        guard positioned else { return false }
+        // The reader asked for the top: what comes meanwhile waits, then goes in above without moving them.
+        stuck = false
+        glide(.toTop)
+        return true
+    }
+
+    func scrollViewDidScrollToTop(_ scrollView: UIScrollView) {
+        gliding = nil
+        stuck = atBottom
+        stopped()
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
@@ -419,21 +521,21 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
     }
 
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
-        let glide = gliding
-        gliding = nil
-        switch glide {
-        case .toBottom:
-            // Rows laid out on the way may have grown the list.
-            if stuck { scrollToBottom(animated: false) }
-        case .reveal:
-            stuck = atBottom
-        case nil:
-            break
-        }
-        stopped()
+        // The status bar's scroll ends at `scrollViewDidScrollToTop` alone (an animation it cut short ends here).
+        guard gliding != .toTop else { return }
+        glideEnded(gliding)
     }
 
-    func scrollViewDidScrollToTop(_ scrollView: UIScrollView) {
+    /// An animated scroll is over (UIKit said so, or the list has been still long enough).
+    private func glideEnded(_ glide: Glide?) {
+        gliding = nil
+        switch glide {
+        case .toBottom, .adjust:
+            // Rows laid out on the way may have grown the list.
+            if stuck { scrollToBottom(animated: false) }
+        case .reveal, .toTop, nil:
+            stuck = atBottom
+        }
         stopped()
     }
 
@@ -445,6 +547,24 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         }
     }
 
+    func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell,
+                        forItemAt indexPath: IndexPath) {
+        // A top cell shown again without being asked for (it was just off screen) gets its content back.
+        if cell is TopCell, cell.contentConfiguration == nil, let id = dataSource.itemIdentifier(for: indexPath) {
+            configure(cell, id)
+        }
+        Self.leaveScrollToTop(in: cell.contentView)
+    }
+
+    /// The status bar's tap scrolls nothing while more than one scroll view on screen may take it: the sideways
+    /// scroll views inside rows (code, diffs, tables) leave it to the list.
+    private static func leaveScrollToTop(in view: UIView) {
+        for subview in view.subviews {
+            (subview as? UIScrollView)?.scrollsToTop = false
+            leaveScrollToTop(in: subview)
+        }
+    }
+
     func collectionView(_ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell,
                         forItemAt indexPath: IndexPath) {
         // The top row's spinner turns for as long as its view lives: off screen, the row lets it go.
@@ -452,9 +572,28 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
     }
 }
 
-/// The collection view, telling its controller after each layout pass (rows take their real height there).
+/// The collection view, telling its controller after each layout pass (rows take their real height there) and
+/// before UIKit scrolls it back into a content that shrank.
 private final class ListView: UICollectionView {
     var onLayout: (() -> Void)?
+    /// UIKit is about to animate the offset back into the content, which just shrank under it.
+    var onAdjustment: (() -> Void)?
+    private var sizing = false
+
+    override var contentSize: CGSize {
+        get { super.contentSize }
+        set {
+            // Setting the size is where UIKit scrolls back into a content that shrank under the offset.
+            sizing = true
+            defer { sizing = false }
+            super.contentSize = newValue
+        }
+    }
+
+    override func setContentOffset(_ contentOffset: CGPoint, animated: Bool) {
+        if animated, sizing, abs(contentOffset.y - self.contentOffset.y) > 0.5 { onAdjustment?() }
+        super.setContentOffset(contentOffset, animated: animated)
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()

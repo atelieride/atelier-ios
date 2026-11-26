@@ -50,7 +50,6 @@ struct ConversationScreen: View {
     @Environment(Router.self) private var router
     @Environment(\.dismiss) private var dismiss
     @Environment(\.isSplit) private var isSplit
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var viewState = ConversationViewState()
     @State private var atBottom = true
     @State private var unseen = 0
@@ -75,8 +74,10 @@ struct ConversationScreen: View {
                     .transition(.opacity)
             }
         }
-        .overlay(alignment: .bottom) { newMessages }
-        .animation(reduceMotion ? nil : Aurora.medium, value: showsNewMessages)
+        .overlay(alignment: .bottom) {
+            // Its own view: the reader's position changing redraws the pill, not the list's rows.
+            NewMessagesPill(atBottom: $atBottom, unseen: $unseen, request: $scrollRequest, hidden: state != nil)
+        }
         .animation(Aurora.medium, value: state)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -137,9 +138,11 @@ struct ConversationScreen: View {
                                          startedOver: stream.startedOver, working: session.state == .running)
         let content = RowContent.make(rows: rows, entries: entries, pending: stream.pendingPrompts,
                                       waitingFor: waitingFor, detail: session.detail)
+        // Read here, so the list hears the stream come back after a dropped link: nothing it shows changes then.
+        let olderReachable = stream.phase == .live && connection.status == .online
         return ConversationList(rows: rows, content: content, style: .conversation, state: viewState,
-                                loadOlder: { [stream] in stream.loadOlder() }, bottom: $atBottom, unseen: $unseen,
-                                scrollRequest: scrollRequest)
+                                loadOlder: { [stream] in stream.loadOlder() }, olderReachable: olderReachable,
+                                bottom: $atBottom, unseen: $unseen, scrollRequest: scrollRequest)
             // Edge to edge, inset by the bars: rows scroll beneath the navigation bar and the home indicator, and the
             // ones just past the screen's edges are laid out.
             .ignoresSafeArea(.container, edges: .vertical)
@@ -149,37 +152,6 @@ struct ConversationScreen: View {
     private var waitingFor: Int? {
         if case .answer(let screen) = stream.dialog.card { return screen.entry }
         return nil
-    }
-
-    private var showsNewMessages: Bool { state == nil && !atBottom && unseen > 0 }
-
-    /// Entries came while the reader was further up: a tap brings them down.
-    @ViewBuilder
-    private var newMessages: some View {
-        if showsNewMessages {
-            Button {
-                scrollRequest += 1
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "arrow.down")
-                        .font(.system(size: 12, weight: .bold))
-                    Text("New messages")
-                        .font(AuroraFont.ui(13.5, .semibold, relativeTo: .subheadline))
-                }
-                .foregroundStyle(Aurora.text)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(Capsule().fill(Aurora.bgFloat))
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay(Capsule().strokeBorder(Aurora.lineStrong, lineWidth: 1))
-                .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("New messages")
-            .accessibilityIdentifier("new-messages")
-            .padding(.bottom, 12)
-            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-        }
     }
 
     // MARK: States
@@ -227,5 +199,48 @@ struct ConversationScreen: View {
         Button("Open the terminal") { router.openLiveTerminal() }
             .buttonStyle(style)
             .accessibilityIdentifier("conversation-open-terminal")
+    }
+}
+
+/// Entries came while the reader was further up: a tap brings them down.
+private struct NewMessagesPill: View {
+    @Binding var atBottom: Bool
+    @Binding var unseen: Int
+    /// Bumped to scroll the list to the bottom.
+    @Binding var request: Int
+    /// A state view stands in for the conversation.
+    let hidden: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var shown: Bool { !hidden && !atBottom && unseen > 0 }
+
+    var body: some View {
+        ZStack {
+            if shown {
+                Button {
+                    request += 1
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.down")
+                            .font(AuroraFont.ui(12, .bold, relativeTo: .subheadline))
+                        Text("New messages")
+                            .font(AuroraFont.ui(13.5, .semibold, relativeTo: .subheadline))
+                    }
+                    .foregroundStyle(Aurora.text)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Capsule().fill(Aurora.bgFloat))
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .overlay(Capsule().strokeBorder(Aurora.lineStrong, lineWidth: 1))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("New messages")
+                .accessibilityIdentifier("new-messages")
+                .padding(.bottom, 12)
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(reduceMotion ? nil : Aurora.medium, value: shown)
     }
 }

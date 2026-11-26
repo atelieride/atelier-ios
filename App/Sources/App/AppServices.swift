@@ -28,6 +28,10 @@ import UIKit
 ///   -FakeHostProbe YES          what the fake host received, by message type, as the label of `fake-host-probe`
 ///                               (a nearly transparent point over the app)
 ///   -FakeHostClaudeLag <ms>     how long the fake Claude works on a prompt, in milliseconds, instead of 900
+///   -FakeHostDropOnOlderPage YES   the network drops while the first older page of a conversation is on its way;
+///                               the app connects again by itself
+///   -FakeHostStartOverAfter <ms>   that long after s-refactor's conversation is first followed, another replaces it,
+///                               as `/clear` on the computer does
 ///   -LinkWaitSeconds <s>        how long a link from outside waits for its computer, instead of 15 seconds
 ///   -OpenLinkAtLaunch <url>     a link handed over as the app starts, as when a widget's tap launches it
 ///   -RunStartSessionIntent <project>   runs Start a session (Claude) in that project id as the app starts, as when
@@ -83,6 +87,8 @@ struct LaunchOptions {
     var fakeHostOldAtelier = false
     var fakeHostProbe = false
     var fakeHostClaudeLag: Duration?
+    var fakeHostDropOnOlderPage = false
+    var fakeHostStartOverAfter: Duration?
     var linkWait = Router.linkWait
     var openLinkAtLaunch: URL?
     var runStartSessionIntent: String?
@@ -143,6 +149,10 @@ struct LaunchOptions {
         options.fakeHostProbe = defaults.bool(forKey: "FakeHostProbe")
         if let milliseconds = defaults.string(forKey: "FakeHostClaudeLag").flatMap(Double.init) {
             options.fakeHostClaudeLag = .milliseconds(milliseconds)
+        }
+        options.fakeHostDropOnOlderPage = defaults.bool(forKey: "FakeHostDropOnOlderPage")
+        if let milliseconds = defaults.string(forKey: "FakeHostStartOverAfter").flatMap(Double.init) {
+            options.fakeHostStartOverAfter = .milliseconds(milliseconds)
         }
         if let seconds = defaults.string(forKey: "LinkWaitSeconds").flatMap(Double.init) {
             options.linkWait = .seconds(seconds)
@@ -280,6 +290,8 @@ enum AppServices {
         hostOptions.scriptSignal = options.fakeHostScriptSignal
         hostOptions.conversations = !options.fakeHostOldAtelier
         if let lag = options.fakeHostClaudeLag { hostOptions.claudeLag = lag }
+        hostOptions.dropOnOlderPage = options.fakeHostDropOnOlderPage
+        hostOptions.startOverAfter = options.fakeHostStartOverAfter
         let host = FakeHost(options: hostOptions)
         fakeHost = host
         let defaults = Self.defaults(options)

@@ -223,6 +223,7 @@
 		FB45671D32C27E793C1CB933 /* WidgetFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AD99AA7C6768B82272CFC36 /* WidgetFixtures.swift */; };
 		FBAB97D6D715F8910A588206 /* LinkActionsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82B1F96FA91E4E2C4355A291 /* LinkActionsTests.swift */; };
 		FC16DE1C6C8B1F6E7FB8BE99 /* AppLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4EFBF93FEC6F5DBC1BF3BB6 /* AppLock.swift */; };
+		FD1FA4C92FB6A704972A1EA3 /* EntryLabelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E138C6B1238922742522887C /* EntryLabelTests.swift */; };
 		FE7FFD78482B45419BC59ADA /* JetBrainsMonoNL-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 31538079300BD75DF29046FA /* JetBrainsMonoNL-Regular.ttf */; };
 		FEA88B30757EE50B6DCDC2D9 /* InstrumentSans-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = EB251CE6A67A513BC32142AE /* InstrumentSans-Bold.ttf */; };
 /* End PBXBuildFile section */
@@ -499,6 +500,7 @@
 		DEA96AE5787E14F5BE91A062 /* LaunchOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchOverlay.swift; sourceTree = "<group>"; };
 		E0665ED49279992BE4EE8695 /* FakeHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FakeHost.swift; sourceTree = "<group>"; };
 		E0B4359C21AEC2A6C9F86DED /* JetBrainsMono-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "JetBrainsMono-OFL.txt"; sourceTree = "<group>"; };
+		E138C6B1238922742522887C /* EntryLabelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryLabelTests.swift; sourceTree = "<group>"; };
 		E175F9BEFA62445FF9544645 /* ConnectionLookTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionLookTests.swift; sourceTree = "<group>"; };
 		E4EFBF93FEC6F5DBC1BF3BB6 /* AppLock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLock.swift; sourceTree = "<group>"; };
 		E6285B4D0194BFE66688DB19 /* NoiseHandshakeState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoiseHandshakeState.swift; sourceTree = "<group>"; };
@@ -1011,6 +1013,7 @@
 				9CC815A78D00CD6493018D5F /* ConversationRowsTests.swift */,
 				C91E1FA6D9F7184C10C2C800 /* ConversationStreamTests.swift */,
 				346D82BF6904003A56674DA6 /* CueBookTests.swift */,
+				E138C6B1238922742522887C /* EntryLabelTests.swift */,
 				CEE9A4AEFC42F199E6091CFE /* FakeHostTests.swift */,
 				9F6560A2789EEF274132F501 /* InteropVectorTests.swift */,
 				59E77684F8AFA4A6AA9258AD /* LaunchTimelineTests.swift */,
@@ -1440,6 +1443,7 @@
 				2C0CC98DAD9B612F23992D33 /* ConversationRowsTests.swift in Sources */,
 				AB4F7AC6FAAAA3D0755D2DCD /* ConversationStreamTests.swift in Sources */,
 				0BD3DB50F2F7AFB3DB9F16CA /* CueBookTests.swift in Sources */,
+				FD1FA4C92FB6A704972A1EA3 /* EntryLabelTests.swift in Sources */,
 				1DBC7A1739049751C7075962 /* FakeHostTests.swift in Sources */,
 				3EA80BA7E4746D73B1DC23E6 /* Fixtures.swift in Sources */,
 				4147AE170DE126179F30476A /* InMemoryWebSocket.swift in Sources */,

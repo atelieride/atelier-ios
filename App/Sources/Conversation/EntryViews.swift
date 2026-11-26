@@ -253,7 +253,7 @@ struct InterruptedLine: View {
 /// bottom ones. A row's top edge is the hairline between it and the row above.
 struct ToolCardShape: Shape {
     var place: GroupPlace
-    static let radius: CGFloat = 12
+    static let radius = Aurora.radiusCard
 
     private var radii: RectangleCornerRadii {
         let top = place == .alone || place == .first ? Self.radius : 0
@@ -352,7 +352,8 @@ struct AgentRow: View {
     let state: ConversationViewState
 
     var body: some View {
-        FoldingCard(n: entry.n, place: .alone, label: entryLabel(entry), detailLabel: run.report.map(MarkdownCache.plain),
+        FoldingCard(n: entry.n, place: .alone, label: entryLabel(entry),
+                    detailLabel: run.report.map(MarkdownCache.plain),
                     interrupted: entry.interrupted, feedback: nil, state: state) {
             ToolHeader(dot: ToolRow.dot(run.status, waiting: false), name: "Agent", target: run.description) {
                 if run.status == .running { Text(verbatim: "…").foregroundStyle(Aurora.text4) }
@@ -364,7 +365,7 @@ struct AgentRow: View {
                              state: state)
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Aurora.bg0))
+                    .background(RoundedRectangle(cornerRadius: Aurora.radiusInset, style: .continuous).fill(Aurora.bg0))
             }
         }
     }
@@ -509,7 +510,7 @@ struct ToolDetail: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Aurora.bg0))
+                .background(RoundedRectangle(cornerRadius: Aurora.radiusInset, style: .continuous).fill(Aurora.bg0))
         }
     }
 }
@@ -522,9 +523,9 @@ struct DiffView: View {
     @State private var width: CGFloat = 0
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Aurora.radiusInset, style: .continuous)
         ScrollView(.horizontal) {
-            VStack(alignment: .leading, spacing: 0) {
+            WidestRows(minWidth: width) {
                 ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                     Text(verbatim: Self.sign(line.kind) + line.text)
                         .font(AuroraFont.mono(11.5))
@@ -532,7 +533,7 @@ struct DiffView: View {
                         .lineLimit(1)
                         .fixedSize()
                         .padding(.horizontal, 10)
-                        .frame(minWidth: width, maxWidth: .infinity, minHeight: 19, alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: 19, alignment: .leading)
                         .background(Self.wash(line.kind))
                 }
             }
@@ -540,6 +541,7 @@ struct DiffView: View {
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .modifier(SidewaysFade())
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background(shape.fill(Aurora.bg0))
         .clipShape(shape)
@@ -711,12 +713,14 @@ struct TodosCard: View {
 struct CompactDivider: View {
     var body: some View {
         HStack(spacing: 10) {
-            Rectangle().fill(Aurora.lineSoft).frame(height: 1)
+            Rectangle().fill(Aurora.lineSoft).frame(minWidth: 12, maxHeight: 1)
             Text("Conversation compacted")
                 .font(AuroraFont.ui(12.5, .medium, relativeTo: .footnote))
                 .foregroundStyle(Aurora.text4)
-                .fixedSize()
-            Rectangle().fill(Aurora.lineSoft).frame(height: 1)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
+            Rectangle().fill(Aurora.lineSoft).frame(minWidth: 12, maxHeight: 1)
         }
         .padding(.vertical, 4)
     }
@@ -746,6 +750,8 @@ struct TopRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityIdentifier("conversation-top")
+        // Nothing to read until the older page is on its way.
+        .accessibilityHidden(top == .more)
     }
 
     private var label: String {
@@ -769,7 +775,7 @@ struct WorkingLine: View {
             let elapsed = since.map { max(0, Int(context.date.timeIntervalSince1970 - $0 / 1000)) }
             HStack(spacing: 8) {
                 Image(systemName: "sparkle")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(AuroraFont.ui(13, .semibold, relativeTo: .subheadline))
                     .foregroundStyle(Aurora.working)
                 Text(verbatim: what)
                     .font(AuroraFont.ui(13.5, relativeTo: .subheadline))
@@ -784,12 +790,22 @@ struct WorkingLine: View {
             }
             .frame(minHeight: 22)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(elapsed.map { "\(what), \(Self.spoken($0))" } ?? what)
+            .accessibilityLabel(Self.label(detail: detail, elapsed: elapsed))
             .accessibilityIdentifier("working-line")
         }
     }
 
-    private var what: String { detail.flatMap { $0.isEmpty ? nil : $0 } ?? "Working" }
+    private var what: String { Self.what(detail) }
+
+    /// The session's detail, else "Working".
+    static func what(_ detail: String?) -> String {
+        detail.flatMap { $0.isEmpty ? nil : $0 } ?? "Working"
+    }
+
+    /// "Edit README.md, 1 minute 12 seconds"; without a time, the words alone.
+    static func label(detail: String?, elapsed: Int?) -> String {
+        elapsed.map { "\(what(detail)), \(spoken($0))" } ?? what(detail)
+    }
 
     /// "12s", "1m 12s", "1h 3m".
     static func short(_ seconds: Int) -> String {

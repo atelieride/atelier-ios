@@ -69,6 +69,12 @@ public final class FakeHost {
         public var olderPageLag: Duration = .milliseconds(600)
         /// How long after a prompt's `ok` the transcript has its entry, so a phone shows it pending a moment.
         public var promptLag: Duration = .milliseconds(300)
+        /// This long after s-refactor's conversation is first followed, another one replaces it, as `/clear` on the
+        /// computer does. Nil: never.
+        public var startOverAfter: Duration?
+        /// The network drops while the first older page asked for is on its way: the page never comes, the link ends
+        /// as a lost connection does, and the phone connects again by itself.
+        public var dropOnOlderPage = false
         public init() {}
 
         public enum Script: String, Sendable {
@@ -100,6 +106,10 @@ public final class FakeHost {
     public let log = FakeHostLog()
     /// Each Claude session's conversation.
     var chats: [String: FakeChat] = [:]
+    /// `startOverAfter` is counting down, or has replaced s-refactor's conversation already.
+    var startOverScheduled = false
+    /// `dropOnOlderPage` has dropped its link already.
+    var droppedOnOlderPage = false
     /// The last number given to each kind of request's `ask` ("a-plan-1"…).
     var askCounts: [String: Int] = [:]
     /// The wait the "Mac" really has for a session whose row hasn't caught up with it yet.
@@ -990,6 +1000,11 @@ public final class FakeHostLink: HostLink {
             return
         }
         continuation.yield(.message(message))
+    }
+
+    /// The network drops: the link ends as a lost connection does.
+    func drop() {
+        finish(.network("The network dropped"))
     }
 
     private func finish(_ closure: LinkClosure) {

@@ -300,6 +300,21 @@ enum FakeConversation {
         return t.entries
     }
 
+    /// s-refactor's conversation after a `/clear` on the computer (`startOverAfter`): a new one, 60 entries long
+    /// (longer than the screen), ending in Claude's answer.
+    static func startedOver(now: Double) -> [Entry] {
+        var t = Transcript(start: now - 30 * minute, step: minute / 2)
+        t.add(.prompt("List the sidebar's components."))
+        let parts = ["SidebarList", "SidebarRow", "SidebarSection", "SidebarHeader", "SidebarFooter"]
+        for index in 0..<29 {
+            let part = parts[index % parts.count]
+            t.add(.tool(ToolCall(tool: "Read", target: "src/sidebar/\(part).tsx", status: .ok, summary: "40 lines")))
+            t.add(.reply("`\(part)` is one of them."))
+        }
+        t.add(.reply("Five: `SidebarList`, `SidebarRow`, `SidebarSection`, `SidebarHeader` and `SidebarFooter`."))
+        return t.entries
+    }
+
     /// A resumed session: the prompt it ended on, and Claude's last reply.
     static func resumed(title: String, now: Double) -> [Entry] {
         var t = Transcript(start: now - 2 * minute, step: minute)
@@ -697,6 +712,10 @@ extension FakeHost {
         guard let before else {
             link.following.insert(id)
             let page = chat.page(before: nil)
+            if let delay = options.startOverAfter, id == "s-refactor", !startOverScheduled {
+                startOverScheduled = true
+                after(delay, id) { host, chat in host.startOver(id, chat) }
+            }
             return link.deliver(Self.json(FakeConversation.chat(id: id, key: chat.key, entries: page.entries, rid: rid,
                                                                 start: page.start, pending: chat.pending)))
         }
@@ -704,10 +723,25 @@ extension FakeHost {
         Task { [weak self, weak link] in
             try? await Task.sleep(for: lag)
             guard let self, let link, let chat = self.chats[id] else { return }
+            if self.options.dropOnOlderPage, !self.droppedOnOlderPage {
+                self.droppedOnOlderPage = true
+                return link.drop()
+            }
             let page = chat.page(before: before)
             link.deliver(Self.json(FakeConversation.chat(id: id, key: chat.key, entries: page.entries, rid: rid,
                                                          start: page.start)))
         }
+    }
+
+    /// Another conversation replaces the one shown, as `/clear` on the computer does: a new key and its own entries,
+    /// to every link following the session.
+    private func startOver(_ id: String, _ chat: FakeChat) {
+        let now = Date().timeIntervalSince1970 * 1000
+        let fresh = FakeChat(key: chat.key + "-2", entries: FakeConversation.startedOver(now: now),
+                             readTarget: chat.readTarget)
+        chats[id] = fresh
+        let json = Self.json(FakeConversation.chat(id: id, key: fresh.key, entries: fresh.entries, start: true))
+        for link in followers(of: id) { link.deliver(json) }
     }
 
     /// Entries added or changed, to every link following the session.
