@@ -337,3 +337,81 @@ wore Aurora and a terminal of its own.
 - Not inherited: the interface size and Reduce Motion (iOS's own settings), project colors (already the computer's).
 - The fake host sends Atelier's real look (`FakeLook`, from the vector file) wearing `-FakeHostTheme` (Aurora by
   default) with the phone's own terminal, so the screens the other tests know stay as they were.
+
+## v1.5: Claude sessions as a conversation
+
+Asked by the product owner: a Claude Code session on the phone was only a mirror of the computer's terminal, hard to
+read and to answer on a small screen.
+
+### Goals
+
+- **A Claude session opens as a conversation**: a native list of what was said (prompts, replies, tool calls, todos,
+  interruptions), live, with Markdown drawn as text, and a composer to write to Claude and a Stop button while it works.
+- **Claude Code's own dialogs become cards**: a permission, a plan, one or several questions, a menu, the folder trust.
+  Each is answered from the phone, or left for the terminal when it can't be read.
+- **The computer's terminal never moves or resizes** because the phone looks at a conversation. ··· › Open Terminal
+  keeps today's mirror, opened fitted to the iPhone.
+- **Conversation or Terminal style**, a Settings choice ("Claude sessions", Conversation by default): the same list
+  and stream, drawn either as cards and bubbles or as Claude Code's own lines.
+- Smooth on a 120 Hz screen, readable at large text sizes, with VoiceOver labels.
+
+### Non-goals
+
+- Plain terminals (shell sessions) open as before.
+- No editing or resuming of past conversations, and no search inside one.
+
+### Decisions
+
+- Protocol §6.6 gets the conversation: `follow`, `chat`, `say`, `stop`, `escape`, `dialog`, `choose` and `attach.fit`.
+  The computer reads the transcript and the screen; the phone only draws what it is sent.
+- **The list** is a `UICollectionView` (compositional layout, one estimated-height item per row, a diffable data
+  source, SwiftUI cells through `UIHostingConfiguration`) wrapped for SwiftUI: UIKit's own scroll physics and a
+  predictable offset for paging and for sticking to the bottom.
+- **Updates wait while the list is dragged or gliding** and apply the moment it stops. An older page keeps the reader's
+  place by anchoring the first visible row; older pages load within 600 pt of the top.
+- **Navigation:** a Claude session opens a screen that picks the conversation, or the terminal when the computer's
+  Atelier is older than conversations (one quiet line says "The conversation needs a newer Atelier on the computer.";
+  the connection remembers per Atelier version). Open Terminal pushes the terminal over the conversation, which keeps
+  following underneath. It is always fitted: it takes the computer's size, and the phone never asks for another.
+- **The header's second line is the session's detail**, as the session bar says it; the list's last row says "Working"
+  (or the detail when there is one) with the time since the last prompt.
+- **Tool rows** of consecutive tool entries draw as one card, folded by default, a tap unfolds the detail. Code blocks
+  longer than 30 lines fold to 30 with "Show all N lines"; code and tables scroll sideways.
+- **`interrupted`** draws "Interrupted · What should Claude do instead?" under the entry; **`feedback`** draws under the
+  rejected tool, visible without unfolding: "You said: …".
+- **The composer's pending prompt:** a prompt shows as sending, then sent, and goes away when a prompt entry with the
+  same text (trimmed, whitespace collapsed) arrives after it. A refusal gives the text back, except the one that leaves
+  it on the computer, which a notice above the bottom area says until dismissed or the next send.
+- **A card takes the composer's place.** A field or an amend arms the composer again with a placeholder (the field's
+  label; for an amend, "<label>, and tell Claude what to do differently") and a chip to cancel. After an answer the
+  phone re-reads the dialog every 500 ms, up to 6 times, until the question differs, then shows what it read.
+- **A refusal shows once, in the card** where the person is looking, not also in the composer.
+- **A permission or a plan answered from a phone shows no card until the request changes**: the computer says "This
+  request was answered already" to a second answer, so a card that came back for the same request would only fail.
+  Between the pages of a question the card stays and is dimmed until the next page.
+- **Dialogs the phone can't read** (cut off above a long diff, an unknown screen) get "Answer in the terminal", which
+  opens the fitted terminal.
+- **Terminal style's "Esc to cancel"** chooses the permission's `amend` option without text (its digit rejects as Esc
+  does; `escape` is refused outside menus); **"Tab to amend"** arms that option's text. Both show only on a permission
+  with an `amend` option.
+- **Terminal style's result lines** are built on the phone from the tool and its summary, as Claude Code words them:
+  Read "N lines" becomes "Read N lines"; Write "Wrote N lines"; Edit and MultiEdit "+A −R" "Updated with A additions
+  and R removals"; Grep and Glob "Found N …"; Bash with a `detail` its first line plus "… +K lines" when longer;
+  anything else, and every error, the summary verbatim. Edit is named "Update" in this style. Conversation style
+  shows the summary as sent.
+- **The style** is stored under `claudeSessionStyle` (`conversation` or `terminal`) and read by Settings and the
+  screen, so a change applies to screens already open.
+- **Cards sit on `Aurora.bgFloat`** with the material, like the app's other floating surfaces.
+- **Fake host:** `s-refactor` has a 160-entry conversation of every kind ending in its Bash permission; `s-question`
+  asks two questions, then the review page; `s-migrate`'s dialog can't be read; a Claude session started in `notes`
+  waits on the folder trust dialog; in an idle session a prompt containing "steps" leads to a plan approval, one
+  containing "database" is refused as "Claude asked something meanwhile…" and starts a permission, one starting with
+  "/" opens a menu. Switches: `-FakeHostOldAtelier YES`, `-FakeHostProbe YES`, `-FakeHostClaudeLag <s>`,
+  `-ClaudeSessionStyle terminal`. UI tests of a Claude session's terminal launch with `-FakeHostOldAtelier YES`.
+
+### Checked on a device
+
+Only a real iPhone can confirm this. Unchecked until the product owner ticks it with the TestFlight build.
+
+- [ ] A long session (hundreds of entries) scrolls at 120 Hz, flicked and dragged, with no hitches in Instruments'
+      Hitches template.
