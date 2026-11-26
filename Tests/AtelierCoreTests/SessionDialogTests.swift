@@ -7,7 +7,8 @@ import Testing
 struct SessionDialogTests {
     typealias Shown = ConversationStreamTests.Shown
 
-    static let timing = DialogTiming(reread: .milliseconds(10), rereadTries: 2, afterCommand: .milliseconds(10))
+    static let timing = DialogTiming(reread: .milliseconds(10), rereadTries: 2, afterCommand: .milliseconds(10),
+                                     missingAfter: .milliseconds(150))
 
     /// Claude Code's Bash permission as the computer reads it: option 3 takes text, option 4 can be amended.
     static let bash = DialogScreen(

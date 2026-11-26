@@ -1277,6 +1277,33 @@ final class AtelierUITests: AtelierUITestCase {
         waitUntil({ !notice.exists }, "the notice stayed after its ×")
     }
 
+    /// Claude finished, and the prompt sent from here never came into the conversation (the fake's transcript never
+    /// writes a prompt about untracked files): its "sent" bubble gives way to a notice saying so, which × closes; the
+    /// composer keeps working.
+    func testAPromptThatNeverShowsSaysSo() {
+        openSessions(extra: ["-SteadyCaret", "YES"])
+        openConversation("s-polish")
+        waitFor(element("entry-4"), timeout: 10)
+        let typed = "Stage the untracked changes"
+        send(typed)
+        let pending = element("pending-prompt")
+        waitFor(pending, timeout: 5)
+        let notice = element("missing-prompt")
+        waitFor(notice, timeout: 15)
+        XCTAssertFalse(pending.exists, "the prompt still shows as sent")
+        XCTAssertTrue(app.staticTexts["This message didn't show up in the conversation."].exists, "the notice says nothing")
+        XCTAssertTrue(app.staticTexts[typed].exists, "the notice doesn't say which message")
+        XCTAssertFalse(element("entry-5").exists, "the prompt's entry came")
+        shot("51c-missing-prompt")
+        XCTAssertTrue(notice.exists && !pending.exists, "the shot came after the notice")
+        element("missing-prompt-dismiss").tap()
+        waitUntil({ !notice.exists }, "the notice stayed after its ×")
+        send("Add a test")
+        let prompt = element("entry-5")
+        waitFor(prompt, timeout: 10)
+        XCTAssertEqual(prompt.label, "You: Add a test")
+    }
+
     // MARK: The cards
 
     /// The field has the keyboard's focus.

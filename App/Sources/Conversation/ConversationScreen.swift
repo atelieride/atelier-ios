@@ -161,11 +161,13 @@ struct ConversationScreen: View {
 
     private var list: some View {
         let entries = stream.entries
-        let rows = ConversationRows.make(entries: entries, pending: stream.pendingPrompts,
+        // A prompt Claude finished without leaves the list for a notice above the composer.
+        let pending = stream.waitingPrompts
+        let rows = ConversationRows.make(entries: entries, pending: pending,
                                          reachedStart: stream.reachedStart, loadingOlder: stream.loadingOlder,
                                          startedOver: stream.startedOver, working: session.state == .running)
-        let content = RowContent.make(rows: rows, entries: entries, pending: stream.pendingPrompts,
-                                      waitingFor: waitingFor, detail: session.detail)
+        let content = RowContent.make(rows: rows, entries: entries, pending: pending, waitingFor: waitingFor,
+                                      detail: session.detail, since: stream.workingSince)
         // Read here, so the list hears the stream come back after a dropped link: nothing it shows changes then.
         let olderReachable = stream.phase == .live && connection.status == .online
         return ConversationList(rows: rows, content: content, style: style, state: viewState,
@@ -185,15 +187,21 @@ struct ConversationScreen: View {
     // MARK: The bottom
 
     /// The composer, or in its place the card of what Claude Code asks (its title row above the composer while an
-    /// option of it takes the text); above them what became of a prompt that found Claude asking something.
+    /// option of it takes the text); above them what became of a prompt that never came into the conversation, or
+    /// found Claude asking something.
     private var bottom: some View {
         let dialog = stream.dialog
         let rises: AnyTransition = reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity)
+        let notices: AnyTransition = reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity)
         return VStack(spacing: 0) {
+            ForEach(stream.missingPrompts) { prompt in
+                MissingPromptNotice(prompt: prompt, dismiss: { stream.dismissMissing(prompt.id) })
+                    .transition(notices)
+            }
             if stream.leftOnComputer != nil {
                 LeftOnComputerNotice(openTerminal: { router.openLiveTerminal() },
                                      dismiss: { stream.dismissLeftOnComputer() })
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    .transition(notices)
             }
             switch dialog.card {
             case .answer(let screen):
@@ -222,6 +230,7 @@ struct ConversationScreen: View {
             }
         }
         .animation(reduceMotion ? nil : Aurora.medium, value: stream.leftOnComputer)
+        .animation(reduceMotion ? nil : Aurora.medium, value: stream.missingPrompts)
         .animation(reduceMotion ? nil : Aurora.medium, value: dialog.card)
         .animation(reduceMotion ? nil : Aurora.medium, value: dialog.field)
     }

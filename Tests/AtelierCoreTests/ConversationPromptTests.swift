@@ -80,6 +80,102 @@ struct ConversationPromptTests {
         #expect(await eventually { shown.stream.pendingPrompts.isEmpty })
     }
 
+    /// Says `text` and lets the computer take it.
+    static func said(_ shown: Shown, _ text: String, number: Int) async throws {
+        let (task, rid) = try await startSay(shown, text, number: number)
+        shown.link.host(.ok(rid: rid))
+        try await task.value
+    }
+
+    @Test("an entry with other words is the oldest prompt's, as when the computer redacts a secret; same words first")
+    func anEntryWithOtherWords() async throws {
+        let shown = try await Self.shown()
+        try await Self.said(shown, "Use the key sk-ant-api03-abcdef", number: 1)
+        try await Self.said(shown, "Then run the tests", number: 2)
+        // The entry with a prompt's own words is that prompt's, even when an older one waits.
+        shown.link.host(.chat(Self.prompt(3, "Then run the tests")))
+        #expect(await eventually { shown.stream.pendingPrompts.map(\.text) == ["Use the key sk-ant-api03-abcdef"] })
+        // The secret redacted: no prompt has those words, so the entry is the oldest one's.
+        shown.link.host(.chat(Self.prompt(4, "Use the key [REDACTED]")))
+        #expect(await eventually { shown.stream.pendingPrompts.isEmpty })
+    }
+
+    @Test("prompts Claude Code joins into one entry are all in it")
+    func joinedPrompts() async throws {
+        let shown = try await Self.shown()
+        try await Self.said(shown, "Add a test", number: 1)
+        try await Self.said(shown, "Then  run it", number: 2)
+        try await Self.said(shown, "And commit", number: 3)
+        shown.link.host(.chat(Self.prompt(3, "Add a test\nThen run it")))
+        #expect(await eventually { shown.stream.pendingPrompts.map(\.text) == ["And commit"] })
+    }
+
+    @Test("once Claude has finished, a prompt whose entry never came says so in its place, until dismissed")
+    func aPromptWhoseEntryNeverCame() async throws {
+        let shown = try await SessionDialogTests.shown()
+        let (link, stream) = (shown.link, shown.stream)
+        link.host(SessionDialogTests.state(Self.session(.idle)))
+        try await ConversationStreamTests.settle(shown.connection, link)
+        try await Self.said(shown, "Add a test", number: 1)
+        link.host(SessionDialogTests.state(Self.session(.running)))
+        // Working, Claude may take it any time: it waits as sent, past the time a finished turn gives it.
+        try await Task.sleep(for: SessionDialogTests.timing.missingAfter * 3)
+        #expect(stream.pendingPrompts.map(\.state) == [.sent])
+        // Between two turns (Claude takes a prompt queued meanwhile) the session is done a moment: still sent.
+        link.host(SessionDialogTests.state(Self.session(.done)))
+        link.host(SessionDialogTests.state(Self.session(.running)))
+        try await Task.sleep(for: SessionDialogTests.timing.missingAfter * 3)
+        #expect(stream.pendingPrompts.map(\.state) == [.sent])
+
+        // Done for good, without its entry: no longer shown as sent, but as a notice, however often states come
+        // meanwhile (any session's change sends one).
+        var states = 0
+        while stream.pendingPrompts.first?.state != .missing, states < 40 {
+            link.host(SessionDialogTests.state(Self.session(.done)))
+            states += 1
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        #expect(stream.pendingPrompts.map(\.state) == [.missing])
+        #expect(stream.waitingPrompts.isEmpty)
+        #expect(stream.missingPrompts.map(\.text) == ["Add a test"])
+        let missing = try #require(stream.missingPrompts.first)
+        stream.dismissMissing(missing.id)
+        #expect(stream.pendingPrompts.isEmpty)
+
+        // One whose entry comes after all goes too; and a prompt said once Claude is done is given the same time.
+        try await Self.said(shown, "Run it", number: 2)
+        #expect(await eventually { stream.missingPrompts.map(\.text) == ["Run it"] })
+        link.host(.chat(Self.prompt(3, "Run it")))
+        #expect(await eventually { stream.pendingPrompts.isEmpty })
+    }
+
+    @Test("while a prompt said here starts Claude's work, the working line counts from when it was said")
+    func theWorkingLineCountsFromThePromptSaidHere() async throws {
+        let earlier = Entry(n: 1, at: 1_000, .prompt("Earlier"))
+        let shown = try await ConversationStreamTests.shown([earlier, Entry(n: 2, .reply("r2"))])
+        let (link, stream) = (shown.link, shown.stream)
+        link.host(SessionDialogTests.state(Self.session(.idle)))
+        try await ConversationStreamTests.settle(shown.connection, link)
+        #expect(stream.workingSince == 1_000)
+        let before = Date().timeIntervalSince1970 * 1000
+        try await Self.said(shown, "Add a test", number: 1)
+        link.host(SessionDialogTests.state(Self.session(.running)))
+        let after = Date().timeIntervalSince1970 * 1000
+        let since = try #require(stream.workingSince)
+        #expect(since >= before && since <= after, "\(since) not between \(before) and \(after)")
+        // A prompt said while Claude works waits its turn: the line still counts from the one that started it.
+        try await Self.said(shown, "Then commit", number: 2)
+        #expect(stream.workingSince == since)
+        // Its entry in, the line counts from the transcript's time.
+        link.host(.chat(ChatUpdate(id: "t1", conversation: "c1", entries: [Entry(n: 3, at: 5_000, .prompt("Add a test"))])))
+        #expect(await eventually { stream.pendingPrompts.map(\.text) == ["Then commit"] })
+        #expect(stream.workingSince == 5_000)
+    }
+
+    static func session(_ state: SessionState) -> Session {
+        Session(id: "t1", project: "p1", title: "Refactor", claude: true, state: state, createdAt: 1)
+    }
+
     @Test("a slash command is a prompt too")
     func aSlashCommandIsAPromptToo() async throws {
         let shown = try await Self.shown()

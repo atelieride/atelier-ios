@@ -8,15 +8,14 @@ enum RowContent: Hashable {
     case entry(Entry, place: GroupPlace, waiting: Bool)
     case pending(PendingPrompt)
     case top(ConversationRow.Top)
-    /// While Claude works. `since`: the last prompt's time, in milliseconds since 1970; `detail`: what Claude is
-    /// doing, as the session says it ("Edit README.md").
+    /// While Claude works. `since`: when the work began (`ConversationStream.workingSince`), in milliseconds since
+    /// 1970; `detail`: what Claude is doing, as the session says it ("Edit README.md").
     case working(since: Double?, detail: String?)
 
     /// What each of `rows` draws, by its id. `waitingFor`: the entry the card at the bottom is about.
     static func make(rows: [ConversationRow], entries: [Entry], pending: [PendingPrompt], waitingFor: Int?,
-                     detail: String?) -> [String: RowContent] {
+                     detail: String?, since: Double?) -> [String: RowContent] {
         let places = ConversationRows.places(entries)
-        let since = entries.last { if case .prompt = $0.body { true } else { false } }?.at
         var content: [String: RowContent] = [:]
         content.reserveCapacity(rows.count)
         for entry in entries {

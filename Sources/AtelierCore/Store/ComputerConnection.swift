@@ -299,9 +299,9 @@ public final class ComputerConnection: Identifiable {
             hasState = true
             hasFreshState = true
             if statePeriod != onlinePeriod { statePeriod = onlinePeriod }
-            // Each conversation's dialog follows its session's waits.
+            // Each conversation follows its session: its dialog the waits, its prompts whether Claude is done.
             for stream in conversations.values {
-                stream.dialog.sessionChanged(sessions.first { $0.id == stream.id })
+                stream.sessionChanged(sessions.first { $0.id == stream.id })
             }
         case .layout(let project, let layout):
             layouts[project] = layout
@@ -675,7 +675,7 @@ public final class ComputerConnection: Identifiable {
         let stream = ConversationStream(id: id, connection: self)
         conversations[id] = stream
         // The session may wait already: its dialog is read once the conversation shows.
-        stream.dialog.sessionChanged(sessions.first { $0.id == id })
+        stream.sessionChanged(sessions.first { $0.id == id })
         followIfPossible(stream)
         return stream
     }

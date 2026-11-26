@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// How the phone paces its reads of a session's dialog.
+/// How the phone paces what it waits for in a conversation: the reads of a session's dialog, and a prompt's entry.
 public struct DialogTiming: Sendable, Equatable {
     /// The wait between two reads after an answer, while the computer still shows the page answered.
     public var reread: Duration = .milliseconds(500)
@@ -9,12 +9,16 @@ public struct DialogTiming: Sendable, Equatable {
     public var rereadTries = 6
     /// The wait after a slash command went, for the screen it opens to be drawn.
     public var afterCommand: Duration = .milliseconds(800)
+    /// How long Claude is done before a prompt sent from here whose entry hasn't come is said not to be in the
+    /// conversation: Claude Code takes a prompt queued meanwhile as a turn ends, within this.
+    public var missingAfter: Duration = .seconds(3)
 
     public init(reread: Duration = .milliseconds(500), rereadTries: Int = 6,
-                afterCommand: Duration = .milliseconds(800)) {
+                afterCommand: Duration = .milliseconds(800), missingAfter: Duration = .seconds(3)) {
         self.reread = reread
         self.rereadTries = rereadTries
         self.afterCommand = afterCommand
+        self.missingAfter = missingAfter
     }
 
     /// The wait before a read the computer was too busy for, or didn't answer, goes again: as long as an answer's

@@ -8,6 +8,8 @@ public struct PendingPrompt: Sendable, Hashable, Identifiable {
         case sending
         /// The computer typed it into Claude's prompt; its transcript entry is awaited.
         case sent
+        /// Claude finished and no entry of the transcript was this prompt: a notice says so, until dismissed.
+        case missing
     }
 
     public let id: UUID
@@ -15,15 +17,28 @@ public struct PendingPrompt: Sendable, Hashable, Identifiable {
     public internal(set) var state: State
     /// A slash command: Claude may answer with a screen of its own rather than a reply.
     public let isCommand: Bool
-    /// The last entry `n` shown when it was said: only a prompt entry after it can be this prompt's.
+    /// When it was said, in milliseconds since 1970.
+    public let saidAt: Double
+    /// Claude wasn't working when it was said: this prompt starts its work.
+    public let startsWork: Bool
+    /// The last entry `n` shown when it was said (0: none): only a prompt entry after it can be this prompt's. Nil
+    /// for one still on its way when another conversation replaced the one shown: only its own words confirm it.
     var after: Int?
 
-    init(text: String, isCommand: Bool, after: Int?) {
+    init(text: String, isCommand: Bool, after: Int?, saidAt: Double = Date().timeIntervalSince1970 * 1000,
+         startsWork: Bool = false) {
         self.id = UUID()
         self.text = text
         self.state = .sending
         self.isCommand = isCommand
+        self.saidAt = saidAt
+        self.startsWork = startsWork
         self.after = after
+    }
+
+    /// Entry `n` came after this prompt was said; with `anyWords`, only where that is known.
+    func precedes(_ n: Int, anyWords: Bool) -> Bool {
+        after.map { n > $0 } ?? !anyWords
     }
 }
 
@@ -79,8 +94,12 @@ public final class ConversationStream: Identifiable {
     /// What is shown replaced another conversation shown here before (`/clear`, a resume in place, a rewind).
     public private(set) var startedOver = false
 
-    /// Prompts said here and not yet in the transcript, oldest first.
+    /// Prompts said here and not yet in the transcript, oldest first; those Claude finished without among them.
     public private(set) var pendingPrompts: [PendingPrompt] = []
+    /// The prompts still on their way into the transcript, shown in the conversation.
+    public var waitingPrompts: [PendingPrompt] { pendingPrompts.filter { $0.state != .missing } }
+    /// The prompts Claude finished without: each says so above the composer.
+    public var missingPrompts: [PendingPrompt] { pendingPrompts.filter { $0.state == .missing } }
     /// The message of a `say` whose text waits unsent in Claude's prompt on the computer; the next `say` clears it.
     public private(set) var leftOnComputer: String?
     /// Entries that already confirmed a pending prompt: a change to one of them confirms no other.
@@ -91,6 +110,14 @@ public final class ConversationStream: Identifiable {
     @ObservationIgnored private weak var connection: ComputerConnection?
     /// Whether the computer sent this stream a `chat` on the current link, so it follows the session there.
     @ObservationIgnored private(set) var hearsChats = false
+    /// Claude works on the session (it runs, waits for an answer, or is starting): a prompt sent may still come.
+    @ObservationIgnored private var claudeWorks = false
+    /// The session is listed and Claude doesn't work: done, idle, stopped.
+    @ObservationIgnored private var claudeDone = false
+    /// Counts down to the prompts still sent becoming missing, while Claude is done.
+    @ObservationIgnored private var missingCheck: Task<Void, Never>?
+    @ObservationIgnored private let missingAfter: Duration
+
     /// The `rid` of the stream's own follow for its newest page: once that page is in, the computer answers it again
     /// if it can no longer read the conversation.
     @ObservationIgnored private(set) var followRid: Int?
@@ -102,6 +129,7 @@ public final class ConversationStream: Identifiable {
         self.id = id
         self.connection = connection
         dialog = SessionDialog(id: id, connection: connection, timing: connection.dialogTiming)
+        missingAfter = connection.dialogTiming.missingAfter
     }
 
     public func entry(_ n: Int) -> Entry? {
@@ -129,7 +157,8 @@ public final class ConversationStream: Identifiable {
         guard text.utf8.count <= DeviceMessage.sayLimitBytes else { throw SayError.tooLong }
         guard let connection else { throw RequestError.notConnected }
         leftOnComputer = nil
-        let pending = PendingPrompt(text: text, isCommand: text.hasPrefix("/"), after: entries.last?.n)
+        let pending = PendingPrompt(text: text, isCommand: text.hasPrefix("/"), after: entries.last?.n ?? 0,
+                                    startsWork: !claudeWorks)
         pendingPrompts.append(pending)
         do {
             try await connection.say(id, text: text)
@@ -148,6 +177,7 @@ public final class ConversationStream: Identifiable {
         // Its entry may have arrived before the answer, and confirmed it already.
         if let index = pendingPrompts.firstIndex(where: { $0.id == pending.id }) {
             pendingPrompts[index].state = .sent
+            checkMissing()
         }
         // A slash command may open a screen of its own (a menu) rather than get a reply.
         if pending.isCommand { dialog.commandSent() }
@@ -163,7 +193,30 @@ public final class ConversationStream: Identifiable {
         leftOnComputer = nil
     }
 
+    /// Closes the notice of a prompt Claude finished without.
+    public func dismissMissing(_ id: UUID) {
+        pendingPrompts.removeAll { $0.id == id && $0.state == .missing }
+    }
+
+    /// When Claude's work began, for the working line: the prompt said here that started it while its entry is on
+    /// its way, else the last prompt in the transcript.
+    public var workingSince: Double? {
+        if let prompt = pendingPrompts.first(where: { $0.startsWork && $0.state != .missing }) { return prompt.saidAt }
+        return entries.last { if case .prompt = $0.body { true } else { false } }?.at
+    }
+
     // MARK: From the connection
+
+    /// The session as the computer's latest `state` lists it; nil when it isn't listed. A `state` comes whenever any
+    /// session changes: the countdown to missing prompts starts again only when Claude starts or stops working.
+    func sessionChanged(_ session: Session?) {
+        dialog.sessionChanged(session)
+        claudeWorks = session.map { $0.state == .running || $0.state == .waiting || $0.starting } ?? false
+        let done = session != nil && !claudeWorks
+        guard done != claudeDone else { return }
+        claudeDone = done
+        checkMissing()
+    }
 
     func following(rid: Int) {
         followRid = rid
@@ -280,6 +333,10 @@ public final class ConversationStream: Identifiable {
     func connectionLost() {
         hearsChats = false
         loadingOlder = false
+        // What Claude does is known again with the next state.
+        claudeDone = false
+        missingCheck?.cancel()
+        missingCheck = nil
         if phase == .loading || phase == .live { phase = .waiting }
         dialog.connectionLost()
     }
@@ -288,7 +345,27 @@ public final class ConversationStream: Identifiable {
         connection = nil
         hearsChats = false
         loadingOlder = false
+        missingCheck?.cancel()
+        missingCheck = nil
         dialog.closed()
+    }
+
+    /// While Claude is done, the prompts sent whose entry hasn't come become missing after a moment, unless Claude
+    /// starts working meanwhile (it takes a prompt queued while it worked as soon as a turn ends). Begun again at
+    /// each change.
+    private func checkMissing() {
+        missingCheck?.cancel()
+        missingCheck = nil
+        guard claudeDone, pendingPrompts.contains(where: { $0.state == .sent }) else { return }
+        let wait = missingAfter
+        missingCheck = Task { [weak self] in
+            try? await Task.sleep(for: wait)
+            guard !Task.isCancelled, let self, self.claudeDone else { return }
+            self.missingCheck = nil
+            for index in self.pendingPrompts.indices where self.pendingPrompts[index].state == .sent {
+                self.pendingPrompts[index].state = .missing
+            }
+        }
     }
 
     // MARK: Entries by n
@@ -334,16 +411,25 @@ public final class ConversationStream: Identifiable {
         confirmPending(by: incoming)
     }
 
-    /// A prompt entry after the last one shown when a prompt was said, with the same words, is that prompt.
+    /// A prompt entry newer than the last entry shown when a prompt was said is that prompt's: the one with its words
+    /// first (one Claude finished without too, its entry late); else the oldest still on its way, whatever its words
+    /// (the computer redacted a secret, or cut a long prompt short), with every other whose words are in the entry
+    /// (Claude Code joined prompts queued while it worked).
     private func confirmPending(by incoming: [Entry]) {
         guard !pendingPrompts.isEmpty else { return }
         for entry in incoming {
             guard case .prompt(let text) = entry.body, !confirming.contains(entry.n) else { continue }
             let words = Self.normalized(text)
-            guard let index = pendingPrompts.firstIndex(where: {
-                Self.normalized($0.text) == words && $0.after.map { entry.n > $0 } ?? true
-            }) else { continue }
-            pendingPrompts.remove(at: index)
+            if let index = pendingPrompts.firstIndex(where: {
+                Self.normalized($0.text) == words && $0.precedes(entry.n, anyWords: false)
+            }) {
+                pendingPrompts.remove(at: index)
+            } else {
+                let waiting = pendingPrompts.filter { $0.state != .missing && $0.precedes(entry.n, anyWords: true) }
+                guard let oldest = waiting.first else { continue }
+                let joined = waiting.dropFirst().filter { words.contains(Self.normalized($0.text)) }.map(\.id)
+                pendingPrompts.removeAll { $0.id == oldest.id || joined.contains($0.id) }
+            }
             confirming.insert(entry.n)
         }
     }

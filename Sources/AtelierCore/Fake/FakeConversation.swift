@@ -809,6 +809,14 @@ extension FakeHost {
     /// Claude takes a prompt: a slash command opens its menu, a prompt about steps gets a plan, any other a Read and a
     /// reply. The transcript writes the prompt's entry `promptLag` after the Enter (or on `promptSignal`).
     private func take(_ text: String, in id: String, _ chat: FakeChat) {
+        if text.lowercased().contains("untracked") {
+            // Claude works a moment and stops, and the transcript never has this prompt: as when Claude Code puts a
+            // prompt queued behind an Esc back into its input.
+            chat.turn += 1
+            let turn = chat.turn
+            update(id) { $0.startWorking("Thinking") }
+            return after(options.claudeLag, id, turn: turn) { host, chat in host.finishWork(id, chat) }
+        }
         let command = text.hasPrefix("/")
         let plans = !command && text.lowercased().contains("steps")
         chat.due = (text: text, reads: !command && !plans)

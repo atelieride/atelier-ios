@@ -380,14 +380,20 @@ read and to answer on a small screen.
   attaches only once a `follow` says whether that version knows `fit`: the conversation's own, or one the connection
   sends to ask (and stops again). A plain attach would resize the computer's window.
 - **The header's second line is the session's detail**, as the session bar says it; the list's last row says "Working"
-  (or the detail when there is one) with the time since the last prompt.
+  (or the detail when there is one) with the time since the prompt that started the work: one sent from the phone
+  counts from when it was said, until its entry is in.
 - **Tool rows** of consecutive tool entries draw as one card, folded by default, a tap unfolds the detail. Code blocks
   longer than 30 lines fold to 30 with "Show all N lines"; code and tables scroll sideways.
 - **`interrupted`** draws "Interrupted · What should Claude do instead?" under the entry; **`feedback`** draws under the
   rejected tool, visible without unfolding: "You said: …".
-- **The composer's pending prompt:** a prompt shows as sending, then sent, and goes away when a prompt entry with the
-  same text (trimmed, whitespace collapsed) arrives after it, newer than the last entry shown when it was said. A refusal gives the text back, except the one that leaves
-  it on the computer, which a notice above the bottom area says until dismissed or the next send.
+- **The composer's pending prompt:** a prompt shows as sending, then sent, and goes away when its entry arrives: a
+  prompt entry newer than the last entry shown when it was said, with its words (trimmed, whitespace collapsed) first,
+  else the oldest prompt still on its way whatever the words (the computer redacts secrets and cuts long prompts
+  short), with any other whose words are in it (Claude Code joins prompts queued while it works). When Claude has
+  been done (not running, waiting or starting) for 3 s and a prompt is still sent, its bubble gives way to a notice
+  above the composer, "This message didn't show up in the conversation.", until dismissed or its entry comes after
+  all. A refusal gives the text back, except the one that leaves it on the computer, which a notice above the bottom
+  area says until dismissed or the next send.
 - **A card takes the composer's place.** A field or an amend arms the composer again with a placeholder (the field's
   label; for an amend, "<label>, and tell Claude what to do differently") and a chip to cancel. After an answer, while
   the session still waits, the phone re-reads the dialog every 500 ms, up to 6 times, until the question differs,
@@ -430,7 +436,8 @@ read and to answer on a small screen.
 - **Fake host:** `s-refactor` has a 160-entry conversation of every kind ending in its Bash permission; `s-question`
   asks two questions, then the review page; `s-migrate`'s dialog can't be answered from the phone (it has no plain
   Yes); a Claude session started in `notes` waits on the folder trust dialog; in an idle session a prompt containing
-  "steps" leads to a plan approval, one containing "database" is refused as "Claude asked something meanwhile…" and
+  "steps" leads to a plan approval, one about "untracked" files never gets its entry (Claude works a moment and
+  stops), one containing "database" is refused as "Claude asked something meanwhile…" and
   starts a permission, one starting with "/" opens a menu. Switches, among them: `-FakeHostOldAtelier YES`, `-FakeHostProbe YES`, `-FakeHostClaudeLag <ms>`,
   `-FakeHostPromptSignal <name>`, `-FakeHostStartOverAfter <ms>`, `-FakeHostDropOnOlderPage YES` and
   `-ClaudeSessionStyle terminal` (spelled apart from the setting's key: an argument named `claudeSessionStyle` would

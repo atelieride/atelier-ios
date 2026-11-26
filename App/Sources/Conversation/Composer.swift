@@ -295,10 +295,7 @@ struct LeftOnComputerNotice: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "text.bubble")
-                .font(AuroraFont.ui(15, .semibold, relativeTo: .subheadline))
-                .foregroundStyle(Aurora.waiting)
-                .accessibilityHidden(true)
+            NoticeGlyph()
             VStack(alignment: .leading, spacing: 6) {
                 Text(Self.message)
                     .font(AuroraFont.ui(14, relativeTo: .subheadline))
@@ -309,29 +306,84 @@ struct LeftOnComputerNotice: View {
                     .accessibilityIdentifier("left-on-computer-open")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Button(action: dismiss) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(Aurora.text3)
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle().inset(by: -10))
+            NoticeDismiss(id: "left-on-computer-dismiss", action: dismiss)
+        }
+        .notice(id: "left-on-computer")
+    }
+}
+
+/// A prompt sent from here that Claude finished without: its entry never came into the conversation (the text may
+/// wait in Claude's prompt on the computer). It takes the "sent" bubble's place until dismissed.
+struct MissingPromptNotice: View {
+    let prompt: PendingPrompt
+    let dismiss: () -> Void
+
+    static let message = "This message didn't show up in the conversation."
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            NoticeGlyph()
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: prompt.text)
+                    .font(AuroraFont.ui(14, .medium, relativeTo: .subheadline))
+                    .foregroundStyle(Aurora.text)
+                    .lineLimit(2)
+                Text(Self.message)
+                    .font(AuroraFont.ui(14, relativeTo: .subheadline))
+                    .foregroundStyle(Aurora.text2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .buttonStyle(NoticeButtonStyle())
-            .accessibilityLabel("Dismiss")
-            .accessibilityIdentifier("left-on-computer-dismiss")
+            .frame(maxWidth: .infinity, alignment: .leading)
+            NoticeDismiss(id: "missing-prompt-dismiss", action: dismiss)
         }
-        .padding(12)
-        .background {
-            RoundedRectangle(cornerRadius: Aurora.radiusCard, style: .continuous).fill(Aurora.bgFloat)
+        .notice(id: "missing-prompt")
+    }
+}
+
+/// A notice's mark, in the waiting colour.
+private struct NoticeGlyph: View {
+    var body: some View {
+        Image(systemName: "text.bubble")
+            .font(AuroraFont.ui(15, .semibold, relativeTo: .subheadline))
+            .foregroundStyle(Aurora.waiting)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A notice's ×, a finger's worth to tap.
+private struct NoticeDismiss: View {
+    let id: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "xmark")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(Aurora.text3)
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle().inset(by: -10))
         }
-        .overlay {
-            RoundedRectangle(cornerRadius: Aurora.radiusCard, style: .continuous)
-                .strokeBorder(Aurora.waiting.opacity(0.5), lineWidth: 1)
-        }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 8)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("left-on-computer")
+        .buttonStyle(NoticeButtonStyle())
+        .accessibilityLabel("Dismiss")
+        .accessibilityIdentifier(id)
+    }
+}
+
+private extension View {
+    /// A notice above the bottom area: a floating card with a rim in the waiting colour.
+    func notice(id: String) -> some View {
+        padding(12)
+            .background {
+                RoundedRectangle(cornerRadius: Aurora.radiusCard, style: .continuous).fill(Aurora.bgFloat)
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: Aurora.radiusCard, style: .continuous)
+                    .strokeBorder(Aurora.waiting.opacity(0.5), lineWidth: 1)
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(id)
     }
 }
 
