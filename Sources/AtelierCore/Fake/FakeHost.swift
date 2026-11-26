@@ -73,9 +73,12 @@ public final class FakeHost {
         /// `claudeLag`. Each post (`notify_post`) lets the next step go: the transcript writes the prompt's entry, then
         /// Claude replies. A UI test holds each phase on screen for as long as it looks at it.
         public var promptSignal: String?
-        /// This long after s-refactor's conversation is first followed, another one replaces it, as `/clear` on the
-        /// computer does. Nil: never.
-        public var startOverAfter: Duration?
+        /// The name of a Darwin notification: once s-refactor's conversation is followed, posting it replaces that
+        /// conversation with another, as `/clear` on the computer does. A UI test posts it once its reader is in place.
+        public var startOverSignal: String?
+        /// The name of a Darwin notification: with one, an older page of a conversation waits for it rather than
+        /// `olderPageLag`, so a UI test sees where the reader is before the page comes in.
+        public var olderPageSignal: String?
         /// How long a question's next page takes to show once a page is answered (no dialog reads meanwhile), as
         /// Claude Code takes a moment to draw it.
         public var questionGap: Duration = .zero
@@ -115,7 +118,7 @@ public final class FakeHost {
     public let log = FakeHostLog()
     /// Each Claude session's conversation.
     var chats: [String: FakeChat] = [:]
-    /// `startOverAfter` is counting down, or has replaced s-refactor's conversation already.
+    /// `startOverSignal` is awaited, or has replaced s-refactor's conversation already.
     var startOverScheduled = false
     /// `dropOnOlderPage` has dropped its link already.
     var droppedOnOlderPage = false

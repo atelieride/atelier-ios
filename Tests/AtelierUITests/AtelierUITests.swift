@@ -949,31 +949,32 @@ final class AtelierUITests: AtelierUITestCase {
     }
 
     /// An older page comes in above the reader without moving what they read, and only one: once it is in, the reader
-    /// is a page away from the top, and the page before waits until they near it.
+    /// is a page away from the top, and the page before waits until they near it. The fake holds the page until the
+    /// test has seen where the reader is.
     func testOlderPagesKeepTheReadersPlace() {
-        openSessions(extra: ["-FakeHostProbe", "YES"])
+        let signal = "dev.useatelier.ios.uitests.older-page.\(UUID().uuidString)"
+        openSessions(extra: ["-FakeHostProbe", "YES", "-FakeHostOlderPageSignal", signal])
         openConversation("s-refactor")
         waitFor(element("entry-160"), timeout: 10)
-        // Entry 121 is the oldest of the first page: nearing it asks for the page before, which comes in above while
-        // the reader scrolls up. Reading upward, older entries show only after 121 has.
+        // Entry 121 is the oldest of the first page: nearing it asks for the page before.
         let reader = element("entry-121")
         var swipes = 0
         while !isOnScreen(reader), swipes < 30 {
             conversationList.swipeDown(velocity: .slow)
             settleConversation()
             // The first page's follow, then at most one older page's.
-            XCTAssertLessThanOrEqual(probe()["follow"] ?? 0, 2,
-                                     "another older page was asked for as the first came in: \(probeLabel)")
-            let visible = visibleEntries()
-            XCTAssertFalse(visible.contains { $0 < 121 } && !visible.contains(121),
-                           "the older page moved the reader past entry 121: \(visible)")
+            XCTAssertLessThanOrEqual(probe()["follow"] ?? 0, 2, "another older page was asked for: \(probeLabel)")
             swipes += 1
         }
         XCTAssertTrue(isOnScreen(reader), "entry-121 never came into view")
+        XCTAssertEqual(probe()["follow"], 2, "the reader neared the top and no older page was asked for: \(probeLabel)")
         settleConversation()
+        XCTAssertFalse(element("entry-120").exists, "the older page came before the test let it go")
         let before = reader.frame
+        notify_post(signal)
         waitFor(element("entry-120"), timeout: 10)
         settleConversation()
+        XCTAssertTrue(isOnScreen(reader), "the older page moved the reader off entry 121: \(visibleEntries())")
         XCTAssertLessThan(abs(reader.frame.minY - before.minY), 40,
                           "the older page moved the reader: \(before.minY) → \(reader.frame.minY)")
         XCTAssertEqual(probe()["follow"], 2, "not one older page: \(probeLabel)")
@@ -1057,16 +1058,17 @@ final class AtelierUITests: AtelierUITestCase {
     /// Another conversation replaces the one read (`/clear` on the computer) while the reader is further up: the list
     /// shows the new one's newest entry, not the empty place where the old one was.
     func testAReplacedConversationShowsItsNewestEntry() {
-        // Long enough for the reader to be in place first, on a slow run too (an entry gone while the test reads it
-        // fails the test).
-        openSessions(extra: ["-FakeHostStartOverAfter", "25000"])
+        // The other conversation comes once the reader is in place, however long that took.
+        let signal = "dev.useatelier.ios.uitests.start-over.\(UUID().uuidString)"
+        openSessions(extra: ["-FakeHostStartOverSignal", signal])
         openConversation("s-refactor")
         waitFor(element("entry-160"), timeout: 10)
         scrollToEntry("entry-140")
         XCTAssertFalse(isOnScreen(element("entry-160")), "the reader is still at the bottom")
+        notify_post(signal)
         // The new conversation is longer than the screen: where the reader was lands in the middle of it.
         let newest = element("entry-60")
-        waitUntil(timeout: 40, { self.isOnScreen(newest) && newest.label.hasPrefix("Claude: Five") },
+        waitUntil(timeout: 15, { self.isOnScreen(newest) && newest.label.hasPrefix("Claude: Five") },
                   "the new conversation's newest entry isn't in view")
         // Its beginning, a screen or more above (the top row is laid out only near the screen), says it is new.
         let top = element("conversation-top")

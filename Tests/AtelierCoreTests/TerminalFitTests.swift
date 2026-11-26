@@ -75,7 +75,7 @@ struct TerminalFitTests {
 
         // A rotation or keyboard before the snapshot must not resize the computer.
         stream.setViewSize(TerminalSize(cols: 50, rows: 20))
-        try await Task.sleep(for: .milliseconds(30))
+        await Self.flushed(connection, link)
         #expect(Self.resizes(link).isEmpty)
 
         link.host(.snapshot(id: "t1", cols: 120, rows: 40, data: "hello"))
@@ -347,7 +347,7 @@ struct TerminalFitTests {
         #expect(await eventually { !Self.attaches(link).isEmpty })
 
         #expect(connection.openTerminal("t1") === stream)
-        try await Task.sleep(for: .milliseconds(30))
+        await Self.flushed(connection, link)
         #expect(Self.attaches(link).count == 1)
         #expect(stream.fit)
         #expect(!stream.ownsSize)

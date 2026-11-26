@@ -442,7 +442,8 @@ read and to answer on a small screen.
   "steps" leads to a plan approval, one about "untracked" files never gets its entry (Claude works a moment and
   stops), one containing "database" is refused as "Claude asked something meanwhile…" and
   starts a permission, one starting with "/" opens a menu. Switches, among them: `-FakeHostOldAtelier YES`, `-FakeHostProbe YES`, `-FakeHostClaudeLag <ms>`,
-  `-FakeHostPromptSignal <name>`, `-FakeHostStartOverAfter <ms>`, `-FakeHostDropOnOlderPage YES` and
+  `-FakeHostPromptSignal <name>`, `-FakeHostStartOverSignal <name>`, `-FakeHostOlderPageSignal <name>`,
+  `-FakeHostDropOnOlderPage YES` and
   `-ClaudeSessionStyle terminal` (spelled apart from the setting's key: an argument named `claudeSessionStyle` would
   shadow every write Settings makes). UI tests of a Claude session's terminal launch with `-FakeHostOldAtelier YES`.
   `-FakeHostQuestionGap <ms>` draws a question's next page that long after an answer, nothing to read meanwhile.

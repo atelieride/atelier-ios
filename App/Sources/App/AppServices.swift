@@ -33,8 +33,10 @@ import UIKit
 ///                               reply), so a UI test holds each phase while it looks at it
 ///   -FakeHostDropOnOlderPage YES   the network drops while the first older page of a conversation is on its way;
 ///                               the app connects again by itself
-///   -FakeHostStartOverAfter <ms>   that long after s-refactor's conversation is first followed, another replaces it,
-///                               as `/clear` on the computer does
+///   -FakeHostStartOverSignal <name>   once s-refactor's conversation is followed, posting the Darwin notification
+///                               <name> replaces it with another, as `/clear` on the computer does
+///   -FakeHostOlderPageSignal <name>   an older page of a conversation comes once the Darwin notification <name> is
+///                               posted, rather than 600 ms after it is asked for
 ///   -FakeHostQuestionGap <ms>   a question's next page shows that long after a page is answered, no dialog to read
 ///                               meanwhile
 ///   -ClaudeSessionStyle terminal   with the fake host: Claude sessions open in Terminal style, as Settings › Claude
@@ -99,7 +101,8 @@ struct LaunchOptions {
     var fakeHostClaudeLag: Duration?
     var fakeHostPromptSignal: String?
     var fakeHostDropOnOlderPage = false
-    var fakeHostStartOverAfter: Duration?
+    var fakeHostStartOverSignal: String?
+    var fakeHostOlderPageSignal: String?
     var fakeHostQuestionGap: Duration?
     /// The Claude sessions' style the fake host's settings start with.
     var claudeSessionStyle: String?
@@ -169,9 +172,8 @@ struct LaunchOptions {
         }
         options.fakeHostPromptSignal = defaults.string(forKey: "FakeHostPromptSignal")
         options.fakeHostDropOnOlderPage = defaults.bool(forKey: "FakeHostDropOnOlderPage")
-        if let milliseconds = defaults.string(forKey: "FakeHostStartOverAfter").flatMap(Double.init) {
-            options.fakeHostStartOverAfter = .milliseconds(milliseconds)
-        }
+        options.fakeHostStartOverSignal = defaults.string(forKey: "FakeHostStartOverSignal")
+        options.fakeHostOlderPageSignal = defaults.string(forKey: "FakeHostOlderPageSignal")
         options.claudeSessionStyle = defaults.string(forKey: "ClaudeSessionStyle")
         if let seconds = defaults.string(forKey: "LinkWaitSeconds").flatMap(Double.init) {
             options.linkWait = .seconds(seconds)
@@ -311,7 +313,8 @@ enum AppServices {
         if let lag = options.fakeHostClaudeLag { hostOptions.claudeLag = lag }
         hostOptions.promptSignal = options.fakeHostPromptSignal
         hostOptions.dropOnOlderPage = options.fakeHostDropOnOlderPage
-        hostOptions.startOverAfter = options.fakeHostStartOverAfter
+        hostOptions.startOverSignal = options.fakeHostStartOverSignal
+        hostOptions.olderPageSignal = options.fakeHostOlderPageSignal
         if let gap = options.fakeHostQuestionGap { hostOptions.questionGap = gap }
         let host = FakeHost(options: hostOptions)
         fakeHost = host

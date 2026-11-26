@@ -301,7 +301,7 @@ enum FakeConversation {
         return t.entries
     }
 
-    /// s-refactor's conversation after a `/clear` on the computer (`startOverAfter`): a new one, 60 entries long
+    /// s-refactor's conversation after a `/clear` on the computer (`startOverSignal`): a new one, 60 entries long
     /// (longer than the screen), ending in Claude's answer.
     static func startedOver(now: Double) -> [Entry] {
         var t = Transcript(start: now - 30 * minute, step: minute / 2)
@@ -713,25 +713,24 @@ extension FakeHost {
         guard let before else {
             link.following.insert(id)
             let page = chat.page(before: nil)
-            if let delay = options.startOverAfter, id == "s-refactor", !startOverScheduled {
+            if let signal = options.startOverSignal, id == "s-refactor", !startOverScheduled {
                 startOverScheduled = true
-                after(delay, id) { host, chat in host.startOver(id, chat) }
+                onSignal(signal, id) { host, chat in host.startOver(id, chat) }
             }
             return link.deliver(Self.json(FakeConversation.chat(id: id, key: chat.key, entries: page.entries, rid: rid,
                                                                 start: page.start, pending: chat.pending)))
         }
-        let lag = options.olderPageLag
-        Task { [weak self, weak link] in
-            try? await Task.sleep(for: lag)
-            guard let self, let link, let chat = self.chats[id] else { return }
-            if self.options.dropOnOlderPage, !self.droppedOnOlderPage {
-                self.droppedOnOlderPage = true
+        let send: @MainActor (FakeHost, FakeChat) -> Void = { [weak link] host, chat in
+            guard let link else { return }
+            if host.options.dropOnOlderPage, !host.droppedOnOlderPage {
+                host.droppedOnOlderPage = true
                 return link.drop()
             }
             let page = chat.page(before: before)
             link.deliver(Self.json(FakeConversation.chat(id: id, key: chat.key, entries: page.entries, rid: rid,
                                                          start: page.start)))
         }
+        if let signal = options.olderPageSignal { onSignal(signal, id, send) } else { after(options.olderPageLag, id, send) }
     }
 
     /// Another conversation replaces the one shown, as `/clear` on the computer does: a new key and its own entries,
@@ -767,6 +766,12 @@ extension FakeHost {
     private func promptStep(_ delay: Duration, _ id: String, turn: Int? = nil,
                             _ step: @escaping @MainActor (FakeHost, FakeChat) -> Void) {
         guard let signal = options.promptSignal else { return after(delay, id, turn: turn, step) }
+        onSignal(signal, id, turn: turn, step)
+    }
+
+    /// Runs `step` once the Darwin notification `signal` is next posted, with the same conditions as `after`.
+    private func onSignal(_ signal: String, _ id: String, turn: Int? = nil,
+                          _ step: @escaping @MainActor (FakeHost, FakeChat) -> Void) {
         var token: Int32 = 0
         notify_register_dispatch(signal, &token, .main) { [weak self] token in
             notify_cancel(token)
