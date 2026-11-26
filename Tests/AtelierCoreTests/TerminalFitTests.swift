@@ -190,10 +190,6 @@ struct TerminalFitTests {
         #expect(!typed.reportsMouse)
         typed.send("x")
         #expect(typed.reportsMouse)
-        // An Atelier window takes the size back: what the person started goes on as in any terminal.
-        link.host(.size(id: "t1", cols: 120, rows: 40))
-        #expect(await eventually { !typed.ownsSize })
-        #expect(typed.reportsMouse)
 
         // Attached again fitted after a reconnect: nothing typed there yet.
         link.emit(.closed(.network("lost")))
@@ -215,6 +211,31 @@ struct TerminalFitTests {
         next.host(.size(id: "t2", cols: 120, rows: 40))
         #expect(await eventually { !plain.ownsSize })
         #expect(plain.reportsMouse)
+    }
+
+    @Test("typed into, then an Atelier window takes the size back: view-only again, and typing still goes")
+    func viewOnlyAgainOnceAWindowTakesTheSizeBack() async throws {
+        let (connection, link, _) = try await Self.online(follows: true)
+        let stream = connection.openTerminal("t1", fit: true)
+        stream.setViewSize(Self.size)
+        #expect(await eventually { !Self.attaches(link).isEmpty })
+        link.host(.snapshot(id: "t1", cols: 120, rows: 40, data: "hello"))
+        #expect(await eventually { stream.hostSize == TerminalSize(cols: 120, rows: 40) })
+        stream.send("x")
+        #expect(stream.ownsSize)
+        #expect(stream.reportsMouse)
+
+        // Someone types in the Atelier window: the computer has its size again, and a tap or a drag here would take
+        // it from them (a click or a wheel notch is input).
+        link.host(.size(id: "t1", cols: 120, rows: 40))
+        #expect(await eventually { !stream.ownsSize })
+        #expect(!stream.reportsMouse)
+
+        // Typing is the person's choice: it still goes, and takes the size.
+        stream.send("y")
+        #expect(await eventually { link.sent.contains(.input(id: "t1", data: "y")) })
+        #expect(stream.ownsSize)
+        #expect(stream.reportsMouse)
     }
 
     @Test("a plain terminal never fits")

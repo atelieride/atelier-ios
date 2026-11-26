@@ -53,8 +53,6 @@ public final class TerminalStream: Identifiable {
     public internal(set) var fit: Bool
     /// Whether the attach in force asked the computer to keep its size.
     private(set) var attachedFit = false
-    /// The person typed here or took the size (Fit to iPhone) since the attach in force.
-    private var engaged = false
 
     init(id: String, fit: Bool = false, connection: ComputerConnection) {
         self.id = id
@@ -65,9 +63,10 @@ public final class TerminalStream: Identifiable {
     public var pendingEventCount: Int { buffered.count }
 
     /// Whether taps and drags may reach the program as mouse reports (a click, a wheel notch). Attached to keep the
-    /// computer's size, the terminal is only looked at until the person types there or takes the size: a report is
-    /// input, and input takes the size (§6.3). From then on it reports as any attached terminal does.
-    public var reportsMouse: Bool { !attachedFit || ownsSize || engaged }
+    /// computer's size, the terminal is only looked at whenever it is at that size: before the person types there or
+    /// takes the size, and again once an Atelier window takes it back. A report is input, and input takes the size
+    /// (§6.3); typing still goes, and takes it.
+    public var reportsMouse: Bool { !attachedFit || ownsSize }
 
     /// A view starts drawing the terminal and gets its events. Taking over from a view that drew it already (Open
     /// Terminal's live terminal and the session screen's own, while one replaces the other), it has drawn nothing
@@ -119,7 +118,6 @@ public final class TerminalStream: Identifiable {
     /// Typed or pasted text. Typing takes the size back (§6.3).
     public func send(_ text: String) {
         guard phase == .live || phase == .attaching, let connection, let viewSize else { return }
-        if !engaged { engaged = true }
         if !ownsSize {
             if lastSentSize != viewSize { sendResize(viewSize) }
             takeOwnership(viewSize)
@@ -130,7 +128,6 @@ public final class TerminalStream: Identifiable {
     /// "Fit to iPhone": take the size back from the window that owns it.
     public func takeSize() {
         guard phase == .live || phase == .attaching, let viewSize else { return }
-        if !engaged { engaged = true }
         sendResize(viewSize)
         takeOwnership(viewSize)
     }
@@ -154,7 +151,6 @@ public final class TerminalStream: Identifiable {
         everAttached = true
         lastSentSize = size
         attachedFit = fit
-        engaged = false
         hostSize = fit ? nil : size
         ownsSize = !fit
     }

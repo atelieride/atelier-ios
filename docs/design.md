@@ -375,7 +375,8 @@ read and to answer on a small screen.
   following underneath. It opens fitted: it shows the computer's size and leaves it alone until the person types
   there or taps Fit to iPhone. Until then it is only looked at: taps and drags stay on the phone (a tap brings the
   keyboard), as a click or a wheel notch reaching full-screen Claude Code would be input, and input takes the size.
-  Once the person has typed or fitted, taps and drags reach the program as in any terminal.
+  While the phone has the size (the person typed there or tapped Fit to iPhone), taps and drags reach the program as
+  in any terminal; once an Atelier window takes it back, it is only looked at again.
 - **After an update of the computer's Atelier** (another `welcome.host.app`), a terminal that keeps the computer's size
   attaches only once a `follow` says whether that version knows `fit`: the conversation's own, or one the connection
   sends to ask (and stops again). A plain attach would resize the computer's window.
