@@ -17,6 +17,7 @@ struct ConversationStyleTests {
     @Test("nothing stored: the conversation")
     func fresh() {
         withSuite { defaults in
+            #expect(ConversationStyle.storage(in: defaults).wrappedValue == .conversation)
             #expect(ConversationStyle.stored(in: defaults) == .conversation)
         }
     }
@@ -25,6 +26,7 @@ struct ConversationStyleTests {
     func terminal() {
         withSuite { defaults in
             defaults.set("terminal", forKey: ConversationStyle.key)
+            #expect(ConversationStyle.storage(in: defaults).wrappedValue == .terminal)
             #expect(ConversationStyle.stored(in: defaults) == .terminal)
         }
     }
@@ -33,7 +35,18 @@ struct ConversationStyleTests {
     func unknown() {
         withSuite { defaults in
             defaults.set("teletype", forKey: ConversationStyle.key)
+            #expect(ConversationStyle.storage(in: defaults).wrappedValue == .conversation)
             #expect(ConversationStyle.stored(in: defaults) == .conversation)
+        }
+    }
+
+    @Test("a choice written through the storage is the one read: what Settings writes, the screen reads")
+    func writeThenRead() {
+        withSuite { defaults in
+            let settings = ConversationStyle.storage(in: defaults)
+            settings.wrappedValue = .terminal
+            #expect(ConversationStyle.storage(in: defaults).wrappedValue == .terminal)
+            #expect(defaults.string(forKey: ConversationStyle.key) == "terminal")
         }
     }
 

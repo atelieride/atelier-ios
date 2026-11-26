@@ -8,7 +8,7 @@ struct SessionStylePicker: View {
 
     /// `defaults`: the model's, where the conversation screen reads the style too.
     init(defaults: UserDefaults) {
-        _style = AppStorage(wrappedValue: .conversation, ConversationStyle.key, store: defaults)
+        _style = ConversationStyle.storage(in: defaults)
     }
 
     var body: some View {

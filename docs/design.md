@@ -398,10 +398,14 @@ read and to answer on a small screen.
 - **Terminal style** draws the same rows in Claude Code's monospace: a prompt behind `>` on `bg2`, each reply and call
   behind `⏺` (a call's in its state's colour), what a call came to under `⎿`, Markdown as a terminal prints it (code
   two columns in, tables as padded columns, quotes behind `│ `). A tap still unfolds a call's detail, 48 pt in, an
-  edit's diff in the conversation's diff colours. The dialog is a card of text rows: its own rows, the first in the
-  waiting colour (a command between dashed rules), and its options to tap, the first under `❯`. The cards only the
-  terminal answers are the Conversation style's, in monospace. Identifiers and VoiceOver labels are the same in both
-  styles (one `entryLabel` builds every entry's).
+  edit's diff in the conversation's diff colours. The mark column and the indents grow with the text size, as the
+  marks do. The dialog is a card of text rows: the first in the waiting colour, what the entry gives drawn once (a
+  command between dashed rules, an edit's diff, the plan in monospace), the dialog's other rows only where they add
+  something (what a command is for, the question; never the command again, whole or as the rows it wraps into, nor
+  the plan's own rows), and its options to tap, the first under `❯`. The cards only the terminal answers are the
+  Conversation style's, in monospace. Identifiers, values and VoiceOver labels are the same in both styles: one
+  `entryLabel` builds every entry's, `pendingLabel` a pending prompt's, `CardContent` the card's kind and spoken
+  title.
 - **Terminal style's "Esc to cancel"** chooses the permission's `amend` option without text (its digit rejects as Esc
   does; `escape` is refused outside menus); **"Tab to amend"** arms that option's text. Both show only on a permission
   with an `amend` option.

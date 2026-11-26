@@ -70,7 +70,7 @@ struct ConversationScreen: View {
         self.stream = stream
         self.session = session
         self.defaults = defaults
-        _style = AppStorage(wrappedValue: .conversation, ConversationStyle.key, store: defaults)
+        _style = ConversationStyle.storage(in: defaults)
     }
 
     static let olderAtelier = "The conversation needs a newer Atelier on the computer."

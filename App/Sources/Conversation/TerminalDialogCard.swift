@@ -73,8 +73,8 @@ struct TerminalDialogCard: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(spokenTitle)
-                .accessibilityValue(kind)
+                .accessibilityLabel(content.spokenTitle)
+                .accessibilityValue(content.kind)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("dialog-card")
                 // VoiceOver lands here first: the terminal is one action away, as the ··· menu has it.
@@ -109,34 +109,22 @@ struct TerminalDialogCard: View {
         return screen.rows.first ?? content.title
     }
 
-    private var spokenTitle: String {
-        if case .question(let header?, _, _, _) = content.request, !header.isEmpty {
-            return "\(content.title): \(header)"
-        }
-        return content.title
-    }
-
-    /// The dialog's kind, as the card's value for VoiceOver and the UI tests.
-    private var kind: String {
-        switch screen.kind {
-        case .permission: "permission"
-        case .plan: "plan"
-        case .question: "question"
-        case .menu: "menu"
-        case .other(let raw): raw
-        }
-    }
-
     // MARK: The request
 
-    /// The rows under the first, as the dialog has them.
-    private var rest: [String] { Array(screen.rows.dropFirst()) }
-
+    /// What the entry gives (the command, the diff, the plan, the question), drawn once, with the dialog's rows the card
+    /// still needs around it (`CardContent.terminalRows`), the question last.
     @ViewBuilder
     private var request: some View {
+        let shown = content.terminalRows(screen.rows)
         switch content.request {
         case .command(let command):
-            commandRows(command)
+            // As Claude Code draws it: the command and what it is for between dashed rules.
+            DashedRule()
+            row(command, tone: Aurora.text, indent: 26)
+            ForEach(Array(shown.about.enumerated()), id: \.offset) { _, line in
+                row(line.trimmingCharacters(in: .whitespaces), tone: Aurora.text3, indent: 26)
+            }
+            DashedRule()
         case .edit(let file, let diff):
             if let file {
                 row(file, tone: Aurora.text, indent: 26)
@@ -146,12 +134,10 @@ struct TerminalDialogCard: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
             }
-            if let last = rest.last, rest.count > 1 { row(last, tone: Aurora.text2) }
         case .plan(let plan):
             PlanBox(markdown: plan, look: .terminal)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-            ForEach(Array(rest.enumerated()), id: \.offset) { _, line in row(line, tone: Aurora.text2) }
         case .question(_, let text, _, _):
             Text(verbatim: text)
                 .font(TerminalText.bold)
@@ -161,28 +147,15 @@ struct TerminalDialogCard: View {
                 .padding(.vertical, 4)
                 .accessibilityAddTraits(.isHeader)
         case .tool:
-            ForEach(Array(rest.enumerated()), id: \.offset) { _, line in row(line, tone: Aurora.text2) }
+            ForEach(Array(shown.about.enumerated()), id: \.offset) { _, line in row(line, tone: Aurora.text2) }
         case .rows:
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(rest.enumerated()), id: \.offset) { _, line in row(line, tone: Aurora.text2) }
+                ForEach(Array(shown.about.enumerated()), id: \.offset) { _, line in row(line, tone: Aurora.text2) }
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("dialog-rows")
         }
-    }
-
-    /// A command's permission as Claude Code draws it: the command and what it is for between dashed rules, then the
-    /// question.
-    @ViewBuilder
-    private func commandRows(_ command: String) -> some View {
-        // The rows between the first and the question: the command first, what it does under it.
-        let middle = rest.count > 1 ? Array(rest.dropLast()) : []
-        let others = middle.filter { $0.trimmingCharacters(in: .whitespaces) != command }
-        DashedRule()
-        row(command, tone: Aurora.text, indent: 26)
-        ForEach(Array(others.enumerated()), id: \.offset) { _, line in row(line, tone: Aurora.text3, indent: 26) }
-        DashedRule()
-        if let question = rest.last, question.trimmingCharacters(in: .whitespaces) != command {
+        if let question = shown.question {
             row(question, tone: Aurora.text2)
         }
     }
@@ -245,10 +218,13 @@ private struct TerminalOption: View {
     /// Another option is on its way.
     let quiet: Bool
     let action: () -> Void
+    /// The arrow's column and the gap after it, growing with the text size as the arrow does.
+    @ScaledMetric(relativeTo: .body) private var mark = TerminalText.mark
+    @ScaledMetric(relativeTo: .body) private var gap = TerminalText.gap
 
     var body: some View {
         Button(action: action) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: gap) {
                 ZStack {
                     Text(verbatim: "\u{276F}")
                         .foregroundStyle(Aurora.violetLight)
@@ -259,7 +235,7 @@ private struct TerminalOption: View {
                             .tint(Aurora.violetLight)
                     }
                 }
-                .frame(width: TerminalText.mark)
+                .frame(width: mark)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(verbatim: "\(choice.option.n). \(choice.option.label)")
                         .foregroundStyle(first ? Aurora.text : Aurora.text2)

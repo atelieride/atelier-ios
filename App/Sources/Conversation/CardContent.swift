@@ -25,6 +25,16 @@ struct CardContent: Equatable {
     var options: [Choice]
     /// The options that can carry feedback, as the dialog lists them.
     var amends: [DialogScreen.Option]
+    /// The dialog's kind, as the card's value for VoiceOver and the UI tests, in both styles: "permission", "plan",
+    /// "question", "menu", or the computer's own word.
+    var kind: String
+
+    /// What VoiceOver reads as the card's title, in both styles: a question's header after the title, as Claude
+    /// Code's tab names it.
+    var spokenTitle: String {
+        if case .question(let header?, _, _, _) = request, !header.isEmpty { return "\(title): \(header)" }
+        return title
+    }
 
     static func make(_ screen: DialogScreen, entry: Entry?) -> CardContent {
         let (title, request, descriptions) = describe(screen, entry: entry)
@@ -33,7 +43,55 @@ struct CardContent: Equatable {
             Choice(option: option, description: descriptions[option.label.trimmed.withoutFinalPeriod],
                    prominent: leads && index == 0)
         }
-        return CardContent(title: title, request: request, options: choices, amends: screen.amendOptions)
+        return CardContent(title: title, request: request, options: choices, amends: screen.amendOptions,
+                           kind: kind(screen.kind))
+    }
+
+    private static func kind(_ kind: DialogScreen.Kind) -> String {
+        switch kind {
+        case .permission: "permission"
+        case .plan: "plan"
+        case .question: "question"
+        case .menu: "menu"
+        case .other(let raw): raw
+        }
+    }
+
+    /// The dialog's rows the Terminal style's card shows under its first (its title row), around what it draws
+    /// itself from the entry.
+    struct TerminalRows: Equatable {
+        /// Under the title: what a command is for, or the rows as they are.
+        var about: [String]
+        /// The row that asks, last, above the options.
+        var question: String?
+    }
+
+    /// For a command, what it is for and the question, never the command again (whole, or the rows it wraps into on
+    /// the computer); for an edit or a plan, the question alone (the diff and the plan are drawn from the entry, the
+    /// rows have them too); for a question, nothing (its header and text are drawn); otherwise every row.
+    func terminalRows(_ rows: [String]) -> TerminalRows {
+        let rest = Array(rows.dropFirst())
+        switch request {
+        case .command(let command):
+            // A row of the command itself, whole or one of the rows it wraps into: its words are in the command.
+            func ofCommand(_ row: String) -> Bool {
+                let text = row.trimmingCharacters(in: .whitespaces)
+                return text.isEmpty || command.contains(text)
+            }
+            guard let last = rest.last, !ofCommand(last) else {
+                return TerminalRows(about: rest.filter { !ofCommand($0) }, question: nil)
+            }
+            return TerminalRows(about: rest.dropLast().filter { !ofCommand($0) }, question: last)
+        case .edit:
+            // The file and the diff are drawn from the entry; a lone row after the title is the file.
+            return TerminalRows(about: [], question: rest.count > 1 ? rest.last : nil)
+        case .plan:
+            return TerminalRows(about: [], question: rest.last)
+        case .question:
+            return TerminalRows(about: [], question: nil)
+        case .tool, .rows:
+            return TerminalRows(about: rest, question: nil)
+        }
     }
 
     private static func describe(_ screen: DialogScreen, entry: Entry?) -> (String, Request, [String: String]) {

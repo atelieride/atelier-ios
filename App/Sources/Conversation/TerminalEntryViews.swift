@@ -2,7 +2,8 @@ import AtelierCore
 import SwiftUI
 
 /// The Terminal style's measures: Claude Code's monospace, 12.5 pt on 18.5 pt lines, a mark column on the left (⏺, >,
-/// ✻) and the result lines (⎿) under the text after it.
+/// ✻) and the result lines (⎿) under the text after it. The columns and indents are at the default text size: the
+/// views scale them with the text (`@ScaledMetric`), as the marks grow with it.
 enum TerminalText {
     static var font: Font { AuroraFont.mono(12.5) }
     static var bold: Font { AuroraFont.mono(12.5, .bold) }
@@ -59,12 +60,14 @@ struct MarkedLine<Content: View>: View {
     let mark: String
     let tint: Color
     @ViewBuilder var content: Content
+    @ScaledMetric(relativeTo: .body) private var column = TerminalText.mark
+    @ScaledMetric(relativeTo: .body) private var gap = TerminalText.gap
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: TerminalText.gap) {
+        HStack(alignment: .firstTextBaseline, spacing: gap) {
             Text(verbatim: mark)
                 .foregroundStyle(tint)
-                .frame(width: TerminalText.mark, alignment: .leading)
+                .frame(width: column, alignment: .leading)
                 .accessibilityHidden(true)
             content
                 .fixedSize(horizontal: false, vertical: true)
@@ -77,9 +80,11 @@ struct MarkedLine<Content: View>: View {
 /// otherwise.
 struct ResultLine<Content: View>: View {
     @ViewBuilder var content: Content
+    @ScaledMetric(relativeTo: .body) private var gap = TerminalText.gap
+    @ScaledMetric(relativeTo: .body) private var indent = TerminalText.result
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: TerminalText.gap) {
+        HStack(alignment: .firstTextBaseline, spacing: gap) {
             Text(verbatim: TerminalText.resultMark)
                 .accessibilityHidden(true)
             content
@@ -87,7 +92,7 @@ struct ResultLine<Content: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .foregroundStyle(Aurora.text3)
-        .padding(.leading, TerminalText.result)
+        .padding(.leading, indent)
     }
 }
 
@@ -367,6 +372,7 @@ private struct TerminalTool: View {
 /// came.
 private struct TerminalToolDetail: View {
     let call: ToolCall
+    @ScaledMetric(relativeTo: .body) private var indent = TerminalText.detail
 
     var body: some View {
         let detail = call.detail ?? ""
@@ -378,7 +384,7 @@ private struct TerminalToolDetail: View {
             Text(verbatim: detail)
                 .foregroundStyle(Aurora.text3)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, TerminalText.detail)
+                .padding(.leading, indent)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -390,6 +396,7 @@ private struct TerminalDiff: View {
     let lines: [DiffLine]
     /// The row's width: a short line's wash still reaches across it.
     @State private var width: CGFloat = 0
+    @ScaledMetric(relativeTo: .body) private var indent = TerminalText.detail
 
     var body: some View {
         ScrollView(.horizontal) {
@@ -399,7 +406,7 @@ private struct TerminalDiff: View {
                         .foregroundStyle(DiffView.ink(line.kind))
                         .lineLimit(1)
                         .fixedSize()
-                        .padding(.leading, TerminalText.detail)
+                        .padding(.leading, indent)
                         .padding(.trailing, 10)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(DiffView.wash(line.kind))
@@ -419,6 +426,7 @@ private struct TerminalAgent: View {
     let run: AgentRun
     let label: String
     let state: ConversationViewState
+    @ScaledMetric(relativeTo: .body) private var indent = TerminalText.detail
 
     var body: some View {
         UnfoldingRow(n: entry.n, label: label, detailLabel: run.report.map(MarkdownCache.plain), state: state) {
@@ -436,7 +444,7 @@ private struct TerminalAgent: View {
             if let report = run.report {
                 MarkdownView(blocks: MarkdownCache.blocks(report), look: .terminal, prefix: "entry-\(entry.n)",
                              state: state)
-                    .padding(.leading, TerminalText.detail)
+                    .padding(.leading, indent)
             }
         }
     }
@@ -457,7 +465,7 @@ private struct TerminalPending: View {
         TerminalPrompt(text: prompt.text, tone: Aurora.text4,
                        suffix: prompt.state == .sending ? "(sending)" : "(sent)")
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("You: \(prompt.text), \(prompt.state == .sending ? "sending" : "sent")")
+            .accessibilityLabel(pendingLabel(prompt))
             .accessibilityIdentifier("pending-prompt")
     }
 }

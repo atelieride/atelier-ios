@@ -70,8 +70,8 @@ struct DialogCard: View {
                     .padding(.vertical, 3)
                     .background(Capsule().fill(Aurora.waiting.opacity(0.12)))
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(content.title): \(header)")
-                    .accessibilityValue(kind)
+                    .accessibilityLabel(content.spokenTitle)
+                    .accessibilityValue(content.kind)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("dialog-card")
                     // VoiceOver lands here first: the terminal is one action away, as the ··· menu has it.
@@ -87,8 +87,8 @@ struct DialogCard: View {
                 }
                 .foregroundStyle(Aurora.waiting)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(content.title)
-                .accessibilityValue(kind)
+                .accessibilityLabel(content.spokenTitle)
+                .accessibilityValue(content.kind)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("dialog-card")
                 .accessibilityAction(named: "Open the terminal", openTerminal)
@@ -117,18 +117,6 @@ struct DialogCard: View {
         }
     }
 
-    /// The dialog's kind, as the card's value for VoiceOver and the UI tests.
-    private var kind: String {
-        guard case .answer(let screen) = dialog.card else { return "" }
-        return switch screen.kind {
-        case .permission: "permission"
-        case .plan: "plan"
-        case .question: "question"
-        case .menu: "menu"
-        case .other(let raw): raw
-        }
-    }
-
     private var glyph: String {
         switch content.request {
         case .command: "apple.terminal"
@@ -136,7 +124,8 @@ struct DialogCard: View {
         case .tool: "wrench.and.screwdriver"
         case .plan: "bookmark"
         case .question: "questionmark.bubble"
-        case .rows: kind == "question" ? "questionmark.bubble" : kind == "plan" ? "bookmark" : "hand.raised"
+        case .rows: content.kind == "question" ? "questionmark.bubble" : content.kind == "plan" ? "bookmark"
+            : "hand.raised"
         }
     }
 
@@ -331,11 +320,13 @@ private struct OptionButtonStyle: ButtonStyle {
 
 /// A quiet action in link blue: "Read the whole plan", "No, and tell Claude what to do differently".
 private struct LinkButtonStyle: ButtonStyle {
+    /// In the Terminal style's monospace.
+    var mono = false
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(AuroraFont.ui(14, .medium, relativeTo: .subheadline))
+            .font(mono ? AuroraFont.mono(12.5) : AuroraFont.ui(14, .medium, relativeTo: .subheadline))
             .foregroundStyle(Aurora.link)
             .padding(.horizontal, 4)
             .frame(minHeight: 30)
@@ -420,7 +411,7 @@ struct PlanBox: View {
                             .rotationEffect(.degrees(shown ? 180 : 0))
                     }
                 }
-                .buttonStyle(LinkButtonStyle())
+                .buttonStyle(LinkButtonStyle(mono: look == .terminal))
                 .accessibilityIdentifier("plan-expand")
             }
         }

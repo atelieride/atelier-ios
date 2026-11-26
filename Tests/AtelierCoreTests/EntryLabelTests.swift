@@ -49,6 +49,14 @@ struct EntryLabelTests {
         #expect(entryLabel(Entry(n: 6, .compact)) == "Conversation compacted")
     }
 
+    @Test("a prompt on its way, in both styles: sending, then sent")
+    func pending() {
+        var prompt = PendingPrompt(text: "Add a test", isCommand: false, after: 4)
+        #expect(pendingLabel(prompt) == "You: Add a test, sending")
+        prompt.state = .sent
+        #expect(pendingLabel(prompt) == "You: Add a test, sent")
+    }
+
     @Test("Esc stopped Claude there: every kind says so last")
     func interrupted() {
         #expect(entryLabel(Entry(n: 1, interrupted: true, .reply("The arrow keys move")))

@@ -43,6 +43,11 @@ func entryLabel(_ entry: Entry, waiting: Bool = false) -> String {
     return label
 }
 
+/// What VoiceOver and the UI tests read for a prompt on its way, in both styles: "You: …, sending", then ", sent".
+func pendingLabel(_ prompt: PendingPrompt) -> String {
+    "You: \(prompt.text), \(prompt.state == .sending ? "sending" : "sent")"
+}
+
 /// One row of the conversation in the Conversation style: its own space above (14 pt; none inside a run of tool
 /// rows, which draw as one card) and what it shows.
 struct ConversationCell: View {
@@ -211,7 +216,7 @@ struct PendingBubble: View {
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("You: \(prompt.text), \(prompt.state == .sending ? "sending" : "sent")")
+        .accessibilityLabel(pendingLabel(prompt))
         .accessibilityIdentifier("pending-prompt")
     }
 }

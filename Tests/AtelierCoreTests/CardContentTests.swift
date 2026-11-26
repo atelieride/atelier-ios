@@ -102,6 +102,80 @@ struct CardContentTests {
         #expect(card.amends.isEmpty)
     }
 
+    @Test("the card's kind and spoken title, the same in both styles")
+    func kindAndSpokenTitle() {
+        let bash = Entry(n: 160, .tool(ToolCall(tool: "Bash", target: "npm test -- sidebar", status: .running)))
+        let permissionCard = CardContent.make(permission, entry: bash)
+        #expect(permissionCard.kind == "permission")
+        #expect(permissionCard.spokenTitle == "Claude wants to run a command")
+        let entry = Entry(n: 90, .question(questions, status: .running))
+        let question = CardContent.make(questionScreen(0), entry: entry)
+        #expect(question.kind == "question")
+        #expect(question.spokenTitle == "Claude has a question: Cap")
+        let menu = DialogScreen(id: "d5", ask: nil, kind: .other("picker"), rows: ["Pick one"], options: [],
+                                entry: nil)
+        #expect(CardContent.make(menu, entry: nil).kind == "picker")
+    }
+
+    @Test("Terminal style: a command's rows without the command again, wrapped or on several lines")
+    func terminalRowsOfACommand() {
+        let bash = Entry(n: 160, .tool(ToolCall(tool: "Bash", target: "npm test -- sidebar", status: .running)))
+        #expect(CardContent.make(permission, entry: bash).terminalRows(permission.rows)
+                == .init(about: ["Run the sidebar tests"], question: "Do you want to proceed?"))
+
+        // The computer's terminal wraps a long command into rows of its own.
+        let long = "npm test -- --runInBand --coverage --watchAll=false"
+        let wrapped = DialogScreen(id: "d6", ask: "a-6.page0001", kind: .permission,
+                                   rows: ["Bash command", "  npm test -- --runInBand --coverage", "  --watchAll=false",
+                                          "  Run the tests once, with coverage", "Do you want to proceed?"],
+                                   options: permission.options, entry: 7)
+        let longCall = Entry(n: 7, .tool(ToolCall(tool: "Bash", target: long, status: .running)))
+        #expect(CardContent.make(wrapped, entry: longCall).terminalRows(wrapped.rows)
+                == .init(about: ["  Run the tests once, with coverage"], question: "Do you want to proceed?"))
+
+        // A command of several lines comes as several rows.
+        let lines = DialogScreen(id: "d7", ask: "a-7.page0001", kind: .permission,
+                                 rows: ["Bash command", "cd app &&", "npm test", "Run the app's tests",
+                                        "Do you want to proceed?"],
+                                 options: permission.options, entry: 8)
+        let linesCall = Entry(n: 8, .tool(ToolCall(tool: "Bash", target: "cd app &&\nnpm test", status: .running)))
+        #expect(CardContent.make(lines, entry: linesCall).terminalRows(lines.rows)
+                == .init(about: ["Run the app's tests"], question: "Do you want to proceed?"))
+    }
+
+    @Test("Terminal style: a plan's or an edit's question alone, a question's nothing, other rows as they are")
+    func terminalRowsOfOtherKinds() {
+        // Claude Code draws the plan inside its dialog: the card draws it once, from the entry.
+        let plan = DialogScreen(id: "d8", ask: "a-8.page0001", kind: .plan,
+                                rows: ["Ready to code?", "Here is Claude's plan:", "# Plan", "1. Cover the screens",
+                                       "Would you like to proceed?"],
+                                options: [DialogScreen.Option(n: 1, label: "Yes")], entry: 70)
+        let exit = Entry(n: 70, .tool(ToolCall(tool: "ExitPlanMode", status: .running,
+                                               detail: "# Plan\n\n1. Cover the screens")))
+        #expect(CardContent.make(plan, entry: exit).terminalRows(plan.rows)
+                == .init(about: [], question: "Would you like to proceed?"))
+        let single = DialogScreen(id: "d9", ask: "a-9.page0001", kind: .plan,
+                                  rows: ["Claude has written up a plan and is ready to execute. Would you like to proceed?"],
+                                  options: [DialogScreen.Option(n: 1, label: "Yes")], entry: 70)
+        #expect(CardContent.make(single, entry: exit).terminalRows(single.rows) == .init(about: [], question: nil))
+
+        let edit = DialogScreen(id: "d10", ask: "a-10.page0001", kind: .permission,
+                                rows: ["Edit file", "src/Vault.swift", "+ b", "Do you want to make this edit?"],
+                                options: permission.options, entry: 160)
+        let editCall = Entry(n: 160, .tool(ToolCall(tool: "Edit", target: "src/Vault.swift", status: .running,
+                                                    detail: "@@ -1 +1 @@\n-a\n+b")))
+        #expect(CardContent.make(edit, entry: editCall).terminalRows(edit.rows)
+                == .init(about: [], question: "Do you want to make this edit?"))
+
+        let asked = Entry(n: 90, .question(questions, status: .running))
+        #expect(CardContent.make(questionScreen(0), entry: asked).terminalRows(questionScreen(0).rows)
+                == .init(about: [], question: nil))
+
+        #expect(CardContent.make(permission, entry: nil).terminalRows(permission.rows)
+                == .init(about: ["Run the sidebar tests", "npm test -- sidebar", "Do you want to proceed?"],
+                         question: nil))
+    }
+
     @Test("a write shows its content as new lines; a command without one falls back to the rows")
     func writeAndBareCommand() {
         let content = "- one\n+ two\n@@ three"

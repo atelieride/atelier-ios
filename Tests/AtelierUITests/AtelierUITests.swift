@@ -1585,6 +1585,91 @@ final class AtelierUITests: AtelierUITestCase {
         XCTAssertFalse(isOnScreen(element("entry-160")), "the list went to the bottom")
     }
 
+    /// The largest text in Terminal style: the mark column grows with the text, so a reply's `⏺` never runs into
+    /// its first words. (The mark is hidden from VoiceOver; XCUITest still sees it, with its frame.)
+    func testTerminalStyleAtLargeText() {
+        launch(paired: true, extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+                                     "-ClaudeSessionStyle", "terminal", "-SteadyCaret", "YES"])
+        waitFor(element("connection-status"), timeout: 10)
+        waitUntil({ self.element("connection-status").label.contains("Online") }, "not online")
+        openConversation("s-refactor")
+        // Answered, the permission's card makes way: the list has the room for a reply at this size.
+        reachInCard("dialog-option-1").tap()
+        waitFor(element("composer-field"), timeout: 10)
+        // A reply with code: its paragraphs are elements of their own, where its text starts.
+        let reply = scrollToEntry("entry-152")
+        let mark = reply.staticTexts.matching(NSPredicate(format: "label == %@", "\u{23FA}\u{FE0E}")).firstMatch
+        let words = reply.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "The list's handler"))
+            .firstMatch
+        waitFor(mark)
+        waitFor(words)
+        let (markFrame, wordsFrame) = (mark.frame, words.frame)
+        // The mark sits on the reply's first line…
+        XCTAssertLessThan(abs(markFrame.minY - wordsFrame.minY), markFrame.height / 2, "\(markFrame) \(wordsFrame)")
+        // …whole: a column that doesn't grow with the text squeezes the mark's frame and cuts the glyph (to about a
+        // quarter of the line's height here), where its own width is about one column of the monospace (0.45 of it).
+        XCTAssertGreaterThan(markFrame.width, markFrame.height * 0.4, "the mark is cut by its column: \(markFrame)")
+        // …and ends before the first word.
+        XCTAssertLessThanOrEqual(markFrame.maxX, wordsFrame.minX,
+                                 "the mark runs into the reply's text: \(markFrame) over \(wordsFrame)")
+        shot("56b-terminal-style-large-text")
+        XCTAssertEqual(steady(words.frame), steady(wordsFrame), "the shot came after the reply moved")
+    }
+
+    /// At the largest text in Terminal style, on a phone on its side (the card is short: both questions scroll inside
+    /// it), the next question opens at its top too: its header, "2 of 2" in view, not scrolled to where the answer to
+    /// the one before was.
+    func testTerminalStyleNextQuestionOpensAtItsTop() {
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        launch(paired: true, extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+                                     "-ClaudeSessionStyle", "terminal"])
+        waitFor(element("connection-status"), timeout: 10)
+        waitUntil({ self.element("connection-status").label.contains("Online") }, "not online")
+        openConversation("s-question")
+        let progress = element("dialog-progress")
+        waitFor(progress, timeout: 10)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        waitUntil(timeout: 10, { self.app.windows.firstMatch.frame.width > self.app.windows.firstMatch.frame.height },
+                  "the phone didn't turn on its side")
+        waitFor(progress, timeout: 10)
+        XCTAssertEqual(conversationList.value as? String, "terminal")
+        reachInCard("dialog-option-2").tap()
+        waitUntil({ progress.label == "2 of 2" }, "the second question didn't come: \(progress.label)")
+        waitUntil({ self.isOnScreen(progress) }, "the second question opened scrolled down, its \"2 of 2\" out of view")
+        XCTAssertTrue(isOnScreen(element("dialog-card")), "the second question's header isn't in view")
+        shot("53c-terminal-next-question-large-text")
+        XCTAssertTrue(progress.label == "2 of 2" && isOnScreen(progress), "the shot came after the second question")
+    }
+
+    /// Terminal style's other cards: a slash command's menu in monospace, closed from here, then a plan to approve as
+    /// text rows, its plan in monospace once.
+    func testTerminalStyleMenuAndPlanCards() {
+        openSessions(extra: ["-ClaudeSessionStyle", "terminal", "-SteadyCaret", "YES"])
+        openConversation("s-polish")
+        waitFor(element("entry-4"), timeout: 10)
+        send("/agents")
+        let close = element("dialog-close-menu")
+        waitFor(close, timeout: 10)
+        let card = element("dialog-card")
+        XCTAssertEqual(card.value as? String, "menu")
+        XCTAssertTrue(element("dialog-open-terminal").exists)
+        shot("55d-terminal-menu")
+        XCTAssertTrue(close.exists && card.value as? String == "menu", "the shot came after the menu card")
+        close.tap()
+        waitUntil({ !close.exists }, "the menu card stayed after Close the menu")
+
+        send("Prepare the steps")
+        waitUntil(timeout: 10, { card.exists && card.value as? String == "plan" }, "no plan card")
+        let plan = element("dialog-plan")
+        waitFor(plan)
+        XCTAssertTrue(plan.label.contains("Cover the three busiest screens"), plan.label)
+        XCTAssertEqual(element("dialog-option-1").label, "1. Yes, and use auto mode")
+        shot("54b-terminal-plan")
+        XCTAssertTrue(card.value as? String == "plan" && plan.exists, "the shot came after the plan card")
+        reachInCard("dialog-option-2").tap()
+        waitUntil({ !card.exists }, "the card stayed after the plan was approved")
+    }
+
     // MARK: New sessions
 
     /// The bar's "+" (the rail's on a folded Duo) offers what a project's does: a terminal from it.
