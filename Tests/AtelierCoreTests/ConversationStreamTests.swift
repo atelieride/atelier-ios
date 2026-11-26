@@ -441,6 +441,31 @@ struct ConversationStreamTests {
         #expect(Self.follows(next).isEmpty)
     }
 
+    @Test("a followed conversation that can't be read any more shows its terminal; an earlier follow's error doesn't")
+    func aFollowedConversationThatStopsReading() async throws {
+        let unreadable = "The conversation can't be read. Open the terminal."
+        let shown = try await Self.shown(Self.replies(10...12))
+        let stream = shown.stream
+        let earlier = try await Self.follow(1, on: shown.link)
+        let (link, follow) = try await Self.reconnect(shown)
+        link.host(.chat(ChatUpdate(id: "t1", rid: follow.rid, conversation: "c1", entries: Self.replies(10...13))))
+        #expect(await eventually { stream.phase == .live })
+
+        // The follow of the link before, and another refusal under the page's follow, change nothing.
+        link.host(.error(rid: earlier.rid, code: .failed, message: unreadable))
+        link.host(.error(rid: follow.rid, code: .busy, message: "Too many requests; try again in a minute."))
+        try await Self.settle(shown.connection, link)
+        #expect(stream.phase == .live)
+
+        // The computer tells it once, under the follow its page answered.
+        link.host(.error(rid: follow.rid, code: .failed, message: unreadable))
+        #expect(await eventually { stream.phase == .terminal(unreadable) })
+        #expect(Self.ns(stream) == Array(10...13))
+        // It still follows the session (its entries come again once it reads): closing the stream stops that.
+        shown.connection.closeConversation(stream)
+        #expect(await eventually { link.sent.last == .unfollow(id: "t1") })
+    }
+
     @Test("refusals that leave nothing to show fail with the computer's message; Try Again follows again", arguments: [
         (HostMessage.ErrorCode.busy, "Too many conversations open."),
         (HostMessage.ErrorCode.busy, "Too many requests; try again in a minute."),

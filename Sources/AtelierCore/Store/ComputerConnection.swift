@@ -330,6 +330,9 @@ public final class ComputerConnection: Identifiable {
                 terminals[terminal]?.failed(text.isEmpty ? "This session isn't available." : text)
             } else if let asked = pendingFollow.removeValue(forKey: rid) {
                 followRefused(rid, asked, RequestError.host(code: code, message: text))
+            } else if let stream = conversations.values.first(where: { $0.followRid == rid }) {
+                // A followed conversation the computer can no longer read: told under the follow its page answered.
+                stream.stoppedReading(code, text)
             } else {
                 resolve(rid, with: .failure(RequestError.host(code: code, message: text)))
             }

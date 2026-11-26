@@ -91,8 +91,9 @@ public final class ConversationStream: Identifiable {
     @ObservationIgnored private weak var connection: ComputerConnection?
     /// Whether the computer sent this stream a `chat` on the current link, so it follows the session there.
     @ObservationIgnored private(set) var hearsChats = false
-    /// The `rid` of the stream's own follow for its newest page.
-    @ObservationIgnored private var followRid: Int?
+    /// The `rid` of the stream's own follow for its newest page: once that page is in, the computer answers it again
+    /// if it can no longer read the conversation.
+    @ObservationIgnored private(set) var followRid: Int?
 
     static let noAnswer = "The computer didn't answer. Try again."
     static let unavailable = "This session isn't available."
@@ -265,6 +266,14 @@ public final class ConversationStream: Identifiable {
 
     func olderFailed() {
         loadingOlder = false
+    }
+
+    /// The computer can no longer read the conversation it follows (protocol §6.6): it says so once, under the follow
+    /// whose page it answered last. The session shows its terminal with the computer's line; the computer still
+    /// follows it, so closing the stream stops that.
+    func stoppedReading(_ code: HostMessage.ErrorCode, _ message: String) {
+        guard phase == .live, Self.leavesItToTheTerminal(code, message) else { return }
+        phase = .terminal(message)
     }
 
     /// A refused, terminal or older-Atelier screen stays as it is: only a followed conversation waits to follow again.
