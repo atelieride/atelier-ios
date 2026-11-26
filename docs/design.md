@@ -406,7 +406,7 @@ read and to answer on a small screen.
   asks two questions, then the review page; `s-migrate`'s dialog can't be read; a Claude session started in `notes`
   waits on the folder trust dialog; in an idle session a prompt containing "steps" leads to a plan approval, one
   containing "database" is refused as "Claude asked something meanwhile…" and starts a permission, one starting with
-  "/" opens a menu. Switches: `-FakeHostOldAtelier YES`, `-FakeHostProbe YES`, `-FakeHostClaudeLag <s>`,
+  "/" opens a menu. Switches: `-FakeHostOldAtelier YES`, `-FakeHostProbe YES`, `-FakeHostClaudeLag <ms>`,
   `-ClaudeSessionStyle terminal`. UI tests of a Claude session's terminal launch with `-FakeHostOldAtelier YES`.
 
 ### Checked on a device
