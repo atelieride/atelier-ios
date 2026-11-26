@@ -56,9 +56,12 @@ enum MarkdownLook: Hashable {
 /// A run of inline code in a reply: drawn on its own rounded box.
 struct InlineCode: TextAttribute {}
 
-/// Text whose inline code sits on rounded `bg3` boxes (an attributed string's background has no radius). A span can
+/// Text whose inline code sits on rounded `box`es (an attributed string's background has no radius). A span can
 /// come as several runs (its padding is set in another font): one box takes each line's run of them.
 struct InlineCodeRenderer: TextRenderer {
+    /// The boxes' colour: the look's `bg3`, read by the view that draws the text, so a new look draws new boxes.
+    let box: Color
+
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
         for line in layout {
             var box: CGRect?
@@ -78,7 +81,7 @@ struct InlineCodeRenderer: TextRenderer {
 
     private func fill(_ span: CGRect, in context: inout GraphicsContext) {
         let box = Path(roundedRect: span.insetBy(dx: 0, dy: -1), cornerRadius: Aurora.radiusCode, style: .continuous)
-        context.fill(box, with: .color(Aurora.bg3))
+        context.fill(box, with: .color(self.box))
     }
 }
 
@@ -86,9 +89,12 @@ struct InlineCodeRenderer: TextRenderer {
 struct InlineText {
     let text: Text
     let hasCode: Bool
+    /// The colours it was styled in: the look's palette when it was made.
+    let palette: ThemePalette
 }
 
-/// Parsed replies and styled inline text, kept by their text so a row scrolled back into view isn't parsed again.
+/// Parsed replies and styled inline text, kept by their text so a row scrolled back into view isn't parsed again;
+/// styled text only while the theme it was styled in is worn.
 @MainActor
 enum MarkdownCache {
     /// The most replies whose blocks are kept.
@@ -136,10 +142,12 @@ enum MarkdownCache {
     }
 
     /// Inline Markdown in the look's fonts and colours. In the Conversation look inline code is marked to sit on a
-    /// rounded box (`InlineCodeRenderer`), with a little room each side.
+    /// rounded box (`InlineCodeRenderer`), with a little room each side. Its colours are the theme's worn now: text
+    /// kept from another theme is styled again (read in a view's body, a new theme redraws it).
     static func text(_ text: String, look: MarkdownLook) -> InlineText {
         let key = "\(look)\u{0}\(text)" as NSString
-        if let hit = texts.object(forKey: key) { return hit.value }
+        let palette = LiveLook.shared.look.palette
+        if let hit = texts.object(forKey: key), hit.value.palette == palette { return hit.value }
         let parsed = inlineParse(text)
         var result = Text(verbatim: "")
         var hasCode = false
@@ -177,7 +185,7 @@ enum MarkdownCache {
             pending.append(piece)
         }
         flush()
-        let inline = InlineText(text: result, hasCode: hasCode)
+        let inline = InlineText(text: result, hasCode: hasCode, palette: palette)
         texts.setObject(Box(inline), forKey: key)
         return inline
     }
@@ -214,7 +222,7 @@ struct InlineMarkdown: View {
 
     var body: some View {
         if inline.hasCode {
-            inline.text.textRenderer(InlineCodeRenderer())
+            inline.text.textRenderer(InlineCodeRenderer(box: Aurora.bg3))
         } else {
             inline.text
         }

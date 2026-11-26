@@ -1,7 +1,8 @@
 import XCTest
 
 /// The phone dresses like the computer it shows (the fake "Mac"'s `-FakeHostTheme`), or as Settings › Appearance
-/// says when customized here.
+/// says when customized here. The terminal's look is s-polish's terminal: Claude sessions open as their terminal
+/// here, as with an Atelier older than conversations (`-FakeHostOldAtelier`).
 @MainActor
 final class LookUITests: AtelierUITestCase {
     /// The average of a screenshot's red, green and blue at a point of the screen, 0–255.
@@ -39,7 +40,7 @@ final class LookUITests: AtelierUITestCase {
     }
 
     func testDressesLikeTheComputer() {
-        openSessions(extra: ["-FakeHostTheme", "daylight", "-SteadyCaret", "YES"])
+        openSessions(extra: ["-FakeHostTheme", "daylight", "-SteadyCaret", "YES", "-FakeHostOldAtelier", "YES"])
         waitUntil({ self.app.backgroundLevel() > 200 }, "the list isn't in Daylight")
         shot("look-01-daylight-sessions")
 
@@ -55,7 +56,8 @@ final class LookUITests: AtelierUITestCase {
     }
 
     func testAlwaysDarkTerminals() {
-        openSessions(extra: ["-FakeHostTheme", "daylight", "-FakeHostTerminalsDark", "YES", "-SteadyCaret", "YES"])
+        openSessions(extra: ["-FakeHostTheme", "daylight", "-FakeHostTerminalsDark", "YES", "-SteadyCaret", "YES",
+                             "-FakeHostOldAtelier", "YES"])
         element("session-s-polish").tap()
         let terminal = element("terminal")
         waitFor(terminal, timeout: 10)
@@ -67,7 +69,7 @@ final class LookUITests: AtelierUITestCase {
     }
 
     func testCustomizeOnThisPhone() {
-        openSessions(extra: ["-FakeHostTheme", "aurora", "-SteadyCaret", "YES"])
+        openSessions(extra: ["-FakeHostTheme", "aurora", "-SteadyCaret", "YES", "-FakeHostOldAtelier", "YES"])
         XCTAssertLessThan(app.backgroundLevel(), 60, "Aurora isn't dark")
         element("open-settings").tap()
         let customize = element("look-customize")

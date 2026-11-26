@@ -80,6 +80,8 @@ public final class FakeHost {
         public enum Script: String, Sendable {
             /// "Snapshot tests for rows" finishes, unread; 2 s later "Rate limits per room" asks a question.
             case states
+            /// The "Mac" changes its theme to Daylight, a light one, while the phone shows it.
+            case daylight
         }
     }
 
@@ -304,6 +306,13 @@ public final class FakeHost {
                 self?.update("s-tests") { $0.finish() }
                 try? await Task.sleep(for: .seconds(2))
                 self?.update("s-limits") { $0.askQuestion() }
+            }
+        case .daylight:
+            Task { [weak self] in
+                try? await Task.sleep(for: delay)
+                guard let self else { return }
+                options.theme = "daylight"
+                if let look = lookJSON { broadcast(look) }
             }
         }
     }

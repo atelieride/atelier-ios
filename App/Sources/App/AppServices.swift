@@ -56,6 +56,8 @@ import UIKit
 ///   -FakeHostCreatedStateLag <ms>   with the fake host: a new session shows in the state that long after `created`
 ///   -FakeHostScript states      with the fake host: a working session finishes 2 s after the first state, another
 ///                               starts waiting 2 s later (the state cues)
+///   -FakeHostScript daylight    with the fake host: the computer turns to the Daylight theme 2 s after the first
+///                               state, while the phone shows it
 ///   -FakeHostScriptDelay <ms>   with -FakeHostScript: its first change comes that long after the first state
 ///   -FakeHostScriptSignal <name>   with -FakeHostScript: the delay counts from when the Darwin notification <name>
 ///                               is posted instead (a UI test starts the script once it has the screen it watches)

@@ -871,7 +871,7 @@ final class AtelierUITests: AtelierUITestCase {
     /// The conversation opens at its newest entry, and one flick glides it far up as a list does, while the
     /// computer's terminal is never attached, typed into or resized.
     func testConversationOpensAtTheBottomAndFlickScrolls() {
-        openSessions(arguments: ["-FakeHostProbe", "YES"])
+        openSessions(extra: ["-FakeHostProbe", "YES"])
         let list = openConversation("s-refactor")
         let newest = element("entry-160")
         waitFor(newest, timeout: 10)
@@ -978,7 +978,7 @@ final class AtelierUITests: AtelierUITestCase {
     /// The network drops while an older page is on its way, and the app connects again by itself: the older page is
     /// asked for again, and the reader at the top gets its entries.
     func testOlderPagesComeAfterTheLinkComesBack() {
-        openSessions(arguments: ["-FakeHostDropOnOlderPage", "YES"])
+        openSessions(extra: ["-FakeHostDropOnOlderPage", "YES"])
         openConversation("s-refactor")
         waitFor(element("entry-160"), timeout: 10)
         let top = element("conversation-top")
@@ -994,7 +994,7 @@ final class AtelierUITests: AtelierUITestCase {
     func testAReplacedConversationShowsItsNewestEntry() {
         // Long enough for the reader to be in place first, on a slow run too (an entry gone while the test reads it
         // fails the test).
-        openSessions(arguments: ["-FakeHostStartOverAfter", "25000"])
+        openSessions(extra: ["-FakeHostStartOverAfter", "25000"])
         openConversation("s-refactor")
         waitFor(element("entry-160"), timeout: 10)
         scrollToEntry("entry-140")
@@ -1030,7 +1030,7 @@ final class AtelierUITests: AtelierUITestCase {
     /// The largest text: the conversation still opens at its newest entry.
     func testConversationAtLargeText() {
         launch(paired: true,
-               arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+               extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         waitFor(element("connection-status"), timeout: 10)
         waitUntil({ self.element("connection-status").label.contains("Online") }, "not online")
         openConversation("s-refactor")
@@ -1038,6 +1038,51 @@ final class AtelierUITests: AtelierUITestCase {
         waitFor(newest, timeout: 10)
         waitUntil({ self.isOnScreen(newest) }, "the conversation didn't open at its newest entry")
         shot("50c-conversation-large-text")
+    }
+
+    /// The median brightness inside an element, clear of its edges: its background more than its text, 0–255.
+    private func level(inside target: XCUIElement) -> Int {
+        let band = ScreenPixels.levels(in: target.frame.insetBy(dx: 24, dy: 6)).sorted()
+        return band.isEmpty ? 0 : band[band.count / 2]
+    }
+
+    /// The darkest point inside an element: where its text is drawn on a light theme.
+    private func darkest(in target: XCUIElement) -> Int {
+        ScreenPixels.levels(in: target.frame).min() ?? 255
+    }
+
+    /// The conversation wears the computer's look, and a new one at once while it shows: Aurora's night, then
+    /// Daylight's when the computer turns to it, its cards, replies and an edit's diff included.
+    func testTheConversationFollowsTheComputersLook() {
+        let signal = "dev.useatelier.ios.uitests.daylight.\(UUID().uuidString)"
+        openSessions(extra: ["-FakeHostScript", "daylight", "-FakeHostScriptDelay", "0",
+                             "-FakeHostScriptSignal", signal, "-SteadyCaret", "YES"])
+        openConversation("s-refactor")
+        waitFor(element("entry-160"), timeout: 10)
+        // The edit's diff, unfolded.
+        let edit = scrollToEntry("entry-154")
+        edit.tap()
+        let diff = element("entry-154-detail")
+        waitFor(diff)
+        settleConversation()
+        XCTAssertLessThan(level(inside: diff), 60, "the diff isn't dark in Aurora")
+        shot("50f-conversation-aurora-diff")
+        // A tool row on its card, and a reply.
+        let card = scrollToEntry("entry-157")
+        let reply = element("entry-159")
+        waitUntil({ self.isOnScreen(reply) }, "the reply isn't on screen with the card")
+        XCTAssertLessThan(app.backgroundLevel(), 60, "the conversation isn't in Aurora")
+        XCTAssertLessThan(level(inside: card), 60, "the tool card isn't dark in Aurora")
+        shot("50f-conversation-aurora")
+
+        notify_post(signal)
+        waitUntil({ self.app.backgroundLevel() > 200 }, "the conversation didn't turn to Daylight")
+        waitUntil({ self.level(inside: card) > 200 }, "the tool card kept Aurora's colours: \(level(inside: card))")
+        waitUntil({ self.darkest(in: reply) < 100 }, "the reply isn't dark ink on Daylight: \(darkest(in: reply))")
+        shot("50g-conversation-daylight")
+        scrollToEntry("entry-154")
+        waitUntil({ self.level(inside: diff) > 200 }, "the diff kept Aurora's colours: \(level(inside: diff))")
+        shot("50g-conversation-daylight-diff")
     }
 
     // MARK: New sessions
@@ -1112,6 +1157,11 @@ final class AtelierUITests: AtelierUITestCase {
         waitUntil({ start.isEnabled }, "Start stayed disabled")
     }
 
+    /// A session's screen is up: its conversation, its terminal, or the moment before the computer lists it.
+    private var aSessionShows: Bool {
+        element("conversation-title").exists || element("terminal-title").exists || element("session-opening").exists
+    }
+
     /// The New session sheet let go while its session is still starting.
     private func cancelStartingSheet() {
         app.buttons["Cancel"].tap()
@@ -1151,10 +1201,11 @@ final class AtelierUITests: AtelierUITestCase {
         element("open-settings").tap()
         let done = element("settings-done")
         waitFor(done)
-        answerTheCreate(thenExpect: "Settings") { done.exists && !self.element("terminal-title").exists }
+        answerTheCreate(thenExpect: "Settings") { done.exists && !self.aSessionShows }
         done.tap()
         waitUntil({ !done.exists }, "Settings stayed")
-        XCTAssertFalse(element("terminal-title").waitForExistence(timeout: 2), "the new session opened later")
+        RunLoop.current.run(until: Date().addingTimeInterval(2))
+        XCTAssertFalse(aSessionShows, "the new session opened later")
         scrollTo("session-s-new-101")
     }
 
@@ -1168,11 +1219,12 @@ final class AtelierUITests: AtelierUITestCase {
         app.buttons["New Activity…"].tap()
         waitFor(placeName)
         answerTheCreate(thenExpect: "the naming sheet") {
-            self.placeName.exists && !self.element("terminal-title").exists
+            self.placeName.exists && !self.aSessionShows
         }
         element("place-name-cancel").tap()
         waitUntil({ !self.placeName.exists }, "the naming sheet stayed")
-        XCTAssertFalse(element("terminal-title").waitForExistence(timeout: 2), "the new session opened later")
+        RunLoop.current.run(until: Date().addingTimeInterval(2))
+        XCTAssertFalse(aSessionShows, "the new session opened later")
         scrollTo("session-s-new-101")
     }
 
@@ -1185,33 +1237,34 @@ final class AtelierUITests: AtelierUITestCase {
         let start = element("new-session-start")
         answerTheCreate(thenExpect: "the newer sheet") {
             start.exists && start.isEnabled && !start.label.contains("Starting")
-                && !self.element("terminal-title").exists
+                && !self.aSessionShows
         }
         shot("25c-slow-new-session-newer-sheet")
         app.buttons["Cancel"].tap()
         waitUntil({ !start.exists }, "the newer sheet stayed")
-        XCTAssertFalse(element("terminal-title").waitForExistence(timeout: 2), "the new session opened later")
+        RunLoop.current.run(until: Date().addingTimeInterval(2))
+        XCTAssertFalse(aSessionShows, "the new session opened later")
         scrollTo("session-s-new-101")
     }
 
     /// Staying on the sheet while a slow computer starts the session: when it answers, the sheet goes and the new
-    /// session's terminal opens.
+    /// session's conversation opens.
     func testASlowNewSessionOpensWhenThePersonWaited() {
         startSlowSession()
         notify_post(createSignal)
-        let title = element("terminal-title")
-        waitUntil({ title.exists && title.label.contains("New session") }, "the new session's terminal didn't open")
+        let title = element("conversation-title")
+        waitUntil({ title.exists && title.label.contains("New session") }, "the new session didn't open")
         XCTAssertFalse(element("new-session-start").exists, "the sheet stayed")
     }
 
     /// Letting the sheet go while a slow computer starts the session, and staying on the list: the new session's
-    /// terminal opens when it answers, as it would have from the sheet.
+    /// conversation opens when it answers, as it would have from the sheet.
     func testASlowNewSessionOpensOverTheListThePersonStayedOn() {
         startSlowSession()
         cancelStartingSheet()
         notify_post(createSignal)
-        let title = element("terminal-title")
-        waitUntil({ title.exists && title.label.contains("New session") }, "the new session's terminal didn't open")
+        let title = element("conversation-title")
+        waitUntil({ title.exists && title.label.contains("New session") }, "the new session didn't open")
     }
 
     // MARK: Workspaces and activities

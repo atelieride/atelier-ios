@@ -394,6 +394,16 @@ struct FakeHostTests {
         #expect(await eventually { tests() == .done })
     }
 
+    @Test("the daylight script turns the computer to Daylight while the phone is connected")
+    func daylightScript() async throws {
+        let (_, connection) = try await Self.online {
+            $0.script = .daylight
+            $0.scriptDelay = .milliseconds(20)
+        }
+        #expect(await eventually { connection.look?.theme == "daylight" })
+        #expect(connection.look?.current?.appearance == .light)
+    }
+
     @Test("a create held by a signal is answered only once the signal is posted, however long that takes")
     func createWaitsForItsSignal() async throws {
         let signal = "dev.useatelier.ios.tests.create.\(UUID().uuidString)"

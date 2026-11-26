@@ -164,7 +164,7 @@ struct ConversationCodingTests {
     func sessionAsk() throws {
         func state(_ ask: String) throws -> Session {
             let json = #"{"t":"state","projects":[],"resumables":[],"sessions":[{"id":"s1","project":"p","title":"T","claude":true,"state":"waiting","ask":"\#(ask)"}]}"#
-            guard case .state(_, let sessions, _) = try Self.decode(json) else { throw Failure.notAChat(.unknown(type: "")) }
+            guard case .state(_, let sessions, _, _) = try Self.decode(json) else { throw Failure.notAChat(.unknown(type: "")) }
             return sessions[0]
         }
         let session = try state("a-9")

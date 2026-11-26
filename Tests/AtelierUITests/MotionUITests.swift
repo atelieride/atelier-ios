@@ -4,6 +4,14 @@ import XCTest
 /// The motion layer: its switches and the setting, the launch, and entering a session.
 @MainActor
 final class MotionUITests: AtelierUITestCase {
+    /// Entering a session is the terminal's moment: a Claude session opens as its terminal here, as with an Atelier
+    /// older than conversations (`-FakeHostOldAtelier`), so the moments' tests watch the screen that has them.
+    override func launch(paired: Bool, notifications: Bool = false, appLock: Bool = false,
+                         launchAnimation: Bool = false, extra: [String] = []) {
+        super.launch(paired: paired, notifications: notifications, appLock: appLock, launchAnimation: launchAnimation,
+                     extra: ["-FakeHostOldAtelier", "YES"] + extra)
+    }
+
     /// The split screen's tests turn the simulator to landscape: the tests after them expect it upright.
     override func tearDown() async throws {
         if XCUIDevice.shared.orientation != .portrait { XCUIDevice.shared.orientation = .portrait }
@@ -665,10 +673,12 @@ final class MotionUITests: AtelierUITestCase {
     }
 
     /// From the placeholder, the terminal comes in from 48 pt to the right and lands: its frame is read early and late.
+    /// A plain terminal's: a Claude session's screen asks for its conversation first and shows the terminal only once
+    /// the older Atelier refuses it, by then partway through the spring.
     func testSplitTerminalSpringsIn() {
         // Forty times slower: the spring lasts 21 s, so a read right after the tap is well inside it.
-        let (polish, _) = launchSplit(scale: 40)
-        polish.tap()
+        let (_, dev) = launchSplit(scale: 40)
+        dev.tap()
         let terminal = element("session-bar")
         waitFor(terminal, timeout: 10)
         let early = terminal.frame.minX

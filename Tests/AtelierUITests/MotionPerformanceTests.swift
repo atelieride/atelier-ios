@@ -224,12 +224,14 @@ final class MotionPerformanceTests: XCTestCase {
 
     // MARK: Driving the app
 
-    /// The fake host, paired, silent; the launch animation only when asked; the moments' probes in sight.
+    /// The fake host, paired, silent; the launch animation only when asked; the moments' probes in sight. Claude
+    /// sessions open as their terminal (an Atelier older than conversations): entering a session is the terminal's
+    /// moment, measured against main's.
     private func launch(animation: Bool = false, extra: [String] = []) {
         app = XCUIApplication()
         app.launchArguments = ["-UseFakeHost", "YES", "-FakeHostFast", "YES", "-FakeHostPaired", "YES",
                                "-DisableNotifications", "YES", "-LaunchAnimation", animation ? "YES" : "NO",
-                               "-ExposeMotion", "YES"] + extra
+                               "-ExposeMotion", "YES", "-FakeHostOldAtelier", "YES"] + extra
         app.launch()
     }
 
