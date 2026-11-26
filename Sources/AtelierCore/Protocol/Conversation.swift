@@ -167,7 +167,8 @@ public struct Entry: Sendable, Hashable, Identifiable, Decodable {
         enum Keys: String, CodingKey { case text, status }
     }
 
-    /// Throws for a kind this version doesn't know or an entry missing what its kind needs; `Lossy` skips it.
+    /// Throws for a kind this version doesn't know or an entry missing what its kind needs (a todos entry without
+    /// `items` is an empty list, its unreadable items left out); `Lossy` skips it.
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
         n = try c.decode(Int.self, forKey: .n)
