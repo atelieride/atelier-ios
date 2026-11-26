@@ -20,6 +20,10 @@ extension Router {
             openSessionID = nil
             model.select(connection.id)
         }
+        // Where the person starts from: the screen as the link leaves it, the session open then and anything already
+        // over it. A session the link starts opens only if nothing new has come over it by then (the waits below
+        // included).
+        let origin = currentOrigin
         let name = connection.computer.name
         // Counted from the unlock: the lock screen may have stayed up for a while.
         let deadline = ContinuousClock.now + linkWait
@@ -55,12 +59,21 @@ extension Router {
                 sheet = .newSession(NewSessionTarget(kind: kind))
                 return
             }
-            await create(link, in: project, kind: kind, account: account, on: connection, model: model,
-                         deadline: deadline)
+            await create(link, in: project, kind: kind, account: account, from: origin, on: connection,
+                         model: model, deadline: deadline)
         case .usage:
             // Every account's limits, as the computer header's usage opens them.
             sheet = .usage(nil)
         }
+    }
+
+    /// The New session link whose session is being started comes again (a control tapped twice, the Action button
+    /// pressed again): it takes the screen over again as it did, once the app lock lets links act, and the session
+    /// opens where it leaves it. No second request goes.
+    func takeOverAgain() {
+        guard lock?.letsLinksAct != false else { return }
+        sheet = nil
+        startingOrigin = currentOrigin
     }
 
     /// The link's computer, or the one on screen when it names none; nil (with an alert) when it isn't paired.
@@ -106,10 +119,12 @@ extension Router {
 
     /// Starts a session as the New session sheet does: only in a project the computer lists, and on an account it
     /// lists (named only when it isn't the default one; Claude sessions only). While the request is out, `link` again
-    /// is dropped (`starting`). Its terminal opens only if the person is still where the link left them when the
-    /// computer answers; otherwise its row simply shows in the list.
+    /// starts no second one (`starting`). Its terminal opens only if nothing new has come over the screen the link took
+    /// over (`origin`, or where the same link again last took it over) when the computer answers; otherwise its row
+    /// simply shows in the list.
     private func create(_ link: AtelierLink, in project: String, kind: SessionKind, account: String?,
-                        on connection: ComputerConnection, model: AppModel, deadline: ContinuousClock.Instant) async {
+                        from origin: Origin, on connection: ComputerConnection, model: AppModel,
+                        deadline: ContinuousClock.Instant) async {
         let name = connection.computer.name
         let title = kind == .claude ? "Can't start the session" : "Can't start the terminal"
         guard connection.projects.contains(where: { $0.id == project }) else {
@@ -134,16 +149,20 @@ extension Router {
         // The accounts' wait may have let the lock come back.
         guard await waitUntilUnlocked(), model.selectedConnection === connection else { return }
         starting = link
+        startingOrigin = origin
         // A newer link may be starting its own by the time this one's answer comes.
-        defer { if starting == link { starting = nil } }
-        // Where the person is as the request goes: the screen the link left, with the session open then, if any. A
-        // slow computer may answer once they have gone elsewhere.
-        let over = openSessionID
+        defer {
+            if starting == link {
+                starting = nil
+                startingOrigin = nil
+            }
+        }
         do {
             let id = try await connection.create(project: project, kind: kind, account: named)
             guard !Task.isCancelled else { return }
-            // Moved on (another session, a sheet, an alert…): nothing is dismissed or pushed over where they went.
-            guard stayedForLinkSession(over: over) else { return }
+            // Moved on (another session, a sheet, an alert…): nothing is dismissed or pushed over where they went. A
+            // slow computer may answer long after the link took over, or after the same link again took over anew.
+            guard stayedForLinkSession(from: startingOrigin ?? origin) else { return }
             openTerminal(id)
         } catch {
             guard !Task.isCancelled else { return }

@@ -215,6 +215,31 @@ final class WidgetLinkUITests: XCTestCase {
         wait(for: [held], timeout: 15)
     }
 
+    /// A widget's New session on another account than the default one waits for the computer's accounts, which come
+    /// late here (20 s after the state, within a 60 s wait). The person opens another session meanwhile: the link had
+    /// already taken over the list, so that is moving on. That session stays in front, and the new one's row shows in
+    /// the list.
+    func testASlowNewSessionLinkLeavesASessionOpenedWhileItWaits() throws {
+        createSignal = "dev.useatelier.ios.ui-tests.create.\(UUID().uuidString)"
+        let name = "\(createSignal).held"
+        launch(["-FakeHostCreateSignal", createSignal, "-FakeHostUsageLag", "20000", "-LinkWaitSeconds", "60"])
+        waitFor(element("session-s-polish"), timeout: 10)
+        let heldEarly = XCTDarwinNotificationExpectation(notificationName: name)
+        let held = XCTDarwinNotificationExpectation(notificationName: name)
+        try follow("atelier://new?c=\(computer)&p=p-notes&k=claude&a=a-work")
+        scrollTo("session-s-dev").tap()
+        let title = element("terminal-title")
+        waitUntil({ title.exists && title.label.contains("dev server") }, "dev server's terminal didn't open")
+        // Checked after the tap: a test too slow for the accounts' wait fails here rather than test nothing.
+        XCTAssertEqual(XCTWaiter().wait(for: [heldEarly], timeout: 0.1), .timedOut,
+                       "the request went out before dev server opened")
+        wait(for: [held], timeout: 40)
+        answerTheCreate(thenExpect: "dev server's terminal") { title.exists && title.label.contains("dev server") }
+        back()
+        let row = scrollTo("session-s-new-101")
+        XCTAssertTrue(row.label.contains("account Work"), row.label)
+    }
+
     /// The slow computer answers now; then `stays` holds for a while (the answer and a push would both be over within
     /// a second).
     private func answerTheCreate(thenExpect what: String, _ stays: @escaping () -> Bool) {

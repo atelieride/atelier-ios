@@ -211,9 +211,15 @@ struct LinkActionsTests {
     /// A New session link whose computer takes its time: the host holds the create until `answer()`.
     @MainActor
     struct SlowNewLink {
+        let model: AppModel
         let connection: ComputerConnection
         let router: Router
+        let link: AtelierLink
         let signal: String
+        let heldCreate: FakeHostTests.HeldCreate
+
+        /// Whether the host came to hold the create: the request has gone out.
+        func held() async -> Bool { await eventually { heldCreate.said } }
 
         /// The computer answers now; true once the link has dealt with the answer.
         func answer() async -> Bool {
@@ -225,20 +231,29 @@ struct LinkActionsTests {
         var created: Session? { connection.sessions.first { $0.id.hasPrefix("s-new") } }
     }
 
-    /// Follows a New session link on a slow computer, after `before` (where the person is when the link comes);
-    /// returns once the host holds the create, the request out.
-    static func slowNewLink(before: (Router) -> Void = { _ in }) async throws -> SlowNewLink {
+    /// Follows a New session link on a slow computer, after `before` (where the person is when the link comes),
+    /// behind `lock` if there is one; its connection started unless `started` is false.
+    static func followSlowNewLink(started: Bool = true, lock: AppLock? = nil,
+                                  before: (Router) -> Void = { _ in }) throws -> SlowNewLink {
         let signal = "dev.useatelier.ios.tests.create.\(UUID().uuidString)"
         let held = FakeHostTests.HeldCreate(signal)
-        let (model, id) = paired(createSignal: signal)
+        let (model, id) = paired(createSignal: signal, started: started)
         let connection = try #require(model.selectedConnection)
         let router = Router()
+        router.lock = lock
         before(router)
         let link = AtelierLink.new(computer: id, project: "p-notes", kind: .claude, account: nil)
         router.open(link.url, model: model)
-        #expect(await eventually { held.said }, "the create never went out")
-        #expect(router.starting == link)
-        return SlowNewLink(connection: connection, router: router, signal: signal)
+        return SlowNewLink(model: model, connection: connection, router: router, link: link, signal: signal,
+                           heldCreate: held)
+    }
+
+    /// `followSlowNewLink`, returning once the host holds the create, the request out.
+    static func slowNewLink(lock: AppLock? = nil, before: (Router) -> Void = { _ in }) async throws -> SlowNewLink {
+        let slow = try followSlowNewLink(lock: lock, before: before)
+        #expect(await slow.held(), "the create never went out")
+        #expect(slow.router.starting == slow.link)
+        return slow
     }
 
     @Test("new, slow: another session opened meanwhile stays in front; the new one only joins the list")
@@ -280,7 +295,7 @@ struct LinkActionsTests {
         @MainActor
         func put(on router: Router) {
             switch self {
-            case .alert: router.alert = Router.Alert(title: "Can't rename", message: "That session has ended.")
+            case .alert: router.alert = Router.Alert(title: "Can't connect", message: "Couldn't reach Studio Mac.")
             case .listCover: router.listCovers = true
             case .pairing: router.pairingAnother = true
             case .notificationIntro: router.notificationIntro = true
@@ -325,6 +340,83 @@ struct LinkActionsTests {
         #expect(slow.router.sheet == nil, "the link didn't take the sheet down")
         #expect(await slow.answer())
         #expect(slow.router.openSessionID?.hasPrefix("s-new") == true, "the new session didn't open")
+    }
+
+    /// The link takes over the screen as it is, a cover and all (an earlier tap's "Can't connect" still up): only
+    /// what comes over it afterwards is the person moving on.
+    @Test("new, slow: something already over the list as the link took over doesn't keep the new session from opening",
+          arguments: Cover.allCases)
+    func slowNewLinkOpensUnderACoverAlreadyUp(_ cover: Cover) async throws {
+        let slow = try await Self.slowNewLink { cover.put(on: $0) }
+        #expect(await slow.answer())
+        #expect(slow.router.openSessionID?.hasPrefix("s-new") == true, "the \(cover) kept the new session from opening")
+    }
+
+    /// Alerts are told apart by identity: another alert saying the same is something new over the screen.
+    @Test("new, slow: another alert in place of the one already up, the same words: nothing opens")
+    func slowNewLinkLeavesANewerAlert() async throws {
+        let slow = try await Self.slowNewLink { Cover.alert.put(on: $0) }
+        Cover.alert.put(on: slow.router)
+        #expect(await slow.answer())
+        #expect(slow.router.openSessionID == nil, "the new session opened under the newer alert")
+    }
+
+    @Test("new, slow: the app lock back when the computer answers: nothing opens behind it")
+    func slowNewLinkLeavesTheLock() async throws {
+        let lock = AppLockTests.lock(paired: true)
+        await lock.unlock()
+        let slow = try await Self.slowNewLink(lock: lock)
+        AppLockTests.leaveAndComeBack(lock)
+        #expect(lock.isLocked)
+        #expect(await slow.answer())
+        #expect(slow.router.openSessionID == nil, "the new session opened behind the lock")
+    }
+
+    /// Where the person started is the screen as the link took it over, before the waits for the connection and the
+    /// accounts: a session opened during them is the person moving on, as a sheet opened then is.
+    @Test("new, slow: a session opened while the link waits for its computer stays in front; the new one only joins the list")
+    func slowNewLinkLeavesASessionOpenedWhileItWaits() async throws {
+        // Settings up as the link comes: its going is the link taking over.
+        let slow = try Self.followSlowNewLink(started: false) { $0.sheet = .settings }
+        #expect(await eventually { slow.router.sheet == nil }, "the link didn't take over")
+        slow.router.openTerminal("s-dev")
+        slow.model.startSelected()
+        #expect(await slow.held(), "the create never went out")
+        #expect(await slow.answer())
+        #expect(slow.router.openSessionID == "s-dev", "the new session took over")
+        #expect(await eventually { slow.created != nil }, "the session wasn't started")
+    }
+
+    /// The same link again while its session is being started (the Action button pressed twice): no second session,
+    /// but the link takes the screen over again as the first did, and where it leaves it is the new starting point.
+    @Test("new, slow: the same link again takes the screen over again; the session opens there, and only one starts")
+    func slowNewLinkAgainTakesOverAgain() async throws {
+        let slow = try await Self.slowNewLink()
+        slow.router.openTerminal("s-dev")
+        slow.router.sheet = .settings
+        slow.router.open(slow.link.url, model: slow.model)
+        #expect(slow.router.sheet == nil, "the link again didn't take the sheet down")
+        #expect(slow.router.starting == slow.link)
+        #expect(await slow.answer())
+        #expect(slow.router.openSessionID?.hasPrefix("s-new") == true, "the new session didn't open")
+        // Long enough for a second create to have come back.
+        try await Task.sleep(for: .milliseconds(500))
+        let started = slow.connection.sessions.filter { $0.id.hasPrefix("s-new") }
+        #expect(started.count == 1, "\(started.map(\.id))")
+    }
+
+    @Test("new, slow: a create that fails still says so, wherever the person went")
+    func slowNewLinkThatFailsSaysSo() async throws {
+        let slow = try await Self.slowNewLink()
+        slow.router.sheet = .settings
+        // The connection drops while the computer takes its time.
+        slow.connection.pause()
+        #expect(await eventually { slow.router.starting == nil })
+        #expect(slow.router.alert?.message == "Couldn't reach Studio Mac.")
+        #expect(slow.router.sheet?.id == "settings")
+        #expect(slow.router.openSessionID == nil)
+        // Lets the host's held create go.
+        notify_post(slow.signal)
     }
 
     // MARK: The app lock
@@ -424,7 +516,8 @@ struct LinkActionsTests {
         let router = Router()
         await router.handle(.answer(computer: id, session: "s-gone", wait: "w-gone-1", choice: .allow), model: model)
         #expect(router.sheet == nil)
-        #expect(router.alert == Router.Alert(title: "Can't answer", message: "That session has ended."))
+        #expect(router.alert?.title == "Can't answer")
+        #expect(router.alert?.message == "That session has ended.")
     }
 
     /// Behind the lock, the Face ID that unlocks the app counts for the answer the link brings. The computer may

@@ -260,11 +260,12 @@ paired computers (widgets follow the computer the app shows); answering a questi
   a session, then open it), `atelier://answer` (the Face ID confirmation), `atelier://usage` (every account's limits).
   Each names the computer; the app waits for the app lock (also while it comes back from the background, before the
   relock is decided), then for the computer's connection (up to 15 s) before acting, and says so when it can't. A
-  new session opens only if the person is still where the link left them when the computer answers (as from the New
-  session sheet): a slow computer's session that comes once they have opened another session, a sheet or anything
-  else only joins the list. The only intents that run without opening the app change nothing on the computer (the
-  arrow to the next request). The snapshot also notes which computer it shows: a notice from another paired computer
-  leaves it alone.
+  new session opens only if nothing new has come over the screen the link took over by the time the computer answers
+  (as from the New session sheet): once the person has opened another session, a sheet or anything else meanwhile,
+  the waits included, it only joins the list; an alert already up as the link came doesn't count. The same link
+  again while its session is being started starts no second one: it takes the screen over again. The only intents
+  that run without opening the app change nothing on the computer (the arrow to the next request). The snapshot also
+  notes which computer it shows: a notice from another paired computer leaves it alone.
 - **A widget extension target** (`AtelierWidgets`) links AtelierCore like the notification extension and bundles the
   Aurora fonts. The widget views are compiled into the app too, for a Debug-only gallery the UI tests screenshot.
 

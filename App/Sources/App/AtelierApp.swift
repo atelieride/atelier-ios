@@ -221,10 +221,24 @@ final class Router {
         }
     }
 
-    /// Something that couldn't be done, over everything: what, then why.
+    /// Something that couldn't be done, over everything: what, then why. Each one is told apart from any other, even
+    /// one that says the same.
     struct Alert: Equatable {
+        let id = UUID()
         var title: String
         var message: String
+    }
+
+    /// The screen something that opens a new session started from: the session open then (nil: none) and what
+    /// already lay over it. The new session opens only if nothing new has come over that screen by the time it is
+    /// created.
+    struct Origin {
+        var session: String?
+        /// The alert up then, by identity.
+        var alert: UUID?
+        var listCovers = false
+        var pairingAnother = false
+        var notificationIntro = false
     }
 
     /// How long a link from outside waits for its computer's connection before saying it couldn't reach it.
@@ -278,8 +292,10 @@ final class Router {
     /// The link from outside being followed; a newer one replaces it.
     @ObservationIgnored private var following: Task<Void, Never>?
     /// The New session link whose session is being started on the computer: the request has gone out, so the same
-    /// link again (a control tapped twice) is dropped rather than starting a second session.
+    /// link again (a control tapped twice) starts no second session; it takes the screen over again instead.
     @ObservationIgnored var starting: AtelierLink?
+    /// Where `starting` last took the screen over: its session opens only if nothing new has come over it since.
+    @ObservationIgnored var startingOrigin: Origin?
     /// The explanation before asking for notification permission, after the first pairing.
     var notificationIntro = false
     /// A sheet, alert or confirmation the sessions list presents of its own (rename, move, close, place names).
@@ -305,8 +321,12 @@ final class Router {
     /// one (the camera app, `simctl openurl`).
     func open(_ url: URL, model: AppModel) {
         if let link = AtelierLink.parse(url) {
-            // Its session is being started already: that one opens, and no second one starts.
-            if link == starting { return }
+            // Its session is being started already: no second one starts. The link takes the screen over again as
+            // the first did, and that session opens where it leaves it, if the person stays there.
+            if link == starting {
+                takeOverAgain()
+                return
+            }
             // The newest link wins.
             dropPendingLink()
             following = Task { await handle(link, model: model) }
@@ -351,23 +371,32 @@ final class Router {
     /// an alert, the lock or another session's terminal has come over it.
     func stayedForNewSession(from presentation: UUID, over: String?) -> Bool {
         let sheetStayed = sheet == nil || showsNewSession(presentation)
-        return sheetStayed && screenStayed(over: over)
+        // Nothing else can be over the list while the sheet comes up: only its session counts.
+        return sheetStayed && nothingNew(over: Origin(session: over))
     }
 
-    /// A session a link started (a widget's, a control's or a shortcut's) has been created; as the request went, the
-    /// link had left the screen with the session `over` open (nil: none). Whether the person is still there, so its
-    /// terminal may open: not once a sheet, an alert, the lock or another session's terminal has come over it. What
-    /// counts is the screen now: back there from elsewhere is still there.
-    func stayedForLinkSession(over: String?) -> Bool {
-        sheet == nil && screenStayed(over: over)
+    /// A session a link started (a widget's, a control's or a shortcut's) has been created; the link took the screen
+    /// over at `origin`. Whether the person is still there, so its terminal may open: not once a sheet, an alert, the
+    /// lock or another session's terminal has come over it since. What counts is the screen now: back there from
+    /// elsewhere is still there.
+    func stayedForLinkSession(from origin: Origin) -> Bool {
+        sheet == nil && nothingNew(over: origin)
     }
 
-    /// Whether the screen a new session was started from, with the session `over` open then (nil: none), is still in
-    /// front, its sheets aside (each caller judges its own): no other session's terminal, no alert, none of the list's
-    /// own sheets, no pairing, no notifications' explanation, no lock.
-    private func screenStayed(over: String?) -> Bool {
-        let sessionStayed = openSessionID == nil || openSessionID == over
-        return sessionStayed && alert == nil && !listCovers && !pairingAnother && !notificationIntro
+    /// The screen as it is now, where a link taking it over starts from.
+    var currentOrigin: Origin {
+        Origin(session: openSessionID, alert: alert?.id, listCovers: listCovers, pairingAnother: pairingAnother,
+               notificationIntro: notificationIntro)
+    }
+
+    /// Whether nothing new has come over the screen `origin` describes, its sheets aside (each caller judges its own):
+    /// no other session's terminal, no alert, list sheet, pairing or notifications' explanation that wasn't there
+    /// already, and never the lock.
+    private func nothingNew(over origin: Origin) -> Bool {
+        let sessionStayed = openSessionID == nil || openSessionID == origin.session
+        let alertStayed = alert == nil || alert?.id == origin.alert
+        return sessionStayed && alertStayed && (!listCovers || origin.listCovers)
+            && (!pairingAnother || origin.pairingAnother) && (!notificationIntro || origin.notificationIntro)
             && lock?.isLocked != true
     }
 
