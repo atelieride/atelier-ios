@@ -45,7 +45,7 @@ copy of the relay's: change it there first, then here and in Atelier. Why things
 
 | Part | Where | Notes |
 |---|---|---|
-| Core | `Sources/AtelierCore/` | No UI: pairing codes and PBKDF2 (`Pairing/`), Noise XX / XXpsk3 on CryptoKit (`Noise/`), framing and fragments (`Channel/`), the app messages (`Protocol/`), the relay socket (`Relay/`), one computer's link (`Link/`), Keychain stores (`Store/`), the in-app fake host for Debug and tests (`Fake/`). |
+| Core | `Sources/AtelierCore/` | No UI: pairing codes and PBKDF2 (`Pairing/`), Noise XX / XXpsk3 on CryptoKit (`Noise/`), framing and fragments (`Channel/`), the app messages (`Protocol/`), the relay socket (`Relay/`), one computer's link (`Link/`), the conversation's pure Markdown parser (`Conversation/`; its stream is in `Store/`), Keychain stores (`Store/`), the in-app fake host for Debug and tests (`Fake/`). |
 | App | `App/Sources/` | SwiftUI screens: Welcome and pairing, sessions, terminal (SwiftTerm), settings; Aurora theme. |
 | Look | `Sources/AtelierCore/Look/`, `App/Sources/Theme/` | The computer's look (protocol §6.1 `look`, kept per computer in `LookCache`) and the phone's own (Settings › Appearance), resolved into palettes (`EffectiveLook`); the app wears it through `LiveLook`, which every Aurora token reads, and `LookFeed` keeps it in step with the model. |
 | Motion, core | `Sources/AtelierCore/Motion/` | No UI: the launch's timeline (`LaunchTimeline`), the mark's geometry, the spark's arc and the selector's stretch (`MotionMath.swift`), the cue book (which rows owe a state cue, `CueBook`), and whether a change was seen as it happened (`LiveChanges`). |
@@ -196,6 +196,46 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
   YES`: what a test reads of an animation (its moment under way, a signpost interval open, a breath's number as the
   animation draws it). A full-size probe over something people tap misdirects XCTest's taps (a phone on its side): such
   a probe is one point in a corner (`.cornerProbe`).
+- Claude sessions open their conversation: UI tests of a Claude session's terminal (and the motion tests) launch with
+  `-FakeHostOldAtelier YES` (a computer older than conversations). Debug-only switches for the conversation's tests:
+  `-FakeHostProbe YES` exposes what the fake host received (`fake-host-probe`: `FakeHostLog.summary`, `· unfollow N`),
+  `-FakeHostClaudeLag <ms>` slows the fake Claude, `-FakeHostPromptSignal <name>` makes a fake prompt's steps wait for
+  that Darwin notification (each post lets the next go: the entry, then the reply), `-FakeHostStartOverSignal <name>`
+  replaces s-refactor's followed conversation with another once posted, as `/clear` does, and `-FakeHostScript
+  daylight` (started by `-FakeHostScriptSignal` like `states`) turns the computer to Daylight while the phone shows it.
+- `-ClaudeSessionStyle` seeds the style: a launch argument named like a defaults key shadows every write to it.
+- The conversation list is a collection view: find it as `app.collectionViews["conversation-list"]`, never
+  `firstMatch` (the sessions list stays in the hierarchy). Reach an entry with `scrollToEntry` (the sessions list's
+  `scrollTo` swipes the wrong list); entries are `entry-<n>`, a tool row's detail `entry-<n>-detail`, a code block
+  `entry-<n>-code-<i>` with a Debug-only `…-end` marker at the end of its widest line.
+- XCUITest's `swipeUp/Down` on a list that runs under the navigation bar can start on the bar, which takes the touch:
+  once something tall sits below the list (a dialog card), its swipes do nothing. Drag or flick from coordinates below
+  the bar (`dragConversation`, `flickConversationDown`), and count a row as visible only below the bar: `isHittable`
+  of a row under it fails the test.
+- An older conversation page is asked 600 pt before the top (`olderReach`), so it usually arrives before the reader
+  reaches the oldest row: a test of the reader's place across a prepend watches the whole scroll, not only a frame
+  noted at the end.
+- Conversation cells (`UIHostingConfiguration`): `.margins(.all, 0)` and `.minSize(width: 0, height: 0)` (rows set
+  their own spacing), and `.id(rowID)` on the root view so a reused cell never carries another row's SwiftUI state.
+- A cache of styled text (`Text`/`AttributedString` with colours, e.g. `MarkdownCache`) keeps the theme it was made
+  in: check it against the palette worn (`LiveLook.shared.look.palette`). SwiftUI cells in a `UIHostingConfiguration`
+  follow `LiveLook` by themselves.
+- A custom `Layout` that returns `min(own, proposal.height)` is as flexible as a `List` beside it in a `VStack`, which
+  then splits the height between them: a view that must keep its own height (up to a cap) ignores the proposed height.
+- A NavigationStack screen covered by a push gets `onDisappear` (and `onAppear` when uncovered), but a covered screen
+  removed with the whole stack gets nothing: whoever removes it releases what it holds (the router's
+  `coveredConversation`). In a window hosted by the unit tests covered screens never disappear: test that path with a
+  UI test.
+- Streams (`TerminalStream`, `ConversationStream`) hold their `ComputerConnection` weakly: a unit test that binds the
+  connection to `_` loses it at once and the link's events stop. Keep it in a named local or a struct.
+- A conversation's dialog reads only while its stream is live: a Core test delivers the stream's page before it waits
+  for a `dialog` read.
+- The fake host speaks conversations (`FakeConversation.swift`); `FakeHost.Options.conversations = false` makes it an
+  Atelier older than them. A host message delivered in the same turn as an `ok` still reaches the phone after the
+  awaiting request resumed (the link loop hops off the main actor between events): test such ordering by duration, not
+  by the next turn.
+- The live check's Open Terminal step never taps Fit to iPhone: it takes the computer's size.
+- A Swift Testing `@Test` name must be a single string literal: `"a" + "b"` doesn't compile.
 - A `List` cell's outermost modifiers don't animate: the row pops into place, so a whole row's rise sits one level in
   (`listRowRise`). `List` doesn't animate a row's move to another section either (the row fades in from a view of its
   own), and `matchedGeometryEffect` doesn't cross its cells (beside the terminal one pill flies over the list).
@@ -213,7 +253,8 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
   such a frame by query once every part shows.
 - A screenshot's pixels over a list row are read inside its margins (`frame.insetBy(dx: 16, dy: 0)`): after a swipe the
   scroll indicator still shows over the cell's trailing edge, and a hidden row reads as a bright one.
-- `scripts/test.sh ui` adds `-only-testing:AtelierUITests`, which xcodebuild unions with any other `-only-testing`: a
+- `scripts/test.sh -only-testing:…` runs those tests only; `unit` or `ui` first runs the whole target, whatever follows
+  (`ui` adds `-only-testing:AtelierUITests`, which xcodebuild unions with any other `-only-testing`): a
   focused run is `scripts/test.sh -only-testing:AtelierUITests/<Class>/<test>`, without `ui`.
 - An animator's content closure (`phaseAnimator`, `keyframeAnimator`) runs off the main actor: a `View` helper called
   there is `nonisolated` (`reportsBreath`).
