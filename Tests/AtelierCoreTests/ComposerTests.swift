@@ -30,6 +30,14 @@ struct ComposerTests {
                 == "This session ended")
     }
 
+    @Test("the chip's × says what it cancels: the option's words, or the amend's")
+    func cancelLabel() {
+        #expect(Composer.cancelLabel(Self.field) == "Cancel Type something.")
+        let no = DialogScreen.Option(n: 4, label: "No", amend: true)
+        let amend = SessionDialog.Field(option: no, amends: true, placeholder: SessionDialog.amendText(no))
+        #expect(Composer.cancelLabel(amend) == "Cancel No, and tell Claude what to do differently")
+    }
+
     @Test("Send goes with words, online and within the limit: 16 KB for a prompt, 4 KB for an answer")
     func limits() {
         let prompt = String(repeating: "a", count: DeviceMessage.sayLimitBytes)
@@ -66,7 +74,12 @@ struct ComposerTests {
         #expect(Composer.outcome(SayError.tooLong, answering: false)
                 == .giveBack(problem: "Too long to send from here (16 KB at most)."))
         #expect(Composer.outcome(SayError.empty, answering: false) == .giveBack(problem: nil))
+        // Unanswered once it went, or the link lost after: the computer may have typed it, so no "Try again".
         #expect(Composer.outcome(RequestError.timedOut, answering: false)
+                == .giveBack(problem: "It may have reached Claude. Look at the conversation before sending it again."))
+        #expect(Composer.outcome(RequestError.connectionLost, answering: false)
+                == .giveBack(problem: "It may have reached Claude. Look at the conversation before sending it again."))
+        #expect(Composer.outcome(RequestError.notConnected, answering: false)
                 == .giveBack(problem: "Couldn't reach the computer. Try again."))
         #expect(Composer.outcome(RequestError.host(code: .invalid, message: "Claude isn't working."), answering: false)
                 == .giveBack(problem: "Claude isn't working."))

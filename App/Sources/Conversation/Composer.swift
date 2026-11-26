@@ -171,7 +171,7 @@ struct Composer: View {
                     .contentShape(Rectangle().inset(by: -10))
             }
             .buttonStyle(RoundButtonStyle())
-            .accessibilityLabel("Cancel")
+            .accessibilityLabel(Self.cancelLabel(field))
             .accessibilityIdentifier("composer-cancel-field")
         }
         .padding(.leading, 10)
@@ -218,6 +218,12 @@ extension Composer {
     }
 
     static let requestChanged = "The request changed. Look at it again before answering."
+    static let mayHaveReached = "It may have reached Claude. Look at the conversation before sending it again."
+
+    /// The chip's ×, spoken: what the text would have answered.
+    static func cancelLabel(_ field: SessionDialog.Field) -> String {
+        "Cancel \(field.placeholder)"
+    }
 
     static func buttons(working: Bool, hasText: Bool) -> Buttons {
         Buttons(stop: working, send: !working || hasText)
@@ -274,6 +280,10 @@ extension Composer {
         case SessionDialog.SendError.answering:
             // The card shows its answer on the way.
             return .giveBack(problem: nil)
+        case RequestError.timedOut where !answering, RequestError.connectionLost where !answering:
+            // The prompt went, and its answer didn't come: the computer may have typed it, and a second Send would
+            // type it again.
+            return .giveBack(problem: mayHaveReached)
         case RequestError.notConnected, RequestError.connectionLost:
             // Before or across the computer's answer: the card has nothing to say about it.
             return .giveBack(problem: SessionsView.answerError(error))

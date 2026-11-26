@@ -394,6 +394,8 @@ read and to answer on a small screen.
   above the composer, "This message didn't show up in the conversation.", until dismissed or its entry comes after
   all. A refusal gives the text back, except the one that leaves it on the computer, which a notice above the bottom
   area says until dismissed or the next send.
+- **A prompt whose answer didn't come** (timed out, or the link lost after it went) comes back with "It may have
+  reached Claude. Look at the conversation before sending it again.": the computer may have typed it already.
 - **A card takes the composer's place.** A field or an amend arms the composer again with a placeholder (the field's
   label; for an amend, "<label>, and tell Claude what to do differently") and a chip to cancel. After an answer, while
   the session still waits, the phone re-reads the dialog every 500 ms, up to 6 times, until the question differs,
