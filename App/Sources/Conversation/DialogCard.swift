@@ -185,7 +185,8 @@ struct DialogCard: View {
                              quiet: dialog.busy != nil && busy != choice.option.n) {
                     dialog.choose(choice.option)
                 }
-                .disabled(dialog.busy != nil)
+                // The page just answered takes no tap: VoiceOver says so too.
+                .disabled(dialog.busy != nil || dialog.isAnswered)
             }
         }
     }
@@ -205,7 +206,7 @@ struct DialogCard: View {
                 }
             }
             .buttonStyle(LinkButtonStyle())
-            .disabled(dialog.busy != nil)
+            .disabled(dialog.busy != nil || dialog.isAnswered)
             .accessibilityLabel(SessionDialog.amendText(option))
             .accessibilityIdentifier("dialog-amend")
         }

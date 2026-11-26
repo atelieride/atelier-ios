@@ -179,7 +179,8 @@ struct TerminalDialogCard: View {
                                quiet: dialog.busy != nil && busy != choice.option.n) {
                     dialog.choose(choice.option)
                 }
-                .disabled(dialog.busy != nil)
+                // The page just answered takes no tap: VoiceOver says so too.
+                .disabled(dialog.busy != nil || dialog.isAnswered)
             }
         }
         .padding(.top, 4)
@@ -204,7 +205,7 @@ struct TerminalDialogCard: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 10)
-            .disabled(dialog.busy != nil)
+            .disabled(dialog.busy != nil || dialog.isAnswered)
         }
     }
 }

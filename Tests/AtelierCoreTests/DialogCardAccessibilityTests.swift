@@ -6,7 +6,8 @@ import UIKit
 @testable import AtelierCore
 
 @MainActor
-@Suite("The dialog card as VoiceOver reads it, hosted in a window of the test app")
+// One at a time: each test turns accessibility automation on for the whole process, and off again.
+@Suite("The dialog card as VoiceOver reads it, hosted in a window of the test app", .serialized)
 struct DialogCardAccessibilityTests {
     /// Counts the times the card asked for the terminal.
     final class Opened {
@@ -62,6 +63,48 @@ struct DialogCardAccessibilityTests {
         window.makeKeyAndVisible()
         try await Task.sleep(for: .milliseconds(300))
         return (window, shown)
+    }
+
+    /// `card` in a window of the test app.
+    static func show(_ card: some View) throws -> UIWindow {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: card)
+        window.makeKeyAndVisible()
+        return window
+    }
+
+    static func notEnabled(_ id: String, in window: UIWindow) -> Bool? {
+        element(id, in: window).map { $0.accessibilityTraits.contains(.notEnabled) }
+    }
+
+    /// The page just answered takes no tap while the next one is read: VoiceOver says its options are dimmed too.
+    @Test("the page just answered reads its options as not enabled, in both styles", arguments: [false, true])
+    func anAnsweredPageIsNotEnabled(terminalStyle: Bool) async throws {
+        let was = Self.automation(true)
+        defer { Self.automation(was) }
+        let shown = try await SessionDialogTests.card()
+        let dialog = shown.stream.dialog
+        let content = CardContent.make(SessionDialogTests.bash, entry: nil)
+        let window = try Self.show(Group {
+            if terminalStyle {
+                TerminalDialogCard(content: content, screen: SessionDialogTests.bash, dialog: dialog, openTerminal: {})
+            } else {
+                DialogCard(content: content, dialog: dialog, openTerminal: {})
+            }
+        })
+        defer { window.isHidden = true }
+        #expect(await eventually { Self.notEnabled("dialog-option-1", in: window) == false })
+        #expect(Self.notEnabled("dialog-amend", in: window) == false)
+
+        dialog.choose(SessionDialogTests.bash.options[0])
+        let choice = try await SessionDialogTests.choice(1, on: shown.link)
+        shown.link.host(.ok(rid: choice.rid))
+        #expect(await eventually { dialog.isAnswered })
+        #expect(await eventually { Self.notEnabled("dialog-option-1", in: window) == true })
+        #expect(Self.notEnabled("dialog-option-4", in: window) == true)
+        #expect(Self.notEnabled("dialog-amend", in: window) == true)
+        if terminalStyle { #expect(Self.notEnabled("dialog-escape", in: window) == true) }
     }
 
     /// The card's own way to the terminal sits on its title row, the element VoiceOver lands on first: on the card's
