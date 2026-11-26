@@ -3,16 +3,21 @@ import XCTest
 /// The real app, a real relay and a real Atelier on the Mac. Pairs with the code Atelier shows (or its QR link) and
 /// turns notifications on as a person does after the first pairing, so the app registers for pushes with the Mac.
 /// Then, on the project Atelier prepared (a workspace with an activity, a Claude session waiting for a permission and
-/// a plain terminal): sees the sidebar's arrangement, allows the permission from the row, renames the session, starts
-/// a terminal in the activity, types in the plain terminal, then closes the activity from its head's swipe, its rows
-/// moved to the workspace. Skipped unless `ATELIER_LIVE_HANDOFF` names the JSON
-/// file Atelier's side keeps up to date: `{code, link, project, terminal, claude, workspace, activity, rename, host,
-/// text}`. scripts/live-e2e.sh starts everything and passes it (as `TEST_RUNNER_ATELIER_LIVE_HANDOFF`);
-/// `ATELIER_LIVE_PAIR=link` pairs by the QR link.
+/// a plain terminal): sees the sidebar's arrangement, allows the permission from the row, renames the session, follows
+/// it as a conversation (a reply its transcript holds already), sends it a prompt and sees Claude's reply, answers the
+/// permission Claude asks next from its card, opens the session's terminal fitted from the conversation's ··· menu
+/// (never Fit to iPhone: the computer keeps its size), starts a terminal in the activity, types in the plain terminal,
+/// then closes the activity from its head's swipe, its rows moved to the workspace. Skipped unless
+/// `ATELIER_LIVE_HANDOFF` names the JSON file Atelier's side keeps up to date: `{code, link, project, terminal, claude,
+/// workspace, activity, rename, said, prompt, reply, host, text}`, every field required: a hand-off without one comes
+/// from an older Atelier side, and the test fails at once saying which. scripts/live-e2e.sh starts everything and
+/// passes it (as `TEST_RUNNER_ATELIER_LIVE_HANDOFF`); `ATELIER_LIVE_PAIR=link` pairs by the QR link.
 ///
 /// The two sides take turns through empty files next to the hand-off: this side writes `phone-<step>` once it has done
 /// a step (`phone-created` holds the new terminal's id) and waits for Atelier's `mac-<step>`, which says Atelier saw
-/// its effect (`mac-failed`: Atelier's side failed).
+/// its effect (`mac-failed`: Atelier's side failed). The steps, in order: `confirming` (Atelier waits for it to choose
+/// Allow), `sidebar`, `allowed`, `renamed`, `conversation`, `said` (Atelier then makes Claude ask for the permission),
+/// `chose`, `terminal`, `created`, Atelier's `typed` alone, `closedPlace`.
 @MainActor
 final class AtelierLiveTests: XCTestCase {
     private struct Handoff: Decodable {
@@ -27,6 +32,11 @@ final class AtelierLiveTests: XCTestCase {
         let activity: String
         /// The session's new name.
         let rename: String
+        /// A reply already in the Claude session's transcript, its conversation's first sight.
+        let said: String
+        /// What the phone sends from that conversation's composer, and the reply Claude then gives.
+        let prompt: String
+        let reply: String
         let host: String
         let text: String
     }
@@ -149,6 +159,63 @@ final class AtelierLiveTests: XCTestCase {
         mark("phone-renamed")
         waitForMac("renamed")
 
+        // The Claude session opens as its conversation, with the reply its transcript already holds. Atelier sees the
+        // phone's badge on the row, and the session keeps the size it has in front there.
+        scrollTo("session-\(current.claude)").tap()
+        let conversation = element("conversation-list")
+        waitFor(conversation, timeout: 30)
+        waitFor(matching("identifier BEGINSWITH 'entry-' AND label CONTAINS %@", current.said), timeout: 30)
+        shot("phone-12-conversation")
+        mark("phone-conversation")
+        waitForMac("conversation")
+
+        // A prompt from the composer: its own entry, then Claude's reply. The reply quotes the prompt, so the prompt's
+        // entry is the one that starts "You: ".
+        let composer = element("composer-field")
+        waitFor(composer, timeout: 30)
+        composer.tap()
+        composer.typeText(current.prompt)
+        element("composer-send").tap()
+        waitFor(app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH 'entry-' AND label BEGINSWITH 'You: ' AND label CONTAINS %@", current.prompt
+        )).firstMatch, timeout: 30)
+        waitFor(matching("identifier BEGINSWITH 'entry-' AND label CONTAINS %@", current.reply), timeout: 30)
+        shot("phone-13-said")
+        mark("phone-said")
+        waitForMac("said")
+
+        // Claude asks for a permission: its card takes the composer's place with Claude Code's own options, and Yes
+        // answers it on the computer.
+        let card = element("dialog-card")
+        waitUntil(timeout: 30, { card.exists && card.value as? String == "permission" },
+                  "no permission card: \(card.exists ? "\(card.label), \(card.value ?? "")" : "none")")
+        for (n, label) in [(1, "Yes"), (2, "Yes, and don't ask again for npm run build commands"), (3, "No")] {
+            let option = element("dialog-option-\(n)")
+            waitFor(option)
+            XCTAssertTrue(option.label.contains(label), "option \(n) is \(option.label)")
+        }
+        shot("phone-14-permission")
+        element("dialog-option-1").tap()
+        waitUntil(timeout: 30, { !card.exists }, "the card stayed after Yes")
+        mark("phone-chose")
+        waitForMac("chose")
+
+        // The session's terminal from the ··· menu, fitted: Fit to iPhone shows, never tapped (it would take the
+        // computer's size), and nothing is typed there.
+        element("conversation-more").tap()
+        let openTerminal = app.buttons["Open Terminal"]
+        waitFor(openTerminal)
+        openTerminal.tap()
+        let fit = element("fit-to-device")
+        waitFor(fit, timeout: 30)
+        shot("phone-15-terminal-fitted")
+        mark("phone-terminal")
+        waitForMac("terminal")
+        // Back through the conversation to the list.
+        back()
+        waitUntil(timeout: 10, { !fit.exists && conversation.exists }, "the terminal didn't go back to the conversation")
+        backToList()
+
         // A terminal started from the activity's "+": the sheet has that activity chosen.
         scrollToTop()
         let activityID = String(activity.identifier.dropFirst("activity-".count))
@@ -232,6 +299,10 @@ final class AtelierLiveTests: XCTestCase {
         repeat {
             do {
                 return try JSONDecoder().decode(Handoff.self, from: Data(contentsOf: URL(fileURLWithPath: path)))
+            } catch DecodingError.keyNotFound(let key, _) {
+                // JSONDecoder reads the whole file before any field (a file cut short is `dataCorrupted`, read again):
+                // a whole hand-off without a field comes from an older Atelier side, and waiting won't bring it.
+                throw NoHandoff(description: "Atelier's side is older: the hand-off has no `\(key.stringValue)`.")
             } catch {
                 lastError = error
             }
@@ -281,8 +352,17 @@ final class AtelierLiveTests: XCTestCase {
         return Set(rows.allElementsBoundByIndex.map { String($0.identifier.dropFirst("session-".count)) })
     }
 
-    /// Back from a terminal to the list: the action rail's button on a folded Duo, the navigation bar's elsewhere;
-    /// nothing where the list stays beside the terminal.
+    /// One screen back from a terminal: the action rail's button on a folded Duo, the navigation bar's elsewhere.
+    private func back() {
+        let rail = element("rail-back")
+        let bar = app.navigationBars.buttons.element(boundBy: 0)
+        // The terminal can be on screen a moment before its rail is laid out.
+        waitUntil(timeout: 10, { rail.exists || bar.exists }, "no way back")
+        if rail.exists { rail.tap() } else { bar.tap() }
+    }
+
+    /// Back from a terminal, or a conversation, to the list: the action rail's button on a folded Duo, the navigation
+    /// bar's elsewhere; nothing where the list stays beside it.
     private func backToList() {
         if element("rail-back").exists {
             element("rail-back").tap()

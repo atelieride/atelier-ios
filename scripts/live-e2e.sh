@@ -7,8 +7,13 @@
 #   2. The app's side (AtelierUITests/AtelierLiveTests) types the code, Atelier chooses Allow, and the app turns
 #      notifications on (it registers for pushes with Atelier). Then, each side checking its own screen and taking
 #      turns through files: the app sees the workspace, the activity and the waiting row; allows the permission from
-#      the row (Atelier sees the stand-in report it allowed); renames the session; starts a terminal in Release
-#      (Atelier puts its row there); opens the plain terminal and types `echo from-iphone-live`.
+#      the row (Atelier sees the stand-in report it allowed); renames the session; opens it as a conversation (a reply
+#      from its transcript; Atelier sees the phone's badge on its row), sends "Now build it" from the composer and sees
+#      the prompt and Claude's reply (Atelier sees the prompt reach Claude, then makes it ask to run npm run build);
+#      answers Yes on that permission's card (Atelier sees it allowed); opens the session's terminal from the ··· menu,
+#      fitted, Fit to iPhone never tapped (Atelier sees the session keep its size throughout); starts a terminal in
+#      Release (Atelier puts its row there); opens the plain terminal and types `echo from-iphone-live`; closes Release
+#      from its head's swipe, its rows moved to Workspace 1.
 #   3. With the app closed and "away from this Mac" forced, Atelier sees a session that starts waiting send a push,
 #      the relay answer 503 NotConfigured, and the phone's registration kept: a second session's push goes out too.
 # Silent: keyboard clicks off on the simulator, and no push reaches it (the relay has no APNs credentials, whatever
