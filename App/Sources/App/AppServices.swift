@@ -28,6 +28,8 @@ import UIKit
 ///   -FakeHostProbe YES          what the fake host received, by message type, as the label of `fake-host-probe`
 ///                               (a nearly transparent point over the app)
 ///   -FakeHostClaudeLag <ms>     how long the fake Claude works on a prompt, in milliseconds, instead of 900
+///   -FakeHostPromptLag <ms>     how long after a prompt's `ok` the fake transcript has its entry, instead of 300 (a
+///                               UI test sees the prompt pending)
 ///   -FakeHostDropOnOlderPage YES   the network drops while the first older page of a conversation is on its way;
 ///                               the app connects again by itself
 ///   -FakeHostStartOverAfter <ms>   that long after s-refactor's conversation is first followed, another replaces it,
@@ -89,6 +91,7 @@ struct LaunchOptions {
     var fakeHostOldAtelier = false
     var fakeHostProbe = false
     var fakeHostClaudeLag: Duration?
+    var fakeHostPromptLag: Duration?
     var fakeHostDropOnOlderPage = false
     var fakeHostStartOverAfter: Duration?
     var linkWait = Router.linkWait
@@ -151,6 +154,9 @@ struct LaunchOptions {
         options.fakeHostProbe = defaults.bool(forKey: "FakeHostProbe")
         if let milliseconds = defaults.string(forKey: "FakeHostClaudeLag").flatMap(Double.init) {
             options.fakeHostClaudeLag = .milliseconds(milliseconds)
+        }
+        if let milliseconds = defaults.string(forKey: "FakeHostPromptLag").flatMap(Double.init) {
+            options.fakeHostPromptLag = .milliseconds(milliseconds)
         }
         options.fakeHostDropOnOlderPage = defaults.bool(forKey: "FakeHostDropOnOlderPage")
         if let milliseconds = defaults.string(forKey: "FakeHostStartOverAfter").flatMap(Double.init) {
@@ -292,6 +298,7 @@ enum AppServices {
         hostOptions.scriptSignal = options.fakeHostScriptSignal
         hostOptions.conversations = !options.fakeHostOldAtelier
         if let lag = options.fakeHostClaudeLag { hostOptions.claudeLag = lag }
+        if let lag = options.fakeHostPromptLag { hostOptions.promptLag = lag }
         hostOptions.dropOnOlderPage = options.fakeHostDropOnOlderPage
         hostOptions.startOverAfter = options.fakeHostStartOverAfter
         let host = FakeHost(options: hostOptions)

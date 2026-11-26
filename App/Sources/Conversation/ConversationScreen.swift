@@ -38,8 +38,8 @@ enum ConversationState: Equatable {
 }
 
 /// A Claude session's conversation (protocol §6.6): the session's name and what it is doing on top, the ··· menu with
-/// Open Terminal, and the conversation, or what stands in for it while there is none to show. The stream is the
-/// session screen's, kept across Open Terminal.
+/// Open Terminal, the conversation, or what stands in for it while there is none to show, and the composer at the
+/// bottom. The stream is the session screen's, kept across Open Terminal.
 struct ConversationScreen: View {
     let connection: ComputerConnection
     let stream: ConversationStream
@@ -54,30 +54,42 @@ struct ConversationScreen: View {
     @State private var atBottom = true
     @State private var unseen = 0
     @State private var scrollRequest = 0
+    /// What the composer holds.
+    @State private var draft = ""
+    /// Why the last send or Stop didn't go.
+    @State private var refusal: Composer.Refusal?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let olderAtelier = "The conversation needs a newer Atelier on the computer."
 
+    /// The computer still lists the session.
+    private var listed: Bool { connection.sessions.contains { $0.id == stream.id } }
+    private var online: Bool { connection.status == .online }
+
     private var state: ConversationState? {
-        ConversationState.of(listed: connection.sessions.contains { $0.id == stream.id }, starting: session.starting,
-                             phase: stream.phase, hasEntries: !stream.entries.isEmpty,
-                             online: connection.status == .online)
+        ConversationState.of(listed: listed, starting: session.starting, phase: stream.phase,
+                             hasEntries: !stream.entries.isEmpty, online: online)
     }
 
     var body: some View {
-        ZStack {
-            Aurora.bg0.ignoresSafeArea()
-            if let state {
-                stateView(state)
-                    .transition(.opacity)
-            } else {
-                list
-                    .transition(.opacity)
+        VStack(spacing: 0) {
+            ZStack {
+                if let state {
+                    stateView(state)
+                        .transition(.opacity)
+                } else {
+                    list
+                        .transition(.opacity)
+                }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .bottom) {
+                // Its own view: the reader's position changing redraws the pill, not the list's rows.
+                NewMessagesPill(atBottom: $atBottom, unseen: $unseen, request: $scrollRequest, hidden: state != nil)
+            }
+            bottom
         }
-        .overlay(alignment: .bottom) {
-            // Its own view: the reader's position changing redraws the pill, not the list's rows.
-            NewMessagesPill(atBottom: $atBottom, unseen: $unseen, request: $scrollRequest, hidden: state != nil)
-        }
+        .background(Aurora.bg0.ignoresSafeArea())
         .animation(Aurora.medium, value: state)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -152,6 +164,64 @@ struct ConversationScreen: View {
     private var waitingFor: Int? {
         if case .answer(let screen) = stream.dialog.card { return screen.entry }
         return nil
+    }
+
+    // MARK: The bottom
+
+    /// The composer, and above it what became of a prompt that found Claude asking something.
+    private var bottom: some View {
+        VStack(spacing: 0) {
+            if stream.leftOnComputer != nil {
+                LeftOnComputerNotice(openTerminal: { router.openLiveTerminal() },
+                                     dismiss: { stream.dismissLeftOnComputer() })
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+            }
+            composer
+        }
+        .animation(reduceMotion ? nil : Aurora.medium, value: stream.leftOnComputer)
+    }
+
+    private var composer: some View {
+        let field = stream.dialog.field
+        return Composer(text: $draft,
+                        placeholder: Composer.placeholder(computer: connection.computer.name, online: online,
+                                                          listed: listed, field: field),
+                        field: field, working: listed && session.state == .running, enabled: online && listed,
+                        problem: Composer.problem(text: draft, answering: field != nil, refusal: refusal),
+                        send: send, stop: stopClaude, cancelField: { stream.dialog.disarm() })
+    }
+
+    /// Sends the composer's text: to the option armed from the card, else as a prompt. The field clears at once and
+    /// the list goes down to it; what didn't go comes back, unless it waits in Claude's prompt on the computer.
+    private func send() {
+        let text = draft
+        let answering = stream.dialog.field != nil
+        guard Composer.canSend(text, answering: answering, enabled: online && listed) else { return }
+        draft = ""
+        refusal = nil
+        stream.dismissLeftOnComputer()
+        scrollRequest += 1
+        Task {
+            do {
+                if answering { try await stream.dialog.send(text) } else { try await stream.say(text) }
+            } catch {
+                guard case .giveBack(let problem) = Composer.outcome(error, answering: answering) else { return }
+                // What was typed meanwhile stays, after the text given back.
+                draft = draft.isEmpty ? text : text + "\n" + draft
+                refusal = problem.map { Composer.Refusal(message: $0, text: draft) }
+            }
+        }
+    }
+
+    private func stopClaude() {
+        refusal = nil
+        Task {
+            do {
+                try await stream.stop()
+            } catch {
+                refusal = Composer.Refusal(message: SessionsView.answerError(error), text: draft)
+            }
+        }
     }
 
     // MARK: States

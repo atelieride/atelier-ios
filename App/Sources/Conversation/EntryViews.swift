@@ -188,16 +188,31 @@ struct PromptBubble: View {
     }
 }
 
-/// A prompt on its way: the bubble, fainter.
+/// A prompt on its way: the bubble, fainter, with a spinner under it until the computer has typed it, then "Sent"
+/// until the transcript has it.
 struct PendingBubble: View {
     let prompt: PendingPrompt
 
     var body: some View {
-        PromptBubble(text: prompt.text)
-            .opacity(0.6)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("You: \(prompt.text), \(prompt.state == .sending ? "sending" : "sent")")
-            .accessibilityIdentifier("pending-prompt")
+        VStack(alignment: .trailing, spacing: 5) {
+            PromptBubble(text: prompt.text)
+                .opacity(0.6)
+            Group {
+                if prompt.state == .sending {
+                    BrandSpinner(size: 12, lineWidth: 1.5)
+                } else {
+                    Text("Sent")
+                        .font(AuroraFont.ui(12, .medium, relativeTo: .caption))
+                        .foregroundStyle(Aurora.text4)
+                }
+            }
+            .frame(minHeight: 14)
+            .padding(.trailing, 4)
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("You: \(prompt.text), \(prompt.state == .sending ? "sending" : "sent")")
+        .accessibilityIdentifier("pending-prompt")
     }
 }
 

@@ -1085,6 +1085,115 @@ final class AtelierUITests: AtelierUITestCase {
         shot("50g-conversation-daylight-diff")
     }
 
+    // MARK: The composer
+
+    /// Types `text` into the composer and sends it.
+    private func send(_ text: String, file: StaticString = #filePath, line: UInt = #line) {
+        let field = element("composer-field")
+        waitFor(field, file: file, line: line)
+        field.tap()
+        field.typeText(text)
+        element("composer-send").tap()
+    }
+
+    /// A prompt shows at once as pending, then as its own entry once the transcript has it; while Claude works, the
+    /// working line shows above the composer and Stop in it, and both go when the reply comes.
+    func testSendAPromptAndSeeItAnswered() {
+        // The transcript takes 4 s to write the prompt, so the pending bubble is there for the test to see.
+        openSessions(extra: ["-FakeHostClaudeLag", "5000", "-FakeHostPromptLag", "4000", "-SteadyCaret", "YES"])
+        openConversation("s-polish")
+        waitFor(element("entry-4"), timeout: 10)
+        XCTAssertFalse(element("composer-stop").exists, "Stop shows while Claude waits for a prompt")
+        send("Add a test")
+        let field = element("composer-field")
+        XCTAssertFalse((field.value as? String)?.contains("Add a test") == true, "the field kept the sent text")
+        let pending = element("pending-prompt")
+        waitFor(pending, timeout: 3)
+        waitUntil({ pending.exists && pending.label == "You: Add a test, sent" }, "the prompt never went")
+        // Claude works from the moment the prompt goes: the working line under the bubble, Stop in the composer.
+        let working = element("working-line")
+        waitFor(working)
+        waitFor(element("composer-stop"))
+        // The newest rows show above the composer, not under it.
+        XCTAssertLessThanOrEqual(working.frame.maxY, field.frame.minY, "the working line is under the composer")
+        shot("51a-pending")
+        // The transcript's entry takes the pending bubble's place.
+        let prompt = element("entry-5")
+        waitFor(prompt, timeout: 6)
+        XCTAssertEqual(prompt.label, "You: Add a test")
+        waitUntil({ !pending.exists }, "the pending bubble stayed beside its entry")
+        shot("51-working")
+        let reply = element("entry-7")
+        waitFor(reply, timeout: 10)
+        XCTAssertTrue(reply.label.hasPrefix("Claude: "), reply.label)
+        waitUntil({ !working.exists && !self.element("composer-stop").exists }, "Claude still shows as working")
+        XCTAssertTrue(element("composer-send").exists)
+    }
+
+    /// Stop interrupts Claude where it is: the running Read says so, and the reply it was working toward never comes.
+    func testStopWhileClaudeWorks() {
+        openSessions(extra: ["-FakeHostClaudeLag", "5000", "-SteadyCaret", "YES"])
+        openConversation("s-polish")
+        waitFor(element("entry-4"), timeout: 10)
+        send("Add a test")
+        let stop = element("composer-stop")
+        waitFor(stop)
+        let read = element("entry-6")
+        waitFor(read, timeout: 5)
+        XCTAssertTrue(read.label.hasPrefix("Read "), read.label)
+        XCTAssertTrue(read.label.contains("running"), read.label)
+        let stopped = Date()
+        stop.tap()
+        waitUntil({ read.label.hasSuffix(", interrupted") }, "the running Read wasn't interrupted: \(read.label)")
+        waitUntil({ !self.element("working-line").exists && !stop.exists }, "Claude still shows as working")
+        // Past the moment the reply was due, none came.
+        RunLoop.current.run(until: stopped.addingTimeInterval(6))
+        XCTAssertFalse(element("entry-7").exists, "a reply came after Stop: \(element("entry-7").label)")
+    }
+
+    /// Entries that come while the reader is further up wait behind the "New messages" pill, which brings them down.
+    func testNewMessagesWhileReadingAbove() {
+        openSessions(extra: ["-FakeHostClaudeLag", "3000", "-SteadyCaret", "YES"])
+        scrollTo("allow-s-refactor").tap()
+        openConversation("s-refactor")
+        // Claude's reply once the allowed tests ran.
+        waitFor(element("entry-161"), timeout: 15)
+        settleConversation()
+        send("Add a test")
+        conversationList.swipeDown()
+        conversationList.swipeDown()
+        let pill = element("new-messages")
+        waitFor(pill, timeout: 10)
+        pill.tap()
+        let reply = element("entry-164")
+        waitUntil({ self.isOnScreen(reply) }, "the reply to the prompt isn't in view")
+        XCTAssertTrue(reply.label.hasPrefix("Claude: "), reply.label)
+        waitUntil({ !pill.exists }, "the pill stayed at the bottom")
+    }
+
+    /// Claude asked something while the prompt was on its way: the text waits unsent in Claude's prompt on the
+    /// computer, so it isn't put back here nor shown as sent, and a notice says where it is.
+    func testATextLeftOnTheComputerIsSaidSo() {
+        openSessions(extra: ["-SteadyCaret", "YES"])
+        openConversation("s-polish")
+        waitFor(element("entry-4"), timeout: 10)
+        let typed = "Check the database"
+        send(typed)
+        let notice = element("left-on-computer")
+        waitFor(notice)
+        XCTAssertTrue(element("left-on-computer-open").exists, "the notice doesn't offer the terminal")
+        XCTAssertFalse(element("pending-prompt").exists, "the text shows as sent")
+        // Nothing on screen holds the text: no field, no bubble.
+        for field in app.textFields.allElementsBoundByIndex + app.textViews.allElementsBoundByIndex {
+            XCTAssertFalse((field.value as? String)?.contains(typed) == true, "a field holds the text: \(field)")
+        }
+        let holders = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", typed))
+        XCTAssertEqual(holders.count, 0, "something on screen holds the text")
+        shot("51b-left-on-computer")
+        element("left-on-computer-dismiss").tap()
+        waitUntil({ !notice.exists }, "the notice stayed after its ×")
+    }
+
     // MARK: New sessions
 
     /// The bar's "+" (the rail's on a folded Duo) offers what a project's does: a terminal from it.
