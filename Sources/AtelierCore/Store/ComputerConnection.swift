@@ -121,6 +121,9 @@ public final class ComputerConnection: Identifiable {
     /// The `follow` requests waiting for their `chat`: the stream's id, and for an older page the conversation key
     /// it was asked under (nil for the newest page).
     @ObservationIgnored private var pendingFollow: [Int: (id: String, olderUnder: String?)] = [:]
+    /// The `follow`s sent only to learn whether this Atelier version knows conversations, by the session they name: a
+    /// terminal that asks to keep the computer's size waits for that, and no conversation's follow was on its way.
+    @ObservationIgnored private var supportAsks: [Int: String] = [:]
     /// The Atelier version the current link's `welcome` named, and the one `conversationSupport` was learned from.
     @ObservationIgnored private var hostApp: String?
     @ObservationIgnored private var supportLearnedFrom: String?
@@ -330,6 +333,9 @@ public final class ComputerConnection: Identifiable {
                 terminals[terminal]?.failed(text.isEmpty ? "This session isn't available." : text)
             } else if let asked = pendingFollow.removeValue(forKey: rid) {
                 followRefused(rid, asked, RequestError.host(code: code, message: text))
+            } else if supportAsks.removeValue(forKey: rid) != nil {
+                // Any answer but "not understood" says the computer knows `follow`.
+                learnSupport(RequestError.host(code: code, message: text).needsNewerHost ? .unsupported : .supported)
             } else if let stream = conversations.values.first(where: { $0.followRid == rid }) {
                 // A followed conversation the computer can no longer read: told under the follow its page answered.
                 stream.stoppedReading(code, text)
@@ -440,6 +446,7 @@ public final class ComputerConnection: Identifiable {
         pendingAttach = [:]
         // The streams these were for hear of the lost link through `connectionLost()`, as every stream does.
         pendingFollow = [:]
+        supportAsks = [:]
     }
 
     /// Starts a Claude session or a terminal in a listed project, as Atelier's own New Session would; returns its id.
@@ -718,12 +725,24 @@ public final class ComputerConnection: Identifiable {
             guard let self, let asked = self.pendingFollow.removeValue(forKey: rid) else { return }
             let stream = self.conversations[asked.id]
             if asked.olderUnder == nil { stream?.followFailed(.timedOut, rid: rid) } else { stream?.olderFailed() }
+            // A terminal may have waited for this answer: the computer is asked again.
+            self.terminals.values.forEach { self.attachIfPossible($0) }
         }
     }
 
     /// Hands a `chat` to its stream as the link delivers it, never through a continuation, so a live `chat` can't
     /// overtake the page it follows.
     private func receive(_ update: ChatUpdate) {
+        if let rid = update.rid, supportAsks[rid] == update.id {
+            supportAsks[rid] = nil
+            learnSupport(.supported)
+            // Asked only to learn that: the computer follows the session now, which nothing here wants unless a
+            // conversation follows it on this link, or its own follow is on the way.
+            let followed = conversations[update.id]?.hearsChats == true
+                || pendingFollow.values.contains { $0.id == update.id }
+            if !followed { post(.unfollow(id: update.id)) }
+            return
+        }
         var asked: (id: String, olderUnder: String?)?
         if let rid = update.rid, let waiting = pendingFollow[rid], waiting.id == update.id {
             pendingFollow[rid] = nil
@@ -755,19 +774,46 @@ public final class ComputerConnection: Identifiable {
     private func learnSupport(_ support: ConversationSupport) {
         conversationSupport = support
         supportLearnedFrom = hostApp
+        // The terminals that waited for this attach now: fitted where the computer can keep its size.
+        terminals.values.forEach { attachIfPossible($0) }
     }
 
-    /// Only a computer that answered `follow` knows `fit`, and only a Claude session keeps its size parallel. A
-    /// session not listed yet may be one (just started): asked anyway, as that computer ignores `fit` for a plain
-    /// terminal.
+    /// Only a computer that answered `follow` knows `fit`, and only a Claude session keeps its size parallel.
     private func canFit(_ stream: TerminalStream) -> Bool {
-        let mayBeClaude = sessions.first { $0.id == stream.id }?.claude != false
-        return stream.fit && conversationSupport == .supported && mayBeClaude
+        stream.fit && conversationSupport == .supported && mayBeClaude(stream)
+    }
+
+    /// A session not listed yet may be a Claude session (just started): asked to fit anyway, as a computer that knows
+    /// `fit` ignores it for a plain terminal.
+    private func mayBeClaude(_ stream: TerminalStream) -> Bool {
+        sessions.first { $0.id == stream.id }?.claude != false
+    }
+
+    /// Asks the computer's Atelier whether it knows conversations, and so `fit`: a `follow` of the session, unless a
+    /// follow on its way will tell. Unanswered, it is asked again while a terminal still waits.
+    private func askSupport(about id: String) {
+        guard pendingFollow.isEmpty, supportAsks.isEmpty else { return }
+        let rid = nextRequestID
+        nextRequestID += 1
+        supportAsks[rid] = id
+        post(.follow(rid: rid, id: id))
+        let timeout = requestTimeout
+        Task { [weak self] in
+            try? await Task.sleep(for: timeout)
+            guard let self, self.supportAsks.removeValue(forKey: rid) != nil else { return }
+            self.terminals.values.forEach { self.attachIfPossible($0) }
+        }
     }
 
     func attachIfPossible(_ stream: TerminalStream) {
         guard status == .online, outbound != nil, let size = stream.viewSize, stream.phase == .waiting,
               terminals[stream.id] === stream else { return }
+        // Asked to keep the computer's size, it waits to know whether this Atelier version can (after an update, or
+        // before any follow was answered): attached plain, it would resize the computer's window.
+        if stream.fit, conversationSupport == .unknown, mayBeClaude(stream) {
+            askSupport(about: stream.id)
+            return
+        }
         let rid = nextRequestID
         nextRequestID += 1
         pendingAttach[rid] = stream.id

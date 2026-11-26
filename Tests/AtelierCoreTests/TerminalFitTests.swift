@@ -41,6 +41,24 @@ struct TerminalFitTests {
         link.sent.filter { if case .resize = $0 { true } else { false } }
     }
 
+    /// Everything the connection posted so far has reached the link: a message posted now comes after it, in order.
+    static func flushed(_ connection: ComputerConnection, _ link: ScriptedLink) async {
+        let marker = DeviceMessage.unfollow(id: "marker-\(UUID().uuidString)")
+        connection.send(marker)
+        #expect(await eventually { link.sent.contains(marker) })
+    }
+
+    /// t1's conversation followed on `link`, its follow answered with a page.
+    static func followed(_ connection: ComputerConnection, on link: ScriptedLink, number: Int = 1) async throws
+        -> ConversationStream {
+        let conversation = connection.openConversation("t1")
+        let follow = try await ConversationStreamTests.follow(number, on: link)
+        link.host(.chat(ChatUpdate(id: "t1", rid: follow.rid, conversation: "c1",
+                                   entries: ConversationStreamTests.replies(1...2), start: true)))
+        #expect(await eventually { conversation.phase == .live })
+        return conversation
+    }
+
     @Test("a Claude session of a computer that follows attaches fitted and leaves the size alone")
     func fittedForAHostThatFollows() async throws {
         let (connection, link, _) = try await Self.online(follows: true)
@@ -65,17 +83,99 @@ struct TerminalFitTests {
         #expect(!stream.ownsSize)
     }
 
-    @Test("a computer that never answered follow is not asked to fit")
-    func notForAnUnknownHost() async throws {
+    @Test("a computer whose Atelier hasn't answered a follow is asked one first: fitted if it knows them, plain if not",
+          arguments: [true, false])
+    func anUnknownHostIsAskedFirst(knows: Bool) async throws {
         let (connection, link, _) = try await Self.online(follows: false)
         let stream = connection.openTerminal("t1", fit: true)
         stream.setViewSize(Self.size)
+        let ask = try await ConversationStreamTests.follow(1, on: link)
+        #expect(ask.id == "t1")
+        #expect(ask.before == nil)
+        await Self.flushed(connection, link)
+        #expect(Self.attaches(link).isEmpty, "attached before the computer said: \(Self.attaches(link))")
+        if knows {
+            link.host(.chat(ChatUpdate(id: "t1", rid: ask.rid, conversation: "c1",
+                                       entries: ConversationStreamTests.replies(1...2))))
+        } else {
+            link.host(.error(rid: ask.rid, code: .invalid, message: "This message is not one Atelier understands."))
+        }
         #expect(await eventually { !Self.attaches(link).isEmpty })
-        guard case .attach(_, "t1", 50, 30, false)? = Self.attaches(link).first else {
-            Issue.record("expected a plain attach, got \(Self.attaches(link))")
+        guard case .attach(_, "t1", 50, 30, let fit)? = Self.attaches(link).first else {
+            Issue.record("expected one attach, got \(Self.attaches(link))")
             return
         }
-        #expect(stream.ownsSize)
+        #expect(fit == knows)
+        #expect(stream.ownsSize == !knows)
+        #expect(connection.conversationSupport == (knows ? .supported : .unsupported))
+        // Asked only to learn that: the computer doesn't go on following the session for it.
+        if knows { #expect(await eventually { link.sent.contains(.unfollow(id: "t1")) }) }
+    }
+
+    @Test("the follow that asks never stops a conversation's own, and one left unanswered is asked again")
+    func theAskLeavesTheConversationAlone() async throws {
+        let (connection, link, _) = try await Self.online(follows: false)
+        let stream = connection.openTerminal("t1", fit: true)
+        stream.setViewSize(Self.size)
+        let ask = try await ConversationStreamTests.follow(1, on: link)
+        // The conversation opens meanwhile: its own follow, answered after the one that asked.
+        let conversation = connection.openConversation("t1")
+        let own = try await ConversationStreamTests.follow(2, on: link)
+        link.host(.chat(ChatUpdate(id: "t1", rid: ask.rid, conversation: "c1",
+                                   entries: ConversationStreamTests.replies(1...2))))
+        link.host(.chat(ChatUpdate(id: "t1", rid: own.rid, conversation: "c1",
+                                   entries: ConversationStreamTests.replies(1...2))))
+        #expect(await eventually { conversation.phase == .live && !Self.attaches(link).isEmpty })
+        await Self.flushed(connection, link)
+        #expect(!link.sent.contains(.unfollow(id: "t1")), "the conversation's follow was stopped")
+        guard case .attach(_, "t1", 50, 30, true)? = Self.attaches(link).first else {
+            Issue.record("expected a fitted attach, got \(Self.attaches(link))")
+            return
+        }
+
+        // Nothing answers: once the request times out, the computer is asked again, and the terminal still waits.
+        let (other, next, _) = try await Self.online(follows: false)
+        let waiting = other.openTerminal("t1", fit: true)
+        waiting.setViewSize(Self.size)
+        let first = try await ConversationStreamTests.follow(1, on: next)
+        // The test connection's requests time out after 2 s.
+        #expect(await eventually(timeout: .seconds(6)) { ConversationStreamTests.follows(next).count == 2 })
+        let again = try await ConversationStreamTests.follow(2, on: next)
+        #expect(again.rid != first.rid)
+        #expect(again.id == "t1")
+        #expect(Self.attaches(next).isEmpty)
+        #expect(waiting.phase == .waiting)
+    }
+
+    @Test("after a reconnect to an updated Atelier, a fitted terminal waits for the follow's answer: never plain")
+    func anUpdatedAtelierAnswersBeforeTheAttach() async throws {
+        let (connection, link, factory) = try await Self.online(follows: false)
+        _ = try await Self.followed(connection, on: link)
+        let stream = connection.openTerminal("t1", fit: true)
+        stream.setViewSize(Self.size)
+        #expect(await eventually { Self.attaches(link).count == 1 })
+
+        // Atelier was updated on the computer: what its version knows is asked again.
+        link.emit(.closed(.network("lost")))
+        let next = try #require(await factory.link(2))
+        next.emit(.hostPresence(online: true))
+        next.host(.welcome(host: HostInfo(name: "Studio", platform: "darwin", app: "2.5.0"), room: nil))
+        let follow = try await ConversationStreamTests.follow(1, on: next)
+        await Self.flushed(connection, next)
+        #expect(connection.conversationSupport == .unknown)
+        #expect(Self.attaches(next).isEmpty, "attached before the follow answered: \(Self.attaches(next))")
+
+        next.host(.chat(ChatUpdate(id: "t1", rid: follow.rid, conversation: "c1",
+                                   entries: ConversationStreamTests.replies(1...2), start: true)))
+        #expect(await eventually { !Self.attaches(next).isEmpty })
+        await Self.flushed(connection, next)
+        #expect(Self.attaches(next).count == 1)
+        guard case .attach(_, "t1", 50, 30, true)? = Self.attaches(next).first else {
+            Issue.record("expected a fitted attach, got \(Self.attaches(next))")
+            return
+        }
+        #expect(!stream.ownsSize)
+        #expect(Self.resizes(next).isEmpty)
     }
 
     @Test("a plain terminal never fits")

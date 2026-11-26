@@ -373,6 +373,9 @@ read and to answer on a small screen.
   Atelier is older than conversations (one quiet line says "The conversation needs a newer Atelier on the computer.";
   the connection remembers per Atelier version). Open Terminal pushes the terminal over the conversation, which keeps
   following underneath. It is always fitted: it takes the computer's size, and the phone never asks for another.
+- **After an update of the computer's Atelier** (another `welcome.host.app`), a terminal that keeps the computer's size
+  attaches only once a `follow` says whether that version knows `fit`: the conversation's own, or one the connection
+  sends to ask (and stops again). A plain attach would resize the computer's window.
 - **The header's second line is the session's detail**, as the session bar says it; the list's last row says "Working"
   (or the detail when there is one) with the time since the last prompt.
 - **Tool rows** of consecutive tool entries draw as one card, folded by default, a tap unfolds the detail. Code blocks
