@@ -106,7 +106,8 @@ extension Router {
 
     /// Starts a session as the New session sheet does: only in a project the computer lists, and on an account it
     /// lists (named only when it isn't the default one; Claude sessions only). While the request is out, `link` again
-    /// is dropped (`starting`).
+    /// is dropped (`starting`). Its terminal opens only if the person is still where the link left them when the
+    /// computer answers; otherwise its row simply shows in the list.
     private func create(_ link: AtelierLink, in project: String, kind: SessionKind, account: String?,
                         on connection: ComputerConnection, model: AppModel, deadline: ContinuousClock.Instant) async {
         let name = connection.computer.name
@@ -135,10 +136,14 @@ extension Router {
         starting = link
         // A newer link may be starting its own by the time this one's answer comes.
         defer { if starting == link { starting = nil } }
+        // Where the person is as the request goes: the screen the link left, with the session open then, if any. A
+        // slow computer may answer once they have gone elsewhere.
+        let over = openSessionID
         do {
             let id = try await connection.create(project: project, kind: kind, account: named)
             guard !Task.isCancelled else { return }
-            sheet = nil
+            // Moved on (another session, a sheet, an alert…): nothing is dismissed or pushed over where they went.
+            guard stayedForLinkSession(over: over) else { return }
             openTerminal(id)
         } catch {
             guard !Task.isCancelled else { return }

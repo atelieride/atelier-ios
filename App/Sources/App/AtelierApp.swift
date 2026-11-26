@@ -351,8 +351,23 @@ final class Router {
     /// an alert, the lock or another session's terminal has come over it.
     func stayedForNewSession(from presentation: UUID, over: String?) -> Bool {
         let sheetStayed = sheet == nil || showsNewSession(presentation)
+        return sheetStayed && screenStayed(over: over)
+    }
+
+    /// A session a link started (a widget's, a control's or a shortcut's) has been created; as the request went, the
+    /// link had left the screen with the session `over` open (nil: none). Whether the person is still there, so its
+    /// terminal may open: not once a sheet, an alert, the lock or another session's terminal has come over it. What
+    /// counts is the screen now: back there from elsewhere is still there.
+    func stayedForLinkSession(over: String?) -> Bool {
+        sheet == nil && screenStayed(over: over)
+    }
+
+    /// Whether the screen a new session was started from, with the session `over` open then (nil: none), is still in
+    /// front, its sheets aside (each caller judges its own): no other session's terminal, no alert, none of the list's
+    /// own sheets, no pairing, no notifications' explanation, no lock.
+    private func screenStayed(over: String?) -> Bool {
         let sessionStayed = openSessionID == nil || openSessionID == over
-        return sheetStayed && sessionStayed && alert == nil && !listCovers && !pairingAnother && !notificationIntro
+        return sessionStayed && alert == nil && !listCovers && !pairingAnother && !notificationIntro
             && lock?.isLocked != true
     }
 

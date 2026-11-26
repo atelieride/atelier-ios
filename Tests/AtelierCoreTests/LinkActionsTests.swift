@@ -1,4 +1,5 @@
 import Foundation
+import notify
 import Testing
 @testable import Atelier
 @testable import AtelierCore
@@ -6,22 +7,25 @@ import Testing
 @MainActor
 @Suite("Links into the app: the router waits for the computer's fresh state, then acts")
 struct LinkActionsTests {
-    /// A model paired with a fake host, its connection started unless `started` is false.
+    /// A model paired with a fake host, its connection started unless `started` is false. With `createSignal`, the
+    /// host answers each create only once that Darwin notification is posted.
     static func paired(unreachable: Bool = false, usageLag: Duration = .zero, createLag: Duration = .zero,
-                       started: Bool = true) -> (AppModel, UUID) {
+                       createSignal: String? = nil, started: Bool = true) -> (AppModel, UUID) {
         let (model, ids) = paired(computers: 1, unreachable: unreachable, usageLag: usageLag, createLag: createLag,
-                                  started: started)
+                                  createSignal: createSignal, started: started)
         return (model, ids[0])
     }
 
     /// A model paired `computers` times with one fake host (the last one paired is shown), its connection started
     /// unless `started` is false; the computers' ids in the order they were paired.
     static func paired(computers: Int, unreachable: Bool = false, usageLag: Duration = .zero,
-                       createLag: Duration = .zero, started: Bool = true) -> (AppModel, [UUID]) {
+                       createLag: Duration = .zero, createSignal: String? = nil,
+                       started: Bool = true) -> (AppModel, [UUID]) {
         var options = FakeHostTests.options()
         options.unreachable = unreachable
         options.usageLag = usageLag
         options.createLag = createLag
+        options.createSignal = createSignal
         let host = FakeHost(options: options)
         let records = (0..<computers).map { index in
             VaultRecord(
@@ -200,6 +204,127 @@ struct LinkActionsTests {
         #expect(started.count == 1, "\(started.map(\.id))")
         #expect(router.openSessionID == started.first?.id)
         #expect(router.alert == nil)
+    }
+
+    // MARK: A slow computer: the new session takes the screen only if the person stayed
+
+    /// A New session link whose computer takes its time: the host holds the create until `answer()`.
+    @MainActor
+    struct SlowNewLink {
+        let connection: ComputerConnection
+        let router: Router
+        let signal: String
+
+        /// The computer answers now; true once the link has dealt with the answer.
+        func answer() async -> Bool {
+            notify_post(signal)
+            return await eventually { router.starting == nil }
+        }
+
+        /// The session the computer started, once it lists it.
+        var created: Session? { connection.sessions.first { $0.id.hasPrefix("s-new") } }
+    }
+
+    /// Follows a New session link on a slow computer, after `before` (where the person is when the link comes);
+    /// returns once the host holds the create, the request out.
+    static func slowNewLink(before: (Router) -> Void = { _ in }) async throws -> SlowNewLink {
+        let signal = "dev.useatelier.ios.tests.create.\(UUID().uuidString)"
+        let held = FakeHostTests.HeldCreate(signal)
+        let (model, id) = paired(createSignal: signal)
+        let connection = try #require(model.selectedConnection)
+        let router = Router()
+        before(router)
+        let link = AtelierLink.new(computer: id, project: "p-notes", kind: .claude, account: nil)
+        router.open(link.url, model: model)
+        #expect(await eventually { held.said }, "the create never went out")
+        #expect(router.starting == link)
+        return SlowNewLink(connection: connection, router: router, signal: signal)
+    }
+
+    @Test("new, slow: another session opened meanwhile stays in front; the new one only joins the list")
+    func slowNewLinkLeavesAnotherSessionInFront() async throws {
+        let slow = try await Self.slowNewLink()
+        slow.router.openTerminal("s-dev")
+        #expect(await slow.answer())
+        #expect(slow.router.openSessionID == "s-dev", "the new session took over")
+        #expect(await eventually { slow.created != nil }, "the session wasn't started")
+        #expect(slow.router.alert == nil)
+    }
+
+    @Test("new, slow: Settings opened meanwhile stays up, and nothing opens under it")
+    func slowNewLinkLeavesSettingsUp() async throws {
+        let slow = try await Self.slowNewLink()
+        slow.router.sheet = .settings
+        #expect(await slow.answer())
+        #expect(slow.router.sheet?.id == "settings", "the sheet went")
+        #expect(slow.router.openSessionID == nil, "the new session opened under the sheet")
+        #expect(await eventually { slow.created != nil }, "the session wasn't started")
+    }
+
+    @Test("new, slow: a New session sheet opened meanwhile stays up, and nothing opens under it")
+    func slowNewLinkLeavesANewSessionSheetUp() async throws {
+        let slow = try await Self.slowNewLink()
+        let presentation = UUID()
+        slow.router.sheet = .newSession(NewSessionTarget(), presentation: presentation)
+        #expect(await slow.answer())
+        #expect(slow.router.showsNewSession(presentation), "the sheet went")
+        #expect(slow.router.openSessionID == nil, "the new session opened under the sheet")
+    }
+
+    /// What else can come over the list while the computer takes its time.
+    enum Cover: String, CaseIterable, CustomTestStringConvertible {
+        case alert, listCover, pairing, notificationIntro
+
+        var testDescription: String { rawValue }
+
+        @MainActor
+        func put(on router: Router) {
+            switch self {
+            case .alert: router.alert = Router.Alert(title: "Can't rename", message: "That session has ended.")
+            case .listCover: router.listCovers = true
+            case .pairing: router.pairingAnother = true
+            case .notificationIntro: router.notificationIntro = true
+            }
+        }
+    }
+
+    @Test("new, slow: something else over the list meanwhile stays, and nothing opens under it",
+          arguments: Cover.allCases)
+    func slowNewLinkLeavesACover(_ cover: Cover) async throws {
+        let slow = try await Self.slowNewLink()
+        cover.put(on: slow.router)
+        #expect(await slow.answer())
+        #expect(slow.router.openSessionID == nil, "the new session opened under the \(cover)")
+    }
+
+    @Test("new, slow: the person stayed on the list, and the new session opens when the computer answers")
+    func slowNewLinkOpensWhenThePersonStayed() async throws {
+        let slow = try await Self.slowNewLink()
+        #expect(await slow.answer())
+        #expect(slow.router.openSessionID?.hasPrefix("s-new") == true, "the new session didn't open")
+        #expect(slow.router.alert == nil)
+    }
+
+    /// Where the person is when the answer comes counts, not where they went meanwhile.
+    @Test("new, slow: back on the list from another session before the answer, the new session opens")
+    func slowNewLinkOpensOnceThePersonCameBack() async throws {
+        let slow = try await Self.slowNewLink()
+        slow.router.openTerminal("s-dev")
+        slow.router.openSessionID = nil
+        #expect(await slow.answer())
+        #expect(slow.router.openSessionID?.hasPrefix("s-new") == true, "the new session didn't open")
+    }
+
+    /// The link took the sheet down and left the session open as it took over: that is where the person started.
+    @Test("new, slow: the screen as the link left it, a session open, is where the person stayed; the new one opens")
+    func slowNewLinkReplacesTheSessionItLeftOpen() async throws {
+        let slow = try await Self.slowNewLink { router in
+            router.openTerminal("s-dev")
+            router.sheet = .settings
+        }
+        #expect(slow.router.sheet == nil, "the link didn't take the sheet down")
+        #expect(await slow.answer())
+        #expect(slow.router.openSessionID?.hasPrefix("s-new") == true, "the new session didn't open")
     }
 
     // MARK: The app lock

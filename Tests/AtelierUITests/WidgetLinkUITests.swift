@@ -1,3 +1,4 @@
+import notify
 import XCTest
 
 /// The `atelier://` links widgets, controls and shortcuts open, against the in-app fake host (paired, fast): the app
@@ -196,6 +197,78 @@ final class WidgetLinkUITests: XCTestCase {
         let toast = element("toast")
         waitFor(toast, timeout: 10)
         XCTAssertTrue(toast.label.contains("Allowed · Refactor the sidebar"), toast.label)
+    }
+
+    // MARK: A slow computer: the new session takes the screen only if the person stayed
+
+    /// The Darwin notification that lets this launch's slow computer answer `created` (`answerTheCreate`).
+    private var createSignal = ""
+
+    /// Follows a New session link on a computer that answers only when the test lets it (`answerTheCreate`). Returns
+    /// once the computer holds the request: a link's create shows nothing while it is out, so the computer says so.
+    private func followSlowNewSessionLink() throws {
+        createSignal = "dev.useatelier.ios.ui-tests.create.\(UUID().uuidString)"
+        let held = XCTDarwinNotificationExpectation(notificationName: "\(createSignal).held")
+        launch(["-FakeHostCreateSignal", createSignal])
+        waitFor(element("session-s-polish"), timeout: 10)
+        try follow("atelier://new?c=\(computer)&p=p-notes&k=claude")
+        wait(for: [held], timeout: 15)
+    }
+
+    /// The slow computer answers now; then `stays` holds for a while (the answer and a push would both be over within
+    /// a second).
+    private func answerTheCreate(thenExpect what: String, _ stays: @escaping () -> Bool) {
+        notify_post(createSignal)
+        let until = Date().addingTimeInterval(4)
+        while Date() < until {
+            XCTAssertTrue(stays(), "the new session took over \(what)")
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+    }
+
+    /// Back to the list: the navigation bar's button, or the rail's on a folded Duo.
+    private func back() {
+        let rail = element("rail-back")
+        let bar = app.navigationBars.buttons.element(boundBy: 0)
+        waitUntil({ rail.exists || bar.exists }, "no way back to the list")
+        if rail.exists { rail.tap() } else { bar.tap() }
+    }
+
+    /// A widget's New session on a slow computer, and the person opens another session before it answers: that one
+    /// stays in front, and the new session's row shows in the list.
+    func testASlowNewSessionLinkLeavesAnotherSessionInFront() throws {
+        try followSlowNewSessionLink()
+        scrollTo("session-s-dev").tap()
+        let title = element("terminal-title")
+        waitUntil({ title.exists && title.label.contains("dev server") }, "dev server's terminal didn't open")
+        answerTheCreate(thenExpect: "dev server's terminal") { title.exists && title.label.contains("dev server") }
+        shot("61e-slow-link-other-in-front")
+        back()
+        scrollTo("session-s-new-101")
+    }
+
+    /// The same with Settings opened before the answer: Settings stays, nothing opens under it or once it closes, and
+    /// the new session's row shows in the list.
+    func testASlowNewSessionLinkLeavesSettingsUp() throws {
+        try followSlowNewSessionLink()
+        element("open-settings").tap()
+        let done = element("settings-done")
+        waitFor(done)
+        answerTheCreate(thenExpect: "Settings") { done.exists && !self.element("terminal-title").exists }
+        shot("61f-slow-link-settings-up")
+        done.tap()
+        waitUntil({ !done.exists }, "Settings stayed")
+        XCTAssertFalse(element("terminal-title").waitForExistence(timeout: 2), "the new session opened later")
+        scrollTo("session-s-new-101")
+    }
+
+    /// Staying on the list while a slow computer starts the session: its terminal opens when it answers.
+    func testASlowNewSessionLinkOpensWhenThePersonStayed() throws {
+        try followSlowNewSessionLink()
+        notify_post(createSignal)
+        let title = element("terminal-title")
+        waitUntil(timeout: 10, { title.exists && title.label.contains("New session") },
+                  "the new session's terminal didn't open")
     }
 
     func testNewSessionLinkWhileOfflineSaysSo() throws {
