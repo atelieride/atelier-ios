@@ -58,6 +58,8 @@ struct ConversationScreen: View {
     @State private var draft = ""
     /// Why the last send or Stop didn't go.
     @State private var refusal: Composer.Refusal?
+    /// The screen's height, its bars included: a card takes at most 60 % of it.
+    @State private var screenHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let olderAtelier = "The conversation needs a newer Atelier on the computer."
@@ -89,6 +91,9 @@ struct ConversationScreen: View {
             }
             bottom
         }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
+        } action: { screenHeight = $0 }
         .background(Aurora.bg0.ignoresSafeArea())
         .animation(Aurora.medium, value: state)
         .navigationBarTitleDisplayMode(.inline)
@@ -168,17 +173,38 @@ struct ConversationScreen: View {
 
     // MARK: The bottom
 
-    /// The composer, and above it what became of a prompt that found Claude asking something.
+    /// The composer, or in its place the card of what Claude Code asks (its title row above the composer while an
+    /// option of it takes the text); above them what became of a prompt that found Claude asking something.
     private var bottom: some View {
-        VStack(spacing: 0) {
+        let dialog = stream.dialog
+        let rises: AnyTransition = reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity)
+        return VStack(spacing: 0) {
             if stream.leftOnComputer != nil {
                 LeftOnComputerNotice(openTerminal: { router.openLiveTerminal() },
                                      dismiss: { stream.dismissLeftOnComputer() })
                     .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
-            composer
+            switch dialog.card {
+            case .answer(let screen):
+                DialogCard(content: CardContent.make(screen, entry: screen.entry.flatMap { stream.entry($0) }),
+                           dialog: dialog, openTerminal: { router.openLiveTerminal() },
+                           maxHeight: screenHeight > 0 ? screenHeight * 0.6 : .infinity)
+                    .transition(rises)
+                if dialog.field != nil {
+                    composer
+                        .transition(.opacity)
+                }
+            case .terminal(let reason):
+                TerminalOnlyCard(reason: reason, dialog: dialog, openTerminal: { router.openLiveTerminal() })
+                    .transition(rises)
+            case .none:
+                composer
+                    .transition(.opacity)
+            }
         }
         .animation(reduceMotion ? nil : Aurora.medium, value: stream.leftOnComputer)
+        .animation(reduceMotion ? nil : Aurora.medium, value: dialog.card)
+        .animation(reduceMotion ? nil : Aurora.medium, value: dialog.field)
     }
 
     private var composer: some View {
@@ -205,7 +231,9 @@ struct ConversationScreen: View {
             do {
                 if answering { try await stream.dialog.send(text) } else { try await stream.say(text) }
             } catch {
-                guard case .giveBack(let problem) = Composer.outcome(error, answering: answering) else { return }
+                // A refusal of the answer is said once: on the card, when it says it.
+                let outcome = Composer.outcome(error, answering: answering, cardSays: stream.dialog.problem != nil)
+                guard case .giveBack(let problem) = outcome else { return }
                 // What was typed meanwhile stays, after the text given back.
                 draft = draft.isEmpty ? text : text + "\n" + draft
                 refusal = problem.map { Composer.Refusal(message: $0, text: draft) }
@@ -245,12 +273,12 @@ struct ConversationScreen: View {
             case .starting:
                 MessageView(symbol: "sparkles", tint: Aurora.working, title: "Claude is starting",
                             message: "The conversation shows here once Claude is ready.") {
-                    openTerminal(QuietButtonStyle())
+                    if !cardOpensTheTerminal { openTerminal(QuietButtonStyle()) }
                 }
             case .empty:
                 MessageView(symbol: "text.bubble", title: "Nothing yet",
                             message: "What you and Claude write shows here.") {
-                    openTerminal(QuietButtonStyle())
+                    if !cardOpensTheTerminal { openTerminal(QuietButtonStyle()) }
                 }
             case .ended:
                 MessageView(symbol: "checkmark.circle", tint: Aurora.text3, title: "This session ended",
@@ -263,6 +291,11 @@ struct ConversationScreen: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("conversation-state")
+    }
+
+    /// The card at the bottom offers the terminal already (the folder trust dialog of a session just started).
+    private var cardOpensTheTerminal: Bool {
+        if case .terminal = stream.dialog.card { true } else { false }
     }
 
     private func openTerminal(_ style: some ButtonStyle) -> some View {

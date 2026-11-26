@@ -673,6 +673,37 @@ struct SessionDialogTests {
         #expect(await eventually { dialog.card == .answer(Self.bash) })
     }
 
+    @Test("a read refused as answered already shows no card and reads nothing more until the wait changes")
+    func aReadAnsweredAlreadyStops() async throws {
+        let shown = try await Self.card()
+        let (link, dialog) = (shown.link, shown.stream.dialog)
+        dialog.choose(Self.bash.options[0])
+        let choice = try await Self.choice(1, on: link)
+        link.host(.ok(rid: choice.rid))
+        // A phone answered the permission and its tool runs: no dialog on screen, and the session's ask stays.
+        let second = try await Self.read(2, on: link)
+        link.host(.error(rid: second, code: .busy, message: "This request was answered already"))
+        #expect(await eventually { dialog.card == .none })
+        #expect(dialog.problem == nil)
+
+        // Not the retry of a computer too busy, nor a read for a slash command, a prompt or the same wait heard again.
+        dialog.commandSent()
+        dialog.askedMeanwhile()
+        link.host(Self.state(Self.waiting()))
+        try await Task.sleep(for: Self.timing.retry * 3)
+        try await ConversationStreamTests.settle(shown.connection, link)
+        #expect(Self.reads(link).count == 2)
+        #expect(dialog.card == .none)
+
+        // The next request is read.
+        link.host(Self.state(Self.waiting(ask: "a2")))
+        let third = try await Self.read(3, on: link)
+        var next = Self.bash
+        next.ask = "a2.Pg3x_9Qz"
+        link.host(.dialog(rid: third, screen: next))
+        #expect(await eventually { dialog.card == .answer(next) })
+    }
+
     @Test("after an answer, a dialog gone from the screen is read again before the terminal is offered")
     func anAnsweredDialogThatGoesIsReadAgain() async throws {
         let shown = try await Self.card()

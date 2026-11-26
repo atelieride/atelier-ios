@@ -88,5 +88,13 @@ struct ComposerTests {
                 == .giveBack(problem: "Couldn't reach the computer. Try again."))
         #expect(Composer.outcome(RequestError.notConnected, answering: true)
                 == .giveBack(problem: "Couldn't reach the computer. Try again."))
+        // Whatever the card shows on its problem line isn't said here too; a prompt's refusal has nothing to do with it.
+        #expect(Composer.outcome(RequestError.notConnected, answering: true, cardSays: true) == .giveBack(problem: nil))
+        #expect(Composer.outcome(RequestError.connectionLost, answering: true, cardSays: true)
+                == .giveBack(problem: nil))
+        #expect(Composer.outcome(SessionDialog.SendError.notArmed, answering: true, cardSays: true)
+                == .giveBack(problem: nil))
+        #expect(Composer.outcome(RequestError.notConnected, answering: false, cardSays: true)
+                == .giveBack(problem: "Couldn't reach the computer. Try again."))
     }
 }

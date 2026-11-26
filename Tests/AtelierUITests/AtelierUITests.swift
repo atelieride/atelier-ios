@@ -53,12 +53,23 @@ final class AtelierUITests: AtelierUITestCase {
     }
 
     /// On screen and hittable. A row the list hasn't laid out yet has no frame, and asking whether it can be hit then
-    /// fails the test instead of answering no.
+    /// fails the test instead of answering no; so does an entry whose middle is under the navigation bar: an entry
+    /// counts only inside `conversationViewport`.
     private func isOnScreen(_ target: XCUIElement) -> Bool {
         guard target.exists else { return false }
         let frame = target.frame
-        let window = app.windows.firstMatch.frame
-        return !frame.isEmpty && window.contains(CGPoint(x: frame.midX, y: frame.midY)) && target.isHittable
+        let area = target.identifier.hasPrefix("entry-") && conversationList.exists
+            ? conversationViewport : app.windows.firstMatch.frame
+        return !frame.isEmpty && area.contains(CGPoint(x: frame.midX, y: frame.midY)) && target.isHittable
+    }
+
+    /// Where the reader sees the conversation: the list below the navigation bar it runs under, above the composer or
+    /// the card. With a card below, the list is short, and its rows often sit half under the bar.
+    private var conversationViewport: CGRect {
+        let list = conversationList.frame
+        let bar = app.navigationBars.firstMatch
+        let top = bar.exists ? max(list.minY, bar.frame.maxY) : list.minY
+        return CGRect(x: list.minX, y: top, width: list.width, height: max(0, list.maxY - top))
     }
 
     /// The conversation's `entry-<n>` elements (not their details or code blocks) and where they are, read in one
@@ -84,9 +95,9 @@ final class AtelierUITests: AtelierUITestCase {
 
     /// The numbers of the entries the reader can see: the hittable `entry-<n>` elements.
     private func visibleEntries() -> [Int] {
-        let window = app.windows.firstMatch.frame
+        let viewport = conversationViewport
         return entryFrames()
-            .filter { _, frame in !frame.isEmpty && window.contains(CGPoint(x: frame.midX, y: frame.midY)) }
+            .filter { _, frame in !frame.isEmpty && viewport.contains(CGPoint(x: frame.midX, y: frame.midY)) }
             .compactMap { id, _ in element(id).isHittable ? Int(id.dropFirst("entry-".count)) : nil }
             .sorted()
     }
@@ -102,21 +113,36 @@ final class AtelierUITests: AtelierUITestCase {
         }
     }
 
-    /// The conversation is lazy: swipes it down (toward older entries), or up when the entry is past the ones on
+    /// Drags the conversation by 40 % of its height, below the navigation bar, and holds before letting go, so it
+    /// doesn't glide on: a card below it can leave the list less than half the screen, where a swipe's glide would
+    /// carry an entry past it. `older`: toward older entries.
+    private func dragConversation(older: Bool) {
+        let (from, to): (CGFloat, CGFloat) = older ? (0.45, 0.85) : (0.85, 0.45)
+        let start = conversationList.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: from))
+        let end = conversationList.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: to))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+    }
+
+    /// Flicks the conversation toward older entries, from below the navigation bar. The list runs under the bar, and
+    /// XCUITest's own swipe on it can start there, where the bar takes the touch: it does once a card below leaves the
+    /// list short.
+    private func flickConversationDown() {
+        let start = conversationList.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+        let end = conversationList.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95))
+        start.press(forDuration: 0.01, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+    }
+
+    /// The conversation is lazy: drags it down (toward older entries), or up when the entry is past the ones on
     /// screen, until the entry can be hit, then waits for the list to stop.
     @discardableResult
     private func scrollToEntry(_ id: String, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
         let target = element(id)
         let n = Int(id.dropFirst("entry-".count).prefix { $0.isNumber }) ?? 0
-        var swipes = 0
-        while !isOnScreen(target), swipes < 30 {
-            if let newest = visibleEntries().max(), n > newest {
-                conversationList.swipeUp(velocity: .slow)
-            } else {
-                conversationList.swipeDown(velocity: .slow)
-            }
+        var drags = 0
+        while !isOnScreen(target), drags < 40 {
+            dragConversation(older: !(visibleEntries().max().map { n > $0 } ?? false))
             settleConversation()
-            swipes += 1
+            drags += 1
         }
         XCTAssertTrue(isOnScreen(target), "\(id) never came into view", file: file, line: line)
         settleConversation()
@@ -937,9 +963,8 @@ final class AtelierUITests: AtelierUITestCase {
         let rejected = scrollToEntry("entry-156")
         XCTAssertTrue(rejected.label.contains("you said: Run it once"), rejected.label)
 
-        scrollToEntry("entry-152")
-        let code = element("entry-152-code-0")
-        waitFor(code)
+        // The code block itself in view, not only its reply: with a card below, the list is half the screen.
+        let code = scrollToEntry("entry-152-code-0")
         // The end of its 200-column line, past the screen's edge until the block scrolls.
         let lineEnd = element("entry-152-code-0-end")
         XCTAssertFalse(isOnScreen(lineEnd), "the long line fits on screen")
@@ -982,11 +1007,11 @@ final class AtelierUITests: AtelierUITestCase {
         openConversation("s-refactor")
         waitFor(element("entry-160"), timeout: 10)
         let top = element("conversation-top")
+        // Entries older than the first page's (121…160) are in the list: a flick can carry the reader past 120.
+        let older = { self.entryFrames().keys.contains { (Int($0.dropFirst("entry-".count)) ?? .max) < 121 } }
         // Up to the top, where the older page is asked for (the top row shows while it loads).
-        for _ in 0..<16 where !top.exists && !element("entry-120").exists {
-            conversationList.swipeDown(velocity: .fast)
-        }
-        waitFor(element("entry-120"), timeout: 20)
+        for _ in 0..<16 where !top.exists && !older() { flickConversationDown() }
+        waitUntil(timeout: 20, older, "no older page came in after the link came back")
     }
 
     /// Another conversation replaces the one read (`/clear` on the computer) while the reader is further up: the list
@@ -1005,7 +1030,7 @@ final class AtelierUITests: AtelierUITestCase {
                   "the new conversation's newest entry isn't in view")
         // Its beginning, a screen or more above (the top row is laid out only near the screen), says it is new.
         let top = element("conversation-top")
-        for _ in 0..<8 where !top.exists { conversationList.swipeDown(velocity: .fast) }
+        for _ in 0..<16 where !top.exists { flickConversationDown() }
         XCTAssertEqual(top.label, "New conversation")
     }
 
@@ -1067,9 +1092,10 @@ final class AtelierUITests: AtelierUITestCase {
         settleConversation()
         XCTAssertLessThan(level(inside: diff), 60, "the diff isn't dark in Aurora")
         shot("50f-conversation-aurora-diff")
-        // A tool row on its card, and a reply.
+        // A tool row on its card, and the reply just above it (the permission's card leaves the list half the
+        // screen).
         let card = scrollToEntry("entry-157")
-        let reply = element("entry-159")
+        let reply = element("entry-155")
         waitUntil({ self.isOnScreen(reply) }, "the reply isn't on screen with the card")
         XCTAssertLessThan(app.backgroundLevel(), 60, "the conversation isn't in Aurora")
         XCTAssertLessThan(level(inside: card), 60, "the tool card isn't dark in Aurora")
@@ -1209,6 +1235,216 @@ final class AtelierUITests: AtelierUITestCase {
         shot("51b-left-on-computer")
         element("left-on-computer-dismiss").tap()
         waitUntil({ !notice.exists }, "the notice stayed after its ×")
+    }
+
+    // MARK: The cards
+
+    /// The field has the keyboard's focus.
+    private func isFocused(_ field: XCUIElement) -> Bool {
+        (field.value(forKey: "hasKeyboardFocus") as? Bool) == true
+    }
+
+    /// The card scrolls inside itself when it is taller than most of the screen: swipes it until `id` can be hit.
+    @discardableResult
+    private func reachInCard(_ id: String, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let target = element(id)
+        waitFor(target, file: file, line: line)
+        let scroll = element("dialog-card-scroll")
+        for _ in 0..<10 where !isOnScreen(target) {
+            scroll.swipeUp(velocity: .slow)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        }
+        XCTAssertTrue(isOnScreen(target), "\(id) can't be reached in the card", file: file, line: line)
+        return target
+    }
+
+    /// s-refactor waits on a Bash permission: the card takes the composer's place with Claude Code's own four
+    /// options and the amend link; Yes answers it on the computer, nothing typed into its terminal.
+    func testPermissionCardAnswersTheDialog() {
+        openSessions(extra: ["-FakeHostProbe", "YES"])
+        openConversation("s-refactor")
+        let card = element("dialog-card")
+        waitFor(card, timeout: 10)
+        XCTAssertEqual(card.value as? String, "permission")
+        XCTAssertEqual(card.label, "Claude wants to run a command")
+        for n in 1...4 { XCTAssertTrue(element("dialog-option-\(n)").exists, "no option \(n)") }
+        XCTAssertEqual(element("dialog-option-1").label, "1. Yes")
+        XCTAssertEqual(element("dialog-option-4").label, "4. No")
+        // The request's row, waiting, shows right above the card: the conversation kept to its bottom.
+        let call = element("entry-160")
+        waitUntil({ self.isOnScreen(call) }, "the waiting call isn't in view above the card")
+        XCTAssertEqual(element("dialog-amend").label, "No, and tell Claude what to do differently")
+        XCTAssertFalse(element("composer-field").exists, "the composer shows beside the card")
+        shot("52-permission")
+        XCTAssertTrue(card.exists && element("dialog-amend").exists, "the shot came after the card")
+        element("dialog-option-1").tap()
+        waitUntil({ !card.exists }, "the card stayed after Yes")
+        waitUntil(timeout: 10, { call.label.contains("done") }, "the call didn't run: \(call.label)")
+        XCTAssertEqual(probe()["input"], 0, "the answer was typed into the terminal: \(probeLabel)")
+        waitFor(element("composer-field"))
+    }
+
+    /// No can carry what Claude should do instead: its link arms the composer (the option's chip, the amend wording as
+    /// placeholder, the field focused); × brings the card back and keeps the text for when the option is armed again;
+    /// sent, the call is turned down with it.
+    func testAmendAPermission() {
+        openSessions(extra: ["-SteadyCaret", "YES"])
+        openConversation("s-refactor")
+        let amend = element("dialog-amend")
+        waitFor(amend, timeout: 10)
+        amend.tap()
+        let field = element("composer-field")
+        waitFor(field)
+        XCTAssertEqual(field.placeholderValue, "No, and tell Claude what to do differently")
+        waitUntil({ self.isFocused(field) }, "arming the option didn't put the cursor in the field")
+        XCTAssertTrue(app.staticTexts["4. No"].exists, "no chip names the option the text answers")
+        let card = element("dialog-card")
+        XCTAssertTrue(card.exists, "the card's title row went")
+        XCTAssertFalse(element("dialog-option-1").exists, "the options show while the composer takes the text")
+        field.typeText("Run the fast tests")
+        element("composer-cancel-field").tap()
+        waitFor(element("dialog-option-1"))
+        XCTAssertFalse(field.exists, "the composer stayed beside the whole card")
+        amend.tap()
+        waitFor(field)
+        XCTAssertEqual(field.value as? String, "Run the fast tests", "the text went with the option")
+        element("composer-send").tap()
+        waitUntil({ !card.exists }, "the card stayed after the answer")
+        let call = element("entry-160")
+        waitUntil(timeout: 10, { call.label.contains("failed") && call.label.contains("you said: Run the fast tests") },
+                  "the call wasn't turned down with the text: \(call.label)")
+    }
+
+    /// s-question asks two questions, one card at a time: each option says what Claude said it means, a tap answers
+    /// and the next question comes; "Type something." takes the composer's text; the review page shows the dialog's
+    /// own rows, and Submit answers ends it with the answer in the conversation.
+    func testQuestionsOneAtATime() {
+        openSessions(extra: ["-SteadyCaret", "YES"])
+        openConversation("s-question")
+        let progress = element("dialog-progress")
+        waitFor(progress, timeout: 10)
+        XCTAssertEqual(progress.label, "1 of 2")
+        let card = element("dialog-card")
+        XCTAssertEqual(card.value as? String, "question")
+        XCTAssertEqual(element("dialog-option-1").label, "1. 30 seconds, Recovers fast; more reconnects at once")
+        XCTAssertTrue(app.staticTexts["Which cap should reconnects use?"].exists, "the question isn't on the card")
+        shot("53-question")
+        XCTAssertEqual(progress.label, "1 of 2", "the shot came after the first question")
+        element("dialog-option-1").tap()
+        waitUntil({ progress.label == "2 of 2" }, "the second question didn't come: \(progress.label)")
+        reachInCard("dialog-option-3").tap()
+        let field = element("composer-field")
+        waitFor(field)
+        XCTAssertEqual(field.placeholderValue, "Type something.")
+        XCTAssertTrue(app.staticTexts["3. Type something."].exists, "no chip names the option the text answers")
+        waitUntil({ self.isFocused(field) }, "arming the option didn't put the cursor in the field")
+        field.typeText("Yes, at 25%")
+        element("composer-send").tap()
+        // The review page, which no question of the entry matches: the dialog's rows as they are.
+        let rows = element("dialog-rows")
+        waitFor(rows, timeout: 10)
+        XCTAssertTrue(rows.label.contains("→ Yes, at 25%"), rows.label)
+        XCTAssertFalse(progress.exists, "the review page counts as a question")
+        let submit = reachInCard("dialog-option-1")
+        XCTAssertEqual(submit.label, "1. Submit answers")
+        submit.tap()
+        waitUntil({ !card.exists }, "the card stayed after Submit answers")
+        let answer = element("entry-5")
+        waitFor(answer, timeout: 10)
+        XCTAssertTrue(answer.label.hasPrefix("You answered: "), answer.label)
+    }
+
+    /// A prompt about steps gets a plan: the card shows it in Markdown, folded to its start until "Read the whole
+    /// plan", with the plan dialog's own options.
+    func testPlanCard() {
+        openSessions(extra: ["-SteadyCaret", "YES"])
+        openConversation("s-polish")
+        waitFor(element("entry-4"), timeout: 10)
+        send("Prepare the steps")
+        let card = element("dialog-card")
+        waitFor(card, timeout: 10)
+        XCTAssertEqual(card.value as? String, "plan")
+        XCTAssertEqual(card.label, "Claude's plan is ready")
+        let plan = element("dialog-plan")
+        waitFor(plan)
+        XCTAssertTrue(plan.label.contains("Cover the three busiest screens"), plan.label)
+        let folded = plan.frame.height
+        XCTAssertLessThanOrEqual(folded, 197, "the plan isn't folded")
+        XCTAssertEqual(element("dialog-option-1").label, "1. Yes, and use auto mode")
+        shot("54-plan")
+        XCTAssertEqual(plan.frame.height, folded, "the shot came after the plan unfolded")
+        element("plan-expand").tap()
+        waitUntil({ plan.frame.height > folded + 20 }, "the plan didn't unfold: \(plan.frame.height)")
+        reachInCard("dialog-option-2").tap()
+        waitUntil({ !card.exists }, "the card stayed after the plan was approved")
+    }
+
+    /// A slash command's menu is answered in the terminal: the card says so, closes the menu from here (Esc on the
+    /// computer), or opens the terminal fitted, the computer keeping its size.
+    func testMenuCard() {
+        openSessions(extra: ["-SteadyCaret", "YES"])
+        openConversation("s-polish")
+        waitFor(element("entry-4"), timeout: 10)
+        send("/agents")
+        let close = element("dialog-close-menu")
+        waitFor(close, timeout: 10)
+        XCTAssertTrue(element("dialog-open-terminal").exists)
+        XCTAssertEqual(element("dialog-card").value as? String, "menu")
+        shot("55-menu")
+        XCTAssertTrue(close.exists, "the shot came after the menu card")
+        close.tap()
+        waitUntil({ !close.exists }, "the menu card stayed after Close the menu")
+        send("/agents")
+        let open = element("dialog-open-terminal")
+        waitFor(open, timeout: 10)
+        open.tap()
+        waitFor(element("fit-to-device"), timeout: 10)
+    }
+
+    /// A new Claude session in a folder Claude Code hasn't seen asks to trust it first: the card only opens the
+    /// terminal (Esc there would exit Claude Code).
+    func testTrustCardOnlyOpensTheTerminal() {
+        openSessions()
+        waitUntil({ self.element("new-session").isEnabled }, "+ stayed disabled")
+        openNewSessionSheet()
+        element("project-p-notes").tap()
+        element("new-session-start").tap()
+        let open = element("dialog-open-terminal")
+        waitFor(open, timeout: 15)
+        XCTAssertEqual(element("dialog-card").value as? String, "trust")
+        XCTAssertFalse(element("dialog-close-menu").exists, "the trust card offers to close it")
+        XCTAssertFalse(element("conversation-open-terminal").exists, "the terminal is offered twice")
+        shot("55b-trust")
+        XCTAssertTrue(open.exists && !element("dialog-close-menu").exists, "the shot came after the trust card")
+    }
+
+    /// A dialog the computer can't read goes to the terminal: no options to guess from.
+    func testRefusedReadGoesToTheTerminal() {
+        openSessions()
+        openConversation("s-migrate")
+        let open = element("dialog-open-terminal")
+        waitFor(open, timeout: 10)
+        let card = element("dialog-card")
+        XCTAssertEqual(card.value as? String, "refused")
+        XCTAssertTrue(card.label.hasPrefix("Answer this one in the terminal"), card.label)
+        XCTAssertFalse(element("dialog-option-1").exists, "the card offers options it couldn't read")
+        XCTAssertFalse(element("dialog-close-menu").exists)
+    }
+
+    /// The largest text: the card takes at most 60 % of the screen and scrolls inside itself to its last option.
+    func testCardAtLargeText() {
+        launch(paired: true,
+               extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        waitFor(element("connection-status"), timeout: 10)
+        waitUntil({ self.element("connection-status").label.contains("Online") }, "not online")
+        openConversation("s-refactor")
+        let scroll = element("dialog-card-scroll")
+        waitFor(scroll, timeout: 10)
+        let window = app.windows.firstMatch.frame
+        XCTAssertLessThanOrEqual(scroll.frame.height, window.height * 0.6 + 1, "the card takes most of the screen")
+        let last = reachInCard("dialog-option-4")
+        shot("52b-permission-large-text")
+        XCTAssertTrue(last.isHittable, "the shot came after the last option was in reach")
     }
 
     // MARK: New sessions

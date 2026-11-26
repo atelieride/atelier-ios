@@ -121,6 +121,10 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
     private var published: (bottom: Bool, unseen: Int)?
     private var publishing = false
     private var laidOut: (content: CGFloat, bounds: CGFloat) = (0, 0)
+    /// The list changed height with the reader at the bottom (a card in the composer's place, the composer growing):
+    /// the layout at the new height keeps the bottom in view. UIKit can move the offset inside that layout, before the
+    /// list hears of the new height, and such a scroll mustn't decide that the reader left the bottom.
+    private var keepsBottom = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -138,6 +142,7 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         collectionView.alpha = 0
         collectionView.onLayout = { [weak self] in self?.listDidLayout() }
         collectionView.onAdjustment = { [weak self] in self?.adjusting() }
+        collectionView.onResize = { [weak self] old in self?.resized(from: old) }
         view.addSubview(collectionView)
         self.collectionView = collectionView
 
@@ -423,6 +428,10 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
             return
         }
         fitShortContent()
+        if keepsBottom {
+            keepsBottom = false
+            if !moving { stuck = true }
+        }
         let now = (content: collectionView.contentSize.height, bounds: collectionView.bounds.height)
         guard now != laidOut else { return }
         laidOut = now
@@ -488,9 +497,18 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         guard positioned else { return }
         // Any scroll but the list's own is the reader's (a drag, a glide, the status bar, VoiceOver, a keyboard): it
         // decides whether the list keeps to the bottom.
-        if ownMoves == 0, gliding == nil || gliding == .toTop { stuck = atBottom }
+        if ownMoves == 0, !keepsBottom, gliding == nil || gliding == .toTop { stuck = atBottom }
         reportPosition()
         askForOlderIfNear()
+    }
+
+    /// The list is about to be laid out at a new height: whether the reader was at the bottom is decided at the old
+    /// one.
+    private func resized(from oldHeight: CGFloat) {
+        guard positioned, !moving else { return }
+        let inset = collectionView.adjustedContentInset
+        let oldBottom = max(-inset.top, collectionView.contentSize.height + inset.bottom - oldHeight)
+        if stuck || oldBottom - collectionView.contentOffset.y <= Self.bottomSlack { keepsBottom = true }
     }
 
     func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
@@ -578,7 +596,17 @@ private final class ListView: UICollectionView {
     var onLayout: (() -> Void)?
     /// UIKit is about to animate the offset back into the content, which just shrank under it.
     var onAdjustment: (() -> Void)?
+    /// The height changed, with the one before: told before UIKit lays the list out at the new one.
+    var onResize: ((CGFloat) -> Void)?
     private var sizing = false
+
+    override var frame: CGRect {
+        didSet { if frame.height != oldValue.height { onResize?(oldValue.height) } }
+    }
+
+    override var bounds: CGRect {
+        didSet { if bounds.height != oldValue.height { onResize?(oldValue.height) } }
+    }
 
     override var contentSize: CGSize {
         get { super.contentSize }

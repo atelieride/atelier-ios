@@ -61,9 +61,13 @@ struct Composer: View {
         .animation(reduceMotion ? nil : Aurora.fast, value: buttons)
         .animation(reduceMotion ? nil : Aurora.fast, value: field)
         .animation(reduceMotion ? nil : Aurora.fast, value: problem)
-        // An option armed from the card puts the cursor here.
+        // An option armed from the card puts the cursor here, also when the composer comes back for it in the card's
+        // place.
         .onChange(of: field) { _, armed in
             if armed != nil { focused = true }
+        }
+        .onAppear {
+            if field != nil { focused = true }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("composer")
@@ -252,7 +256,9 @@ extension Composer {
     }
 
     /// `answering`: the text went to an option of the card, which says itself why the computer refused it.
-    static func outcome(_ error: any Error, answering: Bool) -> Outcome {
+    /// `cardSays`: the card shows a problem now, which this would only repeat.
+    static func outcome(_ error: any Error, answering: Bool, cardSays: Bool = false) -> Outcome {
+        if answering, cardSays { return .giveBack(problem: nil) }
         switch error {
         case SayError.leftInClaudesPrompt:
             return .leftOnComputer

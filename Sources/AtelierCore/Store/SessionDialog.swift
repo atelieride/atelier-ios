@@ -117,6 +117,9 @@ public final class SessionDialog {
     @ObservationIgnored private var starting = false
     /// The `waitKey` the last read on this link was asked under.
     @ObservationIgnored private var readFor: String?
+    /// The computer said the wait heard last was answered already from a device (its permission or plan has no dialog
+    /// on screen any more, and its `ask` stays until the next request): nothing is read until the wait changes.
+    @ObservationIgnored private var settled = false
     @ObservationIgnored private var reading = false
     /// A read asked for while another was on its way, or before the conversation was followed.
     @ObservationIgnored private var wanted: Read?
@@ -268,6 +271,7 @@ public final class SessionDialog {
         if key != heardKey {
             heardKey = key
             readFor = nil
+            settled = false
             later?.cancel()
             later = nil
             // The card was for the request before, or no request is left: so is an answer still on its way, whose
@@ -351,7 +355,7 @@ public final class SessionDialog {
 
     /// Sends the next read, one at a time: one asked for, or the wait's own when it hasn't been read on this link.
     private func pump() {
-        guard live, !reading, let connection else { return }
+        guard live, !reading, !settled, let connection else { return }
         let read: Read
         if let wanted {
             read = wanted
@@ -399,6 +403,14 @@ public final class SessionDialog {
                 } else {
                     setCard(.terminal(.refused(Self.terminalWords(message))))
                 }
+            case .host(.busy, Self.answeredAlready)?:
+                // Answered from a device, its tool running or turned down: no card, and no read again until the
+                // session waits for something else.
+                settled = true
+                wanted = nil
+                later?.cancel()
+                later = nil
+                setCard(.none)
             case .host(.busy, _)?, .timedOut?:
                 // Limited or unanswered: the card stays, and the read goes again.
                 again(read, after: timing.retry)
