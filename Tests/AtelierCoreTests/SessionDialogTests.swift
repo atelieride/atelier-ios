@@ -722,6 +722,30 @@ struct SessionDialogTests {
         #expect(await eventually { dialog.card == .terminal(.refused(Self.answerInTheTerminal)) })
     }
 
+    @Test("between a question's pages the page answered stays dimmed past the re-reads, until the next page reads")
+    func aSlowNextQuestionKeepsTheAnsweredPage() async throws {
+        let shown = try await Self.card(Self.question, waiting: Self.waiting(for: .question))
+        let (link, dialog) = (shown.link, shown.stream.dialog)
+        dialog.choose(Self.question.options[0])
+        let choice = try await Self.choice(1, on: link)
+        link.host(.ok(rid: choice.rid))
+        // The next page isn't drawn yet, for longer than the re-reads: every read finds no dialog.
+        for number in 2...5 {
+            let rid = try await Self.read(number, on: link)
+            link.host(.error(rid: rid, code: .invalid, message: Self.answerInTheTerminal))
+            try await ConversationStreamTests.settle(shown.connection, link)
+            #expect(dialog.card == .answer(Self.question), "read \(number): \(dialog.card)")
+            #expect(dialog.isAnswered)
+        }
+        var next = Self.question
+        next.ask = "a1.Nx7pQ2aB"
+        next.rows = ["Which colour?"]
+        let rid = try await Self.read(6, on: link)
+        link.host(.dialog(rid: rid, screen: next))
+        #expect(await eventually { dialog.card == .answer(next) })
+        #expect(!dialog.isAnswered)
+    }
+
     @Test("a closed conversation's dialog reads nothing more")
     func aClosedConversationReadsNothingMore() async throws {
         let shown = try await Self.shown()

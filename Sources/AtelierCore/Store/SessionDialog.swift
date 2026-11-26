@@ -404,6 +404,11 @@ public final class SessionDialog {
                 } else if let answered = read.answered, read.tries > 0 {
                     // Between two pages, or the wait ended and the state doesn't say so yet.
                     again(Read(answered: answered, tries: read.tries - 1), after: timing.reread)
+                } else if let answered = read.answered, isAnswered, shownScreen?.kind == .question {
+                    // Between a question's pages, whose `ask` stays the Session's: the next page can take longer
+                    // than the re-reads. The page answered stays, dimmed, and is read again at the retry's pace
+                    // until the next page reads or the wait changes.
+                    again(Read(answered: answered, tries: 0), after: timing.retry)
                 } else {
                     setCard(.terminal(.refused(Self.terminalWords(message))))
                 }

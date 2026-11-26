@@ -76,6 +76,9 @@ public final class FakeHost {
         /// This long after s-refactor's conversation is first followed, another one replaces it, as `/clear` on the
         /// computer does. Nil: never.
         public var startOverAfter: Duration?
+        /// How long a question's next page takes to show once a page is answered (no dialog reads meanwhile), as
+        /// Claude Code takes a moment to draw it.
+        public var questionGap: Duration = .zero
         /// The network drops while the first older page asked for is on its way: the page never comes, the link ends
         /// as a lost connection does, and the phone connects again by itself.
         public var dropOnOlderPage = false

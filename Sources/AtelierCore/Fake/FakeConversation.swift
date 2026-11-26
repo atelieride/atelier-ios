@@ -1003,9 +1003,16 @@ extension FakeHost {
             guard option.label != "Chat about this" else { return endQuestions(id, chat, entry: entry) }
             chat.answers = Array(chat.answers.prefix(index)) + [option.field ? text ?? "" : option.label]
             let next = index + 1
-            chat.dialog = next < FakeConversation.backoffQuestions.count
+            let page = next < FakeConversation.backoffQuestions.count
                 ? FakeConversation.questionPage(next, entry: entry)
                 : FakeConversation.review(chat.answers, entry: entry)
+            if options.questionGap > .zero {
+                // Nothing to read until Claude Code draws the next page.
+                chat.dialog = nil
+                after(options.questionGap, id) { _, chat in chat.dialog = page }
+            } else {
+                chat.dialog = page
+            }
         case .review:
             guard let entry = dialog.entry else { return }
             if option.n == 1 { submit(id, chat, entry: entry) } else { endQuestions(id, chat, entry: entry) }

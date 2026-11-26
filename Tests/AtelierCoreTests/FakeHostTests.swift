@@ -654,6 +654,25 @@ struct FakeHostTests {
         })
     }
 
+    @Test("a question's next page slower than the re-reads: the page answered stays dimmed, never the terminal's card")
+    func aSlowNextQuestionPage() async throws {
+        let (_, connection) = try await Self.conversing { $0.questionGap = .milliseconds(400) }
+        let stream = await Self.live(connection, "s-question")
+        #expect(await eventually { Self.answerCard(stream)?.ask == "a-question-1.page0001" })
+        let first = try #require(Self.answerCard(stream))
+        stream.dialog.choose(first.options[0])
+        #expect(await eventually { stream.dialog.isAnswered })
+        // Watched until the next page shows.
+        var refused: SessionDialog.Card?
+        let next = await eventually {
+            if case .terminal = stream.dialog.card { refused = stream.dialog.card }
+            return Self.answerCard(stream)?.ask == "a-question-1.page0002"
+        }
+        #expect(next, "the second question never showed: \(stream.dialog.card)")
+        #expect(refused == nil, "the gap showed \(String(describing: refused))")
+        #expect(!stream.dialog.isAnswered)
+    }
+
     @Test("a prompt shows pending until its entry comes, then a Read and a reply, and the session is idle")
     func promptConfirmedAndAnswered() async throws {
         let (_, connection) = try await Self.conversing { $0.promptLag = .milliseconds(250) }

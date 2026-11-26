@@ -35,6 +35,8 @@ import UIKit
 ///                               the app connects again by itself
 ///   -FakeHostStartOverAfter <ms>   that long after s-refactor's conversation is first followed, another replaces it,
 ///                               as `/clear` on the computer does
+///   -FakeHostQuestionGap <ms>   a question's next page shows that long after a page is answered, no dialog to read
+///                               meanwhile
 ///   -ClaudeSessionStyle terminal   with the fake host: Claude sessions open in Terminal style, as Settings › Claude
 ///                               sessions sets it (spelled apart from the setting's key, `claudeSessionStyle`: an
 ///                               argument under that name would shadow every write Settings makes)
@@ -98,6 +100,7 @@ struct LaunchOptions {
     var fakeHostPromptSignal: String?
     var fakeHostDropOnOlderPage = false
     var fakeHostStartOverAfter: Duration?
+    var fakeHostQuestionGap: Duration?
     /// The Claude sessions' style the fake host's settings start with.
     var claudeSessionStyle: String?
     var linkWait = Router.linkWait
@@ -160,6 +163,9 @@ struct LaunchOptions {
         options.fakeHostProbe = defaults.bool(forKey: "FakeHostProbe")
         if let milliseconds = defaults.string(forKey: "FakeHostClaudeLag").flatMap(Double.init) {
             options.fakeHostClaudeLag = .milliseconds(milliseconds)
+        }
+        if let milliseconds = defaults.string(forKey: "FakeHostQuestionGap").flatMap(Double.init) {
+            options.fakeHostQuestionGap = .milliseconds(milliseconds)
         }
         options.fakeHostPromptSignal = defaults.string(forKey: "FakeHostPromptSignal")
         options.fakeHostDropOnOlderPage = defaults.bool(forKey: "FakeHostDropOnOlderPage")
@@ -306,6 +312,7 @@ enum AppServices {
         hostOptions.promptSignal = options.fakeHostPromptSignal
         hostOptions.dropOnOlderPage = options.fakeHostDropOnOlderPage
         hostOptions.startOverAfter = options.fakeHostStartOverAfter
+        if let gap = options.fakeHostQuestionGap { hostOptions.questionGap = gap }
         let host = FakeHost(options: hostOptions)
         fakeHost = host
         let defaults = Self.defaults(options)

@@ -402,7 +402,8 @@ read and to answer on a small screen.
 - **A permission or a plan answered from a phone stays on its card, dimmed and taking no taps, until the computer says
   "This request was answered already"; then no card shows until the request changes**: a card that came back for
   the same request would only fail. Between the pages of a question the card stays and is dimmed until the next
-  page.
+  page, however long Claude Code takes to draw it (read again every 3 s once the re-reads are spent), never the
+  terminal's card for that gap.
 - **What only the terminal answers** gets a card of its own with "Open the terminal" (fitted): a dialog the computer
   can't read (cut off above a long diff, an unknown screen; the computer's reason, "Answer in the terminal", becomes
   the card's "Answer this one in the terminal"), a question that takes several choices, the folder trust dialog, and
@@ -442,6 +443,7 @@ read and to answer on a small screen.
   `-FakeHostPromptSignal <name>`, `-FakeHostStartOverAfter <ms>`, `-FakeHostDropOnOlderPage YES` and
   `-ClaudeSessionStyle terminal` (spelled apart from the setting's key: an argument named `claudeSessionStyle` would
   shadow every write Settings makes). UI tests of a Claude session's terminal launch with `-FakeHostOldAtelier YES`.
+  `-FakeHostQuestionGap <ms>` draws a question's next page that long after an answer, nothing to read meanwhile.
 
 ### Checked on a device
 
