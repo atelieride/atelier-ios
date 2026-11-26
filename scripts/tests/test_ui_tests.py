@@ -77,6 +77,26 @@ class Affected(unittest.TestCase):
         self.assertNotIn("AtelierUITests/testPairingByCode", selected)
         self.assertNotIn("MotionUITests/testLaunchCoversThenLeavesByItself", selected)
 
+    CONVERSATION = ["AtelierUITests/testSendAPromptAndSeeItAnswered", "AtelierUITests/testPlanCard",
+                    "AtelierUITests/testASlowNewSessionOpensWhenThePersonWaited",
+                    "WidgetLinkUITests/testOpenLinkOpensTheConversation"]
+
+    def test_a_conversation_file_selects_the_conversation_tests_only(self):
+        for path in ["App/Sources/Conversation/DialogCard.swift", "Sources/AtelierCore/Conversation/Markdown.swift",
+                     "App/Sources/Debug/FakeHostProbe.swift"]:
+            everything, selected, _ = ui_tests.affected([path], self.TESTS + self.CONVERSATION, {})
+            self.assertFalse(everything, path)
+            self.assertEqual(selected, set(self.CONVERSATION), path)
+
+    def test_the_session_screen_selects_the_conversation_and_the_terminal_tests(self):
+        everything, selected, _ = ui_tests.affected(["App/Sources/Conversation/SessionScreen.swift"],
+                                                    self.TESTS + self.CONVERSATION, {})
+        self.assertFalse(everything)
+        self.assertLessEqual(set(self.CONVERSATION), selected)
+        self.assertIn("AtelierUITests/testOpenTerminalAndType", selected)
+        self.assertIn("MotionUITests/testTheTerminalShowsItsTitleOnce", selected)
+        self.assertNotIn("AtelierUITests/testPairingByCode", selected)
+
     def test_a_file_no_area_knows_selects_everything(self):
         everything, _, reasons = self.select(["App/Sources/Somewhere/New.swift"])
         self.assertTrue(everything)

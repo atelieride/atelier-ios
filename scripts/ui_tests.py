@@ -36,16 +36,32 @@ FOUNDATIONS = (
 NO_UI = ("docs/", "scripts/", "Tests/AtelierCoreTests/", "Tests/Fixtures/", "Tests/AtelierUITests/durations.tsv",
          ".github/", ".gitignore", ".scratch/")
 
+TERMINAL_TESTS = (
+    "AtelierUITests/Terminal|FitToDevice|Flick|ClaudeSessionScreen|OpenTerminal",
+    "MotionUITests/Terminal|BarsDot|SwitchingSessions|Split",
+    "LookUITests/Terminals|CustomizeOnThisPhone",
+    "WidgetLinkUITests/OpensTheTerminal|LinkAtLaunch",
+)
+# A Claude session's conversation: its rows, cards and composer, the older Atelier that opens the terminal instead,
+# and the new sessions that open on their conversation.
+CONVERSATION_TESTS = (
+    "AtelierUITests/Conversation|OlderAtelier|ToolRow|OlderPages|StatusBarTap|Prompt|StopWhile|NewMessages|TextLeft|"
+    "Permission|Question|Card|RefusedRead|NewSession",
+    "WidgetLinkUITests/Conversation",
+)
+
 # Each area: the files it owns (path prefixes) and the UI tests that show it, as "Class" or "Class/pattern" (a regular
 # expression searched in the test's name). A new source folder or UI test class gets its line here; a file no area
-# owns selects every UI test, so a missing line costs time, never a test.
+# owns selects every UI test, so a missing line costs time, never a test. A file belongs to the first area whose
+# prefix it starts with: a file an area claims inside another's folder comes before that folder's area.
 AREAS = [
-    ("terminal", ("App/Sources/Terminal/", "Sources/AtelierCore/Terminal/"), (
-        "AtelierUITests/Terminal|FitToDevice|Flick|ClaudeSessionScreen|OpenTerminal",
-        "MotionUITests/Terminal|BarsDot|SwitchingSessions|Split",
-        "LookUITests/Terminals|CustomizeOnThisPhone",
-        "WidgetLinkUITests/OpensTheTerminal|LinkAtLaunch",
-    )),
+    ("terminal", ("App/Sources/Terminal/", "Sources/AtelierCore/Terminal/"), TERMINAL_TESTS),
+    # The screen every session opens on: a Claude session's conversation, else its terminal.
+    ("session screen", ("App/Sources/Conversation/SessionScreen.swift",), TERMINAL_TESTS + CONVERSATION_TESTS),
+    # The conversation's views, the Markdown its replies are read with, and what the fake host received (its UI tests
+    # read it).
+    ("conversation", ("App/Sources/Conversation/", "Sources/AtelierCore/Conversation/",
+                      "App/Sources/Debug/FakeHostProbe.swift"), CONVERSATION_TESTS),
     ("sessions", ("App/Sources/Sessions/", "Sources/AtelierCore/Sidebar/"), (
         "AtelierUITests",
         "MotionUITests/Row|Cue|NewSession|Spark|Wave|Waiting|Breathe|Selector|Pill|Sheet|Split|State|Rise|Turn|Glide",
