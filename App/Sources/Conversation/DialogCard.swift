@@ -11,8 +11,6 @@ struct DialogCard: View {
     let openTerminal: () -> Void
     /// The most the card takes of the screen.
     var maxHeight: CGFloat = .infinity
-    /// The plan shown whole rather than folded.
-    @State private var planShown = false
 
     var body: some View {
         // An option armed: the card steps back to its title row, the composer under it takes the text.
@@ -39,12 +37,21 @@ struct DialogCard: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .accessibilityIdentifier("dialog-card-scroll")
+            // A new page (the next question, another request) starts afresh: at its top, its plan folded, rather
+            // than scrolled to where the answer to the page before was. It replaces the old one at once.
+            .id(page)
+            .transaction(value: page) { $0.animation = nil }
         }
         // Meanwhile it takes no tap: a second one would land on what the dialog shows next.
         .allowsHitTesting(!answered)
         .dialogSurface(rim: Aurora.waiting.opacity(0.3))
         .accessibilityElement(children: .contain)
-        .accessibilityAction(named: "Open the terminal", openTerminal)
+    }
+
+    /// The page shown, by its `ask`.
+    private var page: String? {
+        guard case .answer(let screen) = dialog.card else { return nil }
+        return screen.ask ?? screen.id
     }
 
     // MARK: Title
@@ -67,6 +74,8 @@ struct DialogCard: View {
                     .accessibilityValue(kind)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("dialog-card")
+                    // VoiceOver lands here first: the terminal is one action away, as the ··· menu has it.
+                    .accessibilityAction(named: "Open the terminal", openTerminal)
             } else {
                 HStack(spacing: 8) {
                     Image(systemName: glyph)
@@ -82,6 +91,7 @@ struct DialogCard: View {
                 .accessibilityValue(kind)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("dialog-card")
+                .accessibilityAction(named: "Open the terminal", openTerminal)
             }
             Spacer(minLength: 8)
             if armed, sending {
@@ -152,7 +162,7 @@ struct DialogCard: View {
         case .tool(let name, let target):
             CodeBox(text: [name, target].compactMap { $0 }.joined(separator: " "))
         case .plan(let plan):
-            PlanBox(markdown: plan, shown: $planShown)
+            PlanBox(markdown: plan)
         case .question(_, let text, _, _):
             Text(verbatim: text)
                 .font(AuroraFont.ui(16.5, .semibold, relativeTo: .title3))
@@ -355,7 +365,8 @@ private struct CodeBox: View {
 /// The plan in Markdown on `bg0`, folded to its start with a fade; "Read the whole plan" shows the rest.
 private struct PlanBox: View {
     let markdown: String
-    @Binding var shown: Bool
+    /// Shown whole rather than folded.
+    @State private var shown = false
     /// The plan's own height, unfolded.
     @State private var natural: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

@@ -1,0 +1,90 @@
+import Foundation
+import SwiftUI
+import Testing
+import UIKit
+@testable import Atelier
+@testable import AtelierCore
+
+@MainActor
+@Suite("The dialog card as VoiceOver reads it, hosted in a window of the test app")
+struct DialogCardAccessibilityTests {
+    /// Counts the times the card asked for the terminal.
+    final class Opened {
+        var count = 0
+    }
+
+    /// The accessibility element named `id` under `root`, walked as an assistive technology walks them: a container's
+    /// elements, else a view's subviews.
+    static func element(_ id: String, in root: NSObject) -> NSObject? {
+        if identifier(of: root) == id { return root }
+        var children: [NSObject] = []
+        let count = root.accessibilityElementCount()
+        if count != NSNotFound, count > 0 {
+            children = (0..<count).compactMap { root.accessibilityElement(at: $0) as? NSObject }
+        } else if let elements = root.accessibilityElements as? [NSObject] {
+            children = elements
+        }
+        if let view = root as? UIView { children += view.subviews }
+        for child in children {
+            if let found = element(id, in: child) { return found }
+        }
+        return nil
+    }
+
+    /// Turns accessibility automation on or off in this process and returns what it was. SwiftUI builds its
+    /// accessibility elements only once an assistive technology or a UI test asks for them; this is the switch UI
+    /// tests run with (`_AXSSetAutomationEnabled`, in the simulator's libAccessibility, as snapshot libraries use it).
+    @discardableResult
+    static func automation(_ on: Bool) -> Bool {
+        guard let library = dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW),
+              let get = dlsym(library, "_AXSAutomationEnabled"), let set = dlsym(library, "_AXSSetAutomationEnabled")
+        else { return false }
+        let was = unsafeBitCast(get, to: (@convention(c) () -> Bool).self)()
+        unsafeBitCast(set, to: (@convention(c) (Bool) -> Void).self)(on)
+        return was
+    }
+
+    /// Its accessibility identifier: SwiftUI's elements answer it without declaring `UIAccessibilityIdentification`.
+    static func identifier(of object: NSObject) -> String? {
+        let getter = #selector(getter: UIAccessibilityIdentification.accessibilityIdentifier)
+        guard object.responds(to: getter) else { return nil }
+        return object.perform(getter)?.takeUnretainedValue() as? String
+    }
+
+    /// The permission card on screen, its terminal counted.
+    static func host(_ opened: Opened) async throws -> (UIWindow, SessionDialogTests.Shown) {
+        let shown = try await SessionDialogTests.card()
+        let card = DialogCard(content: CardContent.make(SessionDialogTests.bash, entry: nil), dialog: shown.stream.dialog,
+                              openTerminal: { opened.count += 1 })
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: card)
+        window.makeKeyAndVisible()
+        try await Task.sleep(for: .milliseconds(300))
+        return (window, shown)
+    }
+
+    /// The card's own way to the terminal sits on its title row, the element VoiceOver lands on first: on the card's
+    /// container (not an element) VoiceOver would never offer it.
+    @Test("the title row offers Open the terminal, and it opens it")
+    func theTitleRowOpensTheTerminal() async throws {
+        let was = Self.automation(true)
+        defer { Self.automation(was) }
+        let opened = Opened()
+        let (window, shown) = try await Self.host(opened)
+        defer { window.isHidden = true }
+        // The card is read at all: its options are there.
+        #expect(Self.element("dialog-option-1", in: window) != nil)
+        let title = try #require(Self.element("dialog-card", in: window))
+        let actions = title.accessibilityCustomActions ?? []
+        let open = try #require(actions.first { $0.name == "Open the terminal" }, "actions: \(actions.map(\.name))")
+        // SwiftUI's actions come with a handler or with a target and a selector.
+        if let handler = open.actionHandler {
+            #expect(handler(open))
+        } else {
+            _ = (open.target as? NSObject)?.perform(open.selector, with: open)
+        }
+        #expect(opened.count == 1)
+        _ = shown
+    }
+}

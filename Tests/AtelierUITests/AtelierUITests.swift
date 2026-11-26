@@ -1447,6 +1447,24 @@ final class AtelierUITests: AtelierUITestCase {
         XCTAssertTrue(last.isHittable, "the shot came after the last option was in reach")
     }
 
+    /// At the largest text a question's card scrolls: the next question opens at its top, its header, "2 of 2" and
+    /// the question in view, not scrolled to where the answer to the one before was.
+    func testTheNextQuestionOpensAtItsTop() {
+        launch(paired: true,
+               extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        waitFor(element("connection-status"), timeout: 10)
+        waitUntil({ self.element("connection-status").label.contains("Online") }, "not online")
+        openConversation("s-question")
+        let progress = element("dialog-progress")
+        waitFor(progress, timeout: 10)
+        reachInCard("dialog-option-2").tap()
+        waitUntil({ progress.label == "2 of 2" }, "the second question didn't come: \(progress.label)")
+        waitUntil({ self.isOnScreen(progress) }, "the second question opened scrolled down, its \"2 of 2\" out of view")
+        XCTAssertTrue(isOnScreen(element("dialog-card")), "the second question's header isn't in view")
+        shot("53b-next-question-large-text")
+        XCTAssertTrue(progress.label == "2 of 2" && isOnScreen(progress), "the shot came after the second question")
+    }
+
     // MARK: New sessions
 
     /// The bar's "+" (the rail's on a folded Duo) offers what a project's does: a terminal from it.
