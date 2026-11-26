@@ -11,12 +11,17 @@ copy of the relay's: change it there first, then here and in Atelier. Why things
 - **English everywhere:** code, identifiers, comments, test names, commit messages, UI strings.
 - **A failing test first**, for every change. Screens are proven with a UI test against the fake host and a screenshot
   you actually look at (`scripts/screenshots.sh`).
-- **Two shared test simulators:** "Atelier Test" and "Atelier Test 2" (iPhone 17 Pros; the scripts create them on
+- **Four shared test simulators:** "Atelier Test" … "Atelier Test 4" (iPhone 17 Pros; the scripts create them on
   first use). Every script claims a free one (`scripts/simulators.sh`: a lock in the git common dir, shared by every
-  worktree) and frees it when it ends; with both busy it waits by itself. So two runs, from two worktrees, go at once;
-  never two from one worktree (they share its `build/`). Run tests only through the scripts, never a bare
-  `xcodebuild test` (it takes no lock). Never boot, erase or install on any other simulator, nor on a connected device
-  outside `try-local.sh --device` and `motion-perf.sh --device`: they belong to other work.
+  worktree) and frees it when it ends; with all busy it waits by itself. `scripts/test.sh` then takes up to two more
+  that are free and shares its tests out across them. Never two runs from one worktree (they share its `build/`). Run
+  tests only through the scripts, never a bare `xcodebuild test` (it takes no lock). Never boot, erase or install on
+  any other simulator, nor on a connected device outside `try-local.sh --device` and `motion-perf.sh --device`: they
+  belong to other work.
+- **Test what the change can affect while iterating, everything once before merging:** `scripts/test.sh affected`
+  (the unit tests and the UI tests of the areas the branch touched, `scripts/ui_tests.py`) or the tests by name
+  (`-only-testing:`); the full `scripts/test.sh` before a merge into main. A new source folder or UI test class gets
+  its line in `AREAS` (`scripts/ui_tests.py`): a file no area owns makes `affected` run every UI test.
 - **Silent tests** (a simulator plays its sounds through the Mac's speakers): test pushes carry no `sound`, keyboard
   clicks go off before anything types, the live relay runs with blank APNs credentials (`wrangler dev --var` beats
   `.dev.vars`), and since the notification permission survives until the app is removed, `push-check.sh` removes it.
@@ -57,7 +62,12 @@ copy of the relay's: change it there first, then here and in Atelier. Why things
 ```sh
 scripts/bootstrap.sh          # pinned XcodeGen into .tools/ (checksum-verified), then the project
 scripts/generate.sh           # the project again after a project.yml change
-scripts/test.sh               # unit + UI tests on a free test simulator (unit | ui, extra args go to xcodebuild)
+scripts/test.sh               # unit + UI tests shared out across up to 3 free test simulators (~20 min; all | ui |
+                              # affected | unit; -only-testing:… runs those on one simulator; extra args go to
+                              # xcodebuild; ATELIER_TEST_SIMULATORS caps the simulators; logs in build/Shards-<time>/)
+scripts/ui_tests.py           # which UI tests a change affects and how they are shared out (plan, durations
+                              # <xcresult> refreshes Tests/AtelierUITests/durations.tsv); its tests:
+                              # python3 -I -m unittest discover -s scripts/tests
 scripts/screenshots.sh        # the UI tests' screenshots into .scratch/screens/
 scripts/fake-look.sh          # Sources/AtelierCore/Fake/FakeLook.swift from Tests/Fixtures/remote-look-vectors.json
                               # (copied from Atelier's tests/fixtures), the look the fake host sends
@@ -95,7 +105,10 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
 ## Pitfalls we already hit
 
 - Command-line builds need `-skipPackagePluginValidation -skipMacroValidation` (SwiftTerm), and tests run with
-  `-parallel-testing-enabled NO`: parallel runs clone the simulator.
+  `-parallel-testing-enabled NO`: Xcode's parallel runs clone the simulator and split by class (`MotionUITests` alone
+  is half the suite). `scripts/test.sh` shares tests out by method instead: `build-for-testing` once, then one
+  `test-without-building -xctestrun` per simulator, each with its own `-derivedDataPath`, the bundles merged with
+  `xcresulttool merge`.
 - Xcode 27 has no Simulator.app; Device Hub replaced it.
 - App Intent titles, descriptions and phrases can't name an Apple product ("Mac", "iPhone", "Siri"…): App Store
   Connect refuses the build only after the upload (ITMS-90626, "Upload succeeded" and then nothing in TestFlight).

@@ -12,3 +12,6 @@
 xcuserdata/
 *.xcuserstate
 .DS_Store
+
+# Python bytecode (scripts/ui_tests.py imported by its tests)
+__pycache__/
