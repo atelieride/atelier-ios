@@ -903,7 +903,7 @@ final class AtelierUITests: AtelierUITestCase {
         openSessions(extra: ["-FakeHostProbe", "YES"])
         let title = openConversationTitle("s-refactor")
         openLiveTerminalFromConversation()
-        // ··· › Back to conversation: the conversation under it, still followed.
+        // ··· › Back to Conversation: the conversation under it, still followed.
         let more = element("terminal-more")
         XCTAssertEqual(more.label, "More")
         more.tap()

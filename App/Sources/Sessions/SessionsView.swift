@@ -2,9 +2,9 @@ import AtelierCore
 import SwiftUI
 
 /// The sessions and their screens. Compact width: a stack, the list then a session (its conversation, which Open
-/// Terminal swaps for the live terminal, or its terminal). Regular width (an unfolded iPhone Duo, an iPad): the list and the session side
-/// by side. Where the window's safe area holds the system's status column on the trailing side (a folded iPhone Duo),
-/// toolbar actions become that column's vertical rail.
+/// Terminal swaps for the live terminal, or its terminal). Regular width (an unfolded iPhone Duo, an iPad): the list
+/// and the session side by side. Where the window's safe area holds the system's status column on the trailing side (a
+/// folded iPhone Duo), toolbar actions become that column's vertical rail.
 struct SessionsStack: View {
     @Environment(AppModel.self) private var model
     @Environment(Router.self) private var router
@@ -151,7 +151,8 @@ private struct StackedSessions: View {
     }
 }
 
-/// The list beside the open session; Open Terminal swaps the session's conversation for the live terminal in the column.
+/// The list beside the open session; Open Terminal swaps the session's conversation for the live terminal in the
+/// column.
 private struct SplitSessions: View {
     @Environment(AppModel.self) private var model
     @Environment(Router.self) private var router
