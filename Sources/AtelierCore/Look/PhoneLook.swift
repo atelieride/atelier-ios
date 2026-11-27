@@ -13,8 +13,38 @@ public struct PhoneLook: Sendable, Hashable, Codable {
     /// The phone turned Terminal colors to Always dark by itself: a light theme here while the computer's terminals
     /// are dark, where Claude Code picked its colors for dark.
     public private(set) var terminalsKeptDark = false
+    /// The Home Screen icon, customized or not: Aurora's, the original, until another is picked (App Review wants each
+    /// change asked for, and a way back to the original).
+    public var appIcon: AppIconChoice = .original
 
     public init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case customized, theme, darkTheme, terminalColors, terminal, terminalsKeptDark, appIcon
+    }
+
+    /// Kept by an older build, a choice it didn't have yet is missing: that one starts at its default and the others
+    /// stay.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        customized = try c.decodeIfPresent(Bool.self, forKey: .customized) ?? false
+        theme = try c.decodeIfPresent(LookTheme.self, forKey: .theme)
+        darkTheme = try c.decodeIfPresent(LookTheme.self, forKey: .darkTheme)
+        terminalColors = try c.decodeIfPresent(TerminalColors.self, forKey: .terminalColors) ?? .theme
+        terminal = try c.decodeIfPresent(TerminalLook.self, forKey: .terminal) ?? .phone
+        terminalsKeptDark = try c.decodeIfPresent(Bool.self, forKey: .terminalsKeptDark) ?? false
+        // A choice a later build added cases to reads as the default rather than losing the whole look.
+        appIcon = (try? c.decodeIfPresent(AppIconChoice.self, forKey: .appIcon)) ?? .original
+    }
+
+    /// The theme whose icon the Home Screen shows while the phone wears `look`: the one picked, or the look's own
+    /// (the computer's, or the phone's while customized) with Match theme.
+    public func iconTheme(wearing look: EffectiveLook) -> String {
+        switch appIcon {
+        case .matchTheme: look.themeID
+        case .theme(let id): id
+        }
+    }
 
     /// Turning it on starts from the look in use, the first time; after that from the phone's earlier choices.
     public mutating func setCustomized(_ on: Bool, computer: ComputerLook?) {

@@ -11,6 +11,8 @@ struct AtelierApp: App {
     @State private var widgets: WidgetFeed?
     /// Keeps the look the app wears in step with the model.
     @State private var looks: LookFeed?
+    /// Keeps the Home Screen icon on the theme's; nil when it doesn't follow (the fake host, unless asked).
+    @State private var icons: AppIconFeed?
     @State private var router = Router()
     /// A link that arrived before the app had started (the tap that launched it); only the latest is kept.
     @State private var earlyLink: URL?
@@ -53,6 +55,7 @@ struct AtelierApp: App {
                         .environment(router)
                         .environment(delegate.notifications)
                         .environment(\.forceSplit, options.forceSplit)
+                        .environment(\.appIconFeed, icons)
                         .overlay(alignment: .topLeading) { probe }
                 } else {
                     Aurora.bg0.ignoresSafeArea()
@@ -78,6 +81,8 @@ struct AtelierApp: App {
         }
         .onChange(of: scenePhase) { _, phase in
             guard let model, let lock else { return }
+            // Every phase, inactive too: the icon is changed only while the app is truly in front.
+            icons?.sceneChanged(to: phase)
             switch phase {
             case .active:
                 lock.willEnterForeground()
@@ -102,6 +107,13 @@ struct AtelierApp: App {
         let looks = LookFeed(model: model, reduceMotion: options.reduceMotion)
         looks.start()
         self.looks = looks
+        if options.appIconFollows {
+            let icons = AppIconFeed(model: model, icons: .main, setter: SystemAppIconSetter())
+            icons.start()
+            // The scene may already be in front: its phase changed before there was a feed to tell.
+            icons.setActive(UIApplication.shared.applicationState == .active)
+            self.icons = icons
+        }
         // The model's defaults (`AppServices.defaults`): the fake host's are wiped at each launch, so a UI test's toggle
         // never outlives it.
         let lock = AppLock(defaults: model.environment.defaults, suppressed: options.disableAppLock,
@@ -143,6 +155,17 @@ struct AtelierApp: App {
         #if DEBUG
         if options.fakeHostProbe, let host = AppServices.fakeHost {
             FakeHostProbe(log: host.log)
+        }
+        // The alternate icon on the Home Screen, for the icon's UI tests (`-AppIconFollows YES`): one point in the
+        // corner, so it never takes a tap.
+        if options.useFakeHost, let icons {
+            Color.clear
+                .frame(width: 1, height: 1)
+                .allowsHitTesting(false)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("App icon")
+                .accessibilityValue(icons.shown ?? "primary")
+                .accessibilityIdentifier("app-icon")
         }
         #endif
     }

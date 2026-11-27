@@ -75,10 +75,11 @@ AREAS = [
     ("settings", ("App/Sources/Settings/",), (
         "AtelierUITests/Settings|Lock|Unpair|Usage",
         "LookUITests",
+        "AppIconUITests",
         "MotionUITests/LaunchAnimationSetting|Reduce|Reduced|MotionProbes",
     )),
     ("motion", ("App/Sources/Motion/", "Sources/AtelierCore/Motion/"), ("MotionUITests",)),
-    ("look", ("Sources/AtelierCore/Look/",), ("LookUITests", "WidgetGalleryUITests")),
+    ("look", ("Sources/AtelierCore/Look/",), ("LookUITests", "AppIconUITests", "WidgetGalleryUITests")),
     ("widgets", ("Extensions/Widgets/", "Sources/AtelierCore/Widgets/", "App/Sources/Debug/"), (
         "WidgetGalleryUITests", "WidgetLinkUITests", "LookUITests/Widgets",
     )),

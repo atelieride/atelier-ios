@@ -104,16 +104,20 @@ targets:
       configs:
         # Home Screen name and icon tell the builds apart (scripts/icon-badge.py draws the icons): Debug installs as
         # "Atelier Local", Release (TestFlight) as "Atelier Dev". AppIcon, the plain icon, waits for the App Store app.
+        # Each build's primary icon is Aurora's; the other themes' icons (scripts/theme_icons.py) ship as alternates
+        # named <primary>-<theme id>, which the app switches to as its theme changes (AppIconFeed).
         Debug:
           INFOPLIST_FILE: App/Support/Info-Debug.plist
           INFOPLIST_KEY_CFBundleDisplayName: Atelier Local
           ASSETCATALOG_COMPILER_APPICON_NAME: AppIconLocal
+          ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "AppIconLocal-ember AppIconLocal-tide AppIconLocal-daylight AppIconLocal-ink AppIconLocal-paper AppIconLocal-docsy AppIconLocal-docsy-night"
           # A phone on the same Wi-Fi reaching a development relay on the Mac.
           INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Debug builds reach a development relay on your Mac over the local network."
         Release:
           INFOPLIST_FILE: App/Support/Info.plist
           INFOPLIST_KEY_CFBundleDisplayName: Atelier Dev
           ASSETCATALOG_COMPILER_APPICON_NAME: AppIconDev
+          ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "AppIconDev-ember AppIconDev-tide AppIconDev-daylight AppIconDev-ink AppIconDev-paper AppIconDev-docsy AppIconDev-docsy-night"
 
   # Opens what a computer sealed for this device and shows it, threaded by project (protocol §7).
   AtelierNotifications:

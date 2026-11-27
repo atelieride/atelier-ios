@@ -24,30 +24,6 @@ final class LookUITests: AtelierUITestCase {
         ScreenPixels.levels(in: rect).min() ?? 255
     }
 
-    /// Flips a switch row once its sheet has settled (a tap while it still rises lands elsewhere), and waits for the
-    /// switch to say so. The row's middle is its label, the switch sits at the trailing end.
-    private func flip(_ toggle: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        var last = CGRect.null
-        waitUntil({
-            let frame = toggle.frame
-            defer { last = frame }
-            return frame == last && toggle.isHittable
-        }, "the switch never settled", file: file, line: line)
-        let before = toggle.value as? String
-        XCTAssertNotNil(before, "the switch has no value", file: file, line: line)
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-        waitUntil({ toggle.value as? String != before }, "the switch didn't flip", file: file, line: line)
-    }
-
-    /// Drags Settings › Appearance up near the sheet's top, past the sections above it: the rows its switch unfolds
-    /// stay in view under it. Held at the end, so the list stops there.
-    private func appearanceAtTheTop(_ customize: XCUIElement) {
-        let list = app.collectionViews["settings-list"]
-        let from = customize.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
-        let to = list.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.2))
-        from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.3)
-    }
-
     func testDressesLikeTheComputer() {
         openSessions(extra: ["-FakeHostTheme", "daylight", "-SteadyCaret", "YES", "-FakeHostOldAtelier", "YES"])
         waitUntil({ self.app.backgroundLevel() > 200 }, "the list isn't in Daylight")
@@ -169,5 +145,32 @@ final class LookUITests: AtelierUITestCase {
         XCTAssertGreaterThan(brightness(at: CGPoint(x: frame.maxX - 10, y: frame.maxY - 10)), 200,
                              "the widget isn't in Daylight")
         shot("look-08-daylight-widgets")
+    }
+}
+
+/// Settings › Appearance's helpers, for the look's tests and the app icon's.
+extension AtelierUITestCase {
+    /// Flips a switch row once its sheet has settled (a tap while it still rises lands elsewhere), and waits for the
+    /// switch to say so. The row's middle is its label, the switch sits at the trailing end.
+    func flip(_ toggle: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        var last = CGRect.null
+        waitUntil({
+            let frame = toggle.frame
+            defer { last = frame }
+            return frame == last && toggle.isHittable
+        }, "the switch never settled", file: file, line: line)
+        let before = toggle.value as? String
+        XCTAssertNotNil(before, "the switch has no value", file: file, line: line)
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        waitUntil({ toggle.value as? String != before }, "the switch didn't flip", file: file, line: line)
+    }
+
+    /// Drags Settings › Appearance up near the sheet's top, past the sections above it: the rows its switch unfolds
+    /// stay in view under it. Held at the end, so the list stops there.
+    func appearanceAtTheTop(_ customize: XCUIElement) {
+        let list = app.collectionViews["settings-list"]
+        let from = customize.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+        let to = list.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.2))
+        from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.3)
     }
 }

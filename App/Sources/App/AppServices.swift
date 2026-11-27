@@ -73,6 +73,9 @@ import UIKit
 ///                               is posted instead (a UI test starts the script once it has the screen it watches)
 ///   -LaunchPlacementLag <ms>    every part of the screen hears of the launch's landing that much later (UI tests:
 ///                               a part told after its turn still comes into place)
+///   -AppIconFollows YES         with the fake host: the Home Screen icon follows the theme, as it always does without
+///                               it (off by default there: iOS's notice for each change would cover other tests), and
+///                               the probe `app-icon` reads the alternate icon shown ("primary" for Aurora's)
 /// Release builds ignore them: the fake host isn't compiled in.
 struct LaunchOptions {
     var useFakeHost = false
@@ -136,6 +139,8 @@ struct LaunchOptions {
     var launchPlacementLag = 0
     /// Hosting the unit tests: no UI, no connection.
     var isUnitTestHost = false
+    /// The Home Screen icon follows the theme (`AppIconFeed`): always, except with the fake host unless asked.
+    var appIconFollows = true
 
     static func current() -> LaunchOptions {
         var options = LaunchOptions()
@@ -199,6 +204,7 @@ struct LaunchOptions {
         options.fakeHostScriptDelay = defaults.string(forKey: "FakeHostScriptDelay").flatMap(Int.init)
         options.fakeHostScriptSignal = defaults.string(forKey: "FakeHostScriptSignal")
         options.launchPlacementLag = defaults.string(forKey: "LaunchPlacementLag").flatMap(Int.init) ?? 0
+        options.appIconFollows = !options.useFakeHost || defaults.bool(forKey: "AppIconFollows")
         #endif
         options.isUnitTestHost = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
             && !options.useFakeHost

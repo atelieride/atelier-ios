@@ -206,6 +206,11 @@ public final class AppModel {
         EffectiveLook.resolve(computer: selectedConnection?.look, phone: phoneLook)
     }
 
+    /// The theme whose icon the Home Screen shows: the look's, or the one picked while customized.
+    public var appIconTheme: String {
+        phoneLook.iconTheme(wearing: effectiveLook)
+    }
+
     /// Changes the phone's own appearance, given the shown computer's look, and keeps it.
     public func changePhoneLook(_ change: (inout PhoneLook, ComputerLook?) -> Void) {
         var look = phoneLook

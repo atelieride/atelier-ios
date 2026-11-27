@@ -8,6 +8,7 @@ struct SettingsView: View {
     @Environment(Notifications.self) private var notifications
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @Environment(\.appIconFeed) private var iconFeed
     @State private var unpairing: PairedComputer?
     @State private var relay = ""
 
@@ -163,7 +164,12 @@ struct SettingsView: View {
         }
         .sheetDepth(detents: [.large])
         .presentationBackground(Aurora.bg1)
-        .onAppear { relay = model.relayForCodes }
+        .onAppear {
+            relay = model.relayForCodes
+            // Themes tried here, or another computer picked, change the icon once, as Settings closes.
+            iconFeed?.hold(true)
+        }
+        .onDisappear { iconFeed?.hold(false) }
     }
 
     private var notificationState: String {

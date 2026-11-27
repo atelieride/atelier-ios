@@ -11,6 +11,16 @@ struct AppearanceSection: View {
         // Menu pickers keep the accent they were made with: made again for each theme, they take its own.
         let theme = LiveLook.shared.look.themeID
         Section {
+            // Customized or not, and only in a build that ships the themes' icons.
+            if !AppIcons.main.alternates.isEmpty {
+                NavigationLink {
+                    AppIconPicker()
+                } label: {
+                    LabeledContent("App icon", value: AppIconPicker.name(of: phone.appIcon))
+                }
+                .accessibilityIdentifier("look-app-icon")
+                .listRowBackground(Aurora.bg2)
+            }
             Toggle("Customize on this \(UIDevice.current.model)", isOn: Binding(
                 get: { phone.customized },
                 set: { on in model.changePhoneLook { $0.setCustomized(on, computer: $1) } }))
