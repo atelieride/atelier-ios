@@ -944,6 +944,24 @@ final class AtelierUITests: AtelierUITestCase {
                       "the draft was lost: \(String(describing: field.value))")
     }
 
+    /// Back from the live terminal, the conversation is drawn again from its newest entry: at its very bottom, even
+    /// in long Markdown replies at the smallest text size, where rows come out much smaller than estimated.
+    func testBackFromTheLiveTerminalLandsAtTheVeryBottom() {
+        openSessions(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXS"])
+        openConversation("s-flaky")
+        let last = element("entry-47")
+        waitFor(last, timeout: 10)
+        settleConversation()
+        assertAtTheVeryBottom(last)
+        openLiveTerminalFromConversation()
+        element("terminal-more").tap()
+        app.buttons["Back to Conversation"].tap()
+        waitFor(last, timeout: 10)
+        settleConversation()
+        shot("50i-back-from-the-terminal-small-text")
+        assertAtTheVeryBottom(last)
+    }
+
     /// Beside the list, ··· › Back to Conversation swaps the column back to the conversation.
     func testLiveTerminalBesideTheListGoesBackToTheConversation() {
         openSessions(extra: ["-ForceSplit", "YES"])
