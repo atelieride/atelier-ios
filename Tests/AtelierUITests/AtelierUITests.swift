@@ -1197,6 +1197,42 @@ final class AtelierUITests: AtelierUITestCase {
         shot("50e-short-conversation")
     }
 
+    /// The list is at its very bottom: `last`, its newest row, ends just above the list's bottom edge (the composer's
+    /// top), inside the list's bottom margin, neither hidden under the composer nor short of it.
+    private func assertAtTheVeryBottom(_ last: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        let list = conversationList.frame
+        let end = last.frame.maxY
+        XCTAssertLessThanOrEqual(end, list.maxY + 0.5,
+                                 "\(last.identifier) ends \(end - list.maxY) pt under the composer: not at the bottom",
+                                 file: file, line: line)
+        XCTAssertGreaterThan(end, list.maxY - 24, "\(last.identifier) ends \(list.maxY - end) pt above the composer",
+                             file: file, line: line)
+    }
+
+    /// s-flaky's conversation, whose newest entries are long Markdown replies (paragraphs, lists, bold lines, a tool
+    /// row between them), opened and still: it stays at its very bottom, the last reply's last line just above the
+    /// composer. Rows laid out on the way down come out smaller than estimated there, and UIKit scrolls back into the
+    /// content that shrank: that scroll mustn't outlive the list's placing and pull it up.
+    private func longRepliesOpenAtTheVeryBottom(extra: [String] = [], shot name: String) {
+        openSessions(extra: extra)
+        openConversation("s-flaky")
+        let last = element("entry-47")
+        waitFor(last, timeout: 10)
+        settleConversation()
+        shot(name)
+        assertAtTheVeryBottom(last)
+    }
+
+    func testAConversationOfLongRepliesOpensAtItsVeryBottom() {
+        longRepliesOpenAtTheVeryBottom(shot: "50h-long-replies-bottom")
+    }
+
+    /// The same at iOS's smallest text size, where the rows come out much smaller than estimated.
+    func testAConversationOfLongRepliesOpensAtItsVeryBottomInSmallText() {
+        longRepliesOpenAtTheVeryBottom(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXS"],
+                                       shot: "50h-long-replies-bottom-small-text")
+    }
+
     /// The largest text: the conversation still opens at its newest entry.
     func testConversationAtLargeText() {
         launch(paired: true,

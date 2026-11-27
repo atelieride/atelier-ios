@@ -274,12 +274,7 @@ enum FakeConversation {
             t.add(.reply("Two things to settle before I change it."))
             t.add(.question(backoffQuestions, status: .running))
         case "s-flaky":
-            t.add(.prompt("The reconnect test fails one run in ten. Find out why."))
-            t.add(.reply("The test waited a fixed 50 ms; the backoff's jitter can exceed it."))
-            t.add(.tool(ToolCall(tool: "Edit", target: "tests/reconnect.test.ts", status: .ok, summary: "+6 −3")))
-            t.add(.tool(ToolCall(tool: "Bash", target: "npm test -- reconnect --repeat 200", status: .ok,
-                                 summary: "2 lines", detail: "PASS tests/reconnect.test.ts\nTests: 200 passed")))
-            t.add(.reply("Fixed: the test now waits for the reconnect itself. 200 runs, all green."))
+            return flaky(last: last)
         case "s-pairing":
             t.add(.prompt("Polish the pairing screen's error states."))
             t.add(.tool(ToolCall(tool: "Read", target: "Sources/Pairing/PairingView.swift", status: .ok,
@@ -300,6 +295,112 @@ enum FakeConversation {
         }
         return t.entries
     }
+
+    /// s-flaky's conversation: a long hunt for a flaky test, as real conversations go, mostly long Markdown replies
+    /// (paragraphs, lists, a bold line) with tool rows between them, ending on two long replies with a tool row
+    /// between. Longer than a page, the last entry at `last`, a minute apart.
+    static func flaky(last: Double) -> [Entry] {
+        var bodies: [Entry.Body] = [
+            .prompt("The reconnect test fails one run in ten. Find out why."),
+            .tool(ToolCall(tool: "Read", target: "tests/reconnect.test.ts", status: .ok, summary: "88 lines")),
+            .tool(ToolCall(tool: "Read", target: "src/backoff.ts", status: .ok, summary: "64 lines")),
+            .reply(flakyFindings),
+        ]
+        let suspects = ["the fixed 50 ms wait", "the shared fake clock", "the socket's close event",
+                        "the retry counter", "the jitter's seed", "the test's teardown", "the relay stub",
+                        "the timer queue", "the reconnect event", "the ping interval", "the buffer flush",
+                        "the room's cleanup", "the token refresh", "the clock skew", "the DNS cache",
+                        "the keep-alive", "the log writer", "the port reuse"]
+        for (index, suspect) in suspects.enumerated() {
+            let runs = 50 * (index + 1)
+            bodies.append(.tool(ToolCall(tool: "Bash", target: "npm test -- reconnect --repeat \(runs)", status: .ok,
+                                         summary: "3 lines", detail: """
+                                             PASS tests/reconnect.test.ts
+                                             Tests: \(runs - 1 - index % 3) passed, \(1 + index % 3) failed
+                                             Time: \(3 + index).2 s
+                                             """)))
+            bodies.append(.reply(flakyRound(suspect, runs: runs)))
+        }
+        bodies += [
+            .prompt("Fix it, open the pull request and tell me what is left."),
+            .tool(ToolCall(tool: "Edit", target: "tests/reconnect.test.ts", status: .ok, summary: "+6 −3")),
+            .tool(ToolCall(tool: "Bash", target: "npm test -- reconnect --repeat 200", status: .ok,
+                           summary: "2 lines", detail: "PASS tests/reconnect.test.ts\nTests: 200 passed")),
+            .tool(ToolCall(tool: "Bash", target: "gh pr create --fill", status: .ok, summary: "1 line")),
+            .reply(flakyWrapUp),
+            .tool(ToolCall(tool: "Bash", target: "gh pr checks 41 --repo aurora/relay", status: .ok,
+                           summary: "3 lines", detail: "build  pass  2m 10s\ntest   pass  4m 02s\nlint   pass  38s")),
+            .reply(flakyLast),
+        ]
+        var t = Transcript(start: last - Double(bodies.count - 1) * minute, step: minute)
+        for body in bodies { t.add(body) }
+        return t.entries
+    }
+
+    private static let flakyFindings = """
+        ## What the test does
+
+        It drops the socket, waits a fixed **50 ms**, then expects the client to be connected again. The client \
+        waits for the backoff before it dials, and the backoff adds up to 20 % jitter on top of its base delay.
+
+        - The first retry waits 40 ms, plus up to 8 ms of jitter.
+        - The test's own wait starts before the socket's close event fires, a few milliseconds early.
+        - On a busy machine the timers fire late, and the two add up past 50 ms.
+
+        So the test passes as long as the jitter stays small, and fails when it doesn't: about one run in ten.
+        """
+
+    private static func flakyRound(_ suspect: String, runs: Int) -> String {
+        """
+        Checked \(suspect): it isn't the cause on its own. Over \(runs) runs the failures still line up with the \
+        longest jitter, never with anything else the test does.
+
+        - **Failures:** every one waited more than 48 ms for the first retry.
+        - **Passes:** the retry came within 45 ms, whatever else happened.
+        - **Timing:** the suite takes the same time either way, so nothing hangs.
+
+        Next I rule out the one after it, so the fix can't hide a second problem.
+        """
+    }
+
+    private static let flakyWrapUp = """
+        Done. Where things are:
+
+        - **Test:** it waits for the reconnect event itself, with a 2 s limit, instead of a fixed 50 ms.
+        - **Backoff:** unchanged; the jitter was right, the test wasn't.
+        - **Runs:** 200 in a row, all green, and the suite is 300 ms faster.
+
+        One check is still running: the pull request's. The build is green already, the tests and the linter are \
+        still going. It only touches a test, so I don't expect surprises. If it goes red, I fix it.
+
+        From here on it's yours, whenever you like:
+
+        - Try the reconnect on the staging relay once the release is out. Try it from the phone too: that path never \
+        ran against a real relay here.
+        - The relay and the client only live on this computer. Pushing them is only a backup; the release doesn't \
+        need it.
+        - There is an old backup branch of the relay: say so and I delete it.
+
+        **TODO**
+
+        - The pull request's checks (running). Once it is merged, I delete the branch.
+        - The things above, whenever you like.
+        """
+
+    private static let flakyLast = """
+        The pull request is all green: build, tests and linter. It only waits for a review now. Nothing else is \
+        running, the work is done.
+
+        The notes for the project's guide are written too: the client's are on its main branch, the relay's are in \
+        the pull request.
+
+        **TODO**
+
+        - Once the pull request is merged, I delete its branch.
+        - Once the release is out, try the reconnect from the staging relay, from the phone too.
+        - Whenever you like: push the relay and the client as a backup, and tell me whether to delete the old \
+        backup branch.
+        """
 
     /// s-refactor's conversation after a `/clear` on the computer (`startOverSignal`): a new one, 60 entries long
     /// (longer than the screen), ending in Claude's answer.

@@ -420,6 +420,7 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
             setOffset(target)
         }
         positioned = true
+        collectionView.placed = true
         collectionView.alpha = 1
         laidOut = (collectionView.contentSize.height, collectionView.bounds.height)
         reportPosition()
@@ -615,6 +616,8 @@ private final class ListView: UICollectionView {
     var onAdjustment: (() -> Void)?
     /// The height changed, with the one before: told before UIKit lays the list out at the new one.
     var onResize: ((CGFloat) -> Void)?
+    /// The controller has placed the list at the bottom: until then it is hidden, and nothing scrolls it animated.
+    var placed = false
     private var sizing = false
 
     override var frame: CGRect {
@@ -636,6 +639,11 @@ private final class ListView: UICollectionView {
     }
 
     override func setContentOffset(_ contentOffset: CGPoint, animated: Bool) {
+        // Not placed yet, UIKit's animated scroll back into a content that shrank under the offset (rows laid out
+        // while the list goes to the bottom, smaller than estimated) jumps there instead. Animated, it would carry on
+        // after the list is placed (the list's own offset writes don't stop it), pull it up from the bottom by what
+        // the content shrank, and count as the reader's scroll.
+        if animated, !placed { return super.setContentOffset(contentOffset, animated: false) }
         if animated, sizing, abs(contentOffset.y - self.contentOffset.y) > 0.5 { onAdjustment?() }
         super.setContentOffset(contentOffset, animated: animated)
     }
