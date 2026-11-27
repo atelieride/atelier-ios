@@ -847,12 +847,23 @@ struct FakeHostTests {
         #expect(!stream.ownsSize)
         #expect(host.log.counts["resize"] == nil)
 
-        // Typing takes the size: the computer resizes to the phone's size and redraws, without a resize message.
+        // Typing takes the size: the phone says it with a resize, and the computer redraws at the phone's size.
         stream.send("y")
         #expect(await eventually { screen.components(separatedBy: "\u{1b}[2J").count == 3 })
         #expect(stream.ownsSize)
-        #expect(host.log.counts["resize"] == nil)
-        #expect(host.log.summary == "attach 1 · input 1 · resize 0 · follow 1 · say 0 · choose 0 · unfollow 0")
+        #expect(host.log.summary == "attach 1 · input 1 · resize 1 · follow 1 · say 0 · choose 0 · unfollow 0")
+    }
+
+    @Test("after a fitted attach, the fake host takes the size on input as Atelier does: only for what types something")
+    func fittedInputTakesTheSizeOnlyWhenTyping() {
+        for typing in ["y", "é", "\r", "\u{3}", "\u{7f}", "\u{8}", "\u{1b}\r", "\u{1b}[200~pasted\u{1b}[201~",
+                       "\u{1b}[Ay"] {
+            #expect(FakeHost.typesSomething(typing), "\(typing.debugDescription)")
+        }
+        for nothing in ["", "\u{1b}", "\t", "\u{4}", "\u{1b}[A", "\u{1b}OA", "\u{1b}[I", "\u{1b}[<64;10;5M",
+                        "\u{1b}[?1;2c", "\u{1b}]11;rgb:0808/0808/0f0f\u{1b}\\", "\u{1b}x", "\u{85}"] {
+            #expect(!FakeHost.typesSomething(nothing), "\(nothing.debugDescription)")
+        }
     }
 
     @Test("an Atelier older than conversations: the session shows as its terminal, attached plain; Allow keeps it working")

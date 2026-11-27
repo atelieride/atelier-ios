@@ -44,8 +44,12 @@ public final class TerminalStream: Identifiable {
     /// The views drawing the terminal, the newest last: it alone gets the events.
     @ObservationIgnored private var views: [(owner: ObjectIdentifier, draw: (TerminalEvent) -> Void)] = []
     @ObservationIgnored private weak var connection: ComputerConnection?
-    /// The size the host was last told (by attach or resize): the one it restores when the device types.
-    @ObservationIgnored private var lastSentSize: TerminalSize?
+    /// The size the host took from this device and has, as far as the device knows: from a plain attach or a resize.
+    /// None after a fitted attach (the host kept its own, even when its snapshot names the device's: an Atelier that
+    /// doesn't know the terminal's size answers with that) or once the host says it has another. Input that takes the
+    /// size tells the host with a resize first unless it has this one: Atelier takes the size on `input` only for
+    /// typing (text, Enter, Backspace, Ctrl+C, a paste), not for an arrow, Esc, Tab or a mouse report.
+    @ObservationIgnored private var givenSize: TerminalSize?
     @ObservationIgnored private(set) var everAttached = false
 
     /// Whether the view asked to attach fitted: to see the terminal at the computer's size, without resizing it until
@@ -66,7 +70,10 @@ public final class TerminalStream: Identifiable {
     /// computer's size, the terminal is only looked at whenever it is at that size: before the person types there or
     /// takes the size, and again once an Atelier window takes it back. A report is input, and input takes the size
     /// (§6.3); typing still goes, and takes it.
-    public var reportsMouse: Bool { !attachedFit || ownsSize }
+    public var reportsMouse: Bool { !onlyLooks }
+
+    /// Attached to keep the computer's size, and at that size now: an Atelier window shows the terminal and has it.
+    private var onlyLooks: Bool { attachedFit && !ownsSize }
 
     /// A view starts drawing the terminal and gets its events. Taking over from a view that drew it already (Open
     /// Terminal's live terminal and the session screen's own, while one replaces the other), it has drawn nothing
@@ -115,12 +122,18 @@ public final class TerminalStream: Identifiable {
         }
     }
 
-    /// Typed or pasted text. Typing takes the size back (§6.3).
+    /// What the terminal view sends: the person's input (text, a key, a paste, a click or a wheel notch), which takes
+    /// the size back (§6.3), or the terminal's own answers to its program, which never do: a screen that turns focus
+    /// reporting on (full-screen Claude Code's) is answered with a focus report as soon as it is drawn, with nobody
+    /// typing. While the phone only looks those answers stay here; the Atelier window that has the terminal answers
+    /// its program.
     public func send(_ text: String) {
         guard phase == .live || phase == .attaching, let connection, let viewSize else { return }
-        if !ownsSize {
-            if lastSentSize != viewSize { sendResize(viewSize) }
-            takeOwnership(viewSize)
+        if TerminalReply.only(text) {
+            if onlyLooks { return }
+        } else {
+            if givenSize != viewSize { sendResize(viewSize) }
+            if !ownsSize { takeOwnership(viewSize) }
         }
         for message in DeviceMessage.input(id: id, text: text) { connection.send(message) }
     }
@@ -133,7 +146,7 @@ public final class TerminalStream: Identifiable {
     }
 
     private func sendResize(_ size: TerminalSize) {
-        lastSentSize = size
+        givenSize = size
         connection?.send(.resize(id: id, cols: size.cols, rows: size.rows))
     }
 
@@ -149,7 +162,7 @@ public final class TerminalStream: Identifiable {
     func attaching(size: TerminalSize, fit: Bool = false) {
         phase = .attaching
         everAttached = true
-        lastSentSize = size
+        givenSize = fit ? nil : size
         attachedFit = fit
         hostSize = fit ? nil : size
         ownsSize = !fit
@@ -162,6 +175,7 @@ public final class TerminalStream: Identifiable {
     func receiveSnapshot(_ size: TerminalSize, data: String) {
         hostSize = size
         ownsSize = size == viewSize
+        if !ownsSize { givenSize = nil }
         emit(.reset(size, data))
     }
 
@@ -172,6 +186,7 @@ public final class TerminalStream: Identifiable {
     func receiveSize(_ size: TerminalSize) {
         hostSize = size
         ownsSize = size == viewSize
+        if !ownsSize { givenSize = nil }
         emit(.resize(size, owned: ownsSize))
     }
 

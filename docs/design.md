@@ -377,7 +377,12 @@ read and to answer on a small screen.
   there or taps Fit to iPhone. Until then it is only looked at: taps and drags stay on the phone (a tap brings the
   keyboard), as a click or a wheel notch reaching full-screen Claude Code would be input, and input takes the size.
   While the phone has the size (the person typed there or tapped Fit to iPhone), taps and drags reach the program as
-  in any terminal; once an Atelier window takes it back, it is only looked at again.
+  in any terminal; once an Atelier window takes it back, it is only looked at again. The terminal's own answers to its
+  program are nobody's input: full-screen Claude Code turns focus reporting on, and the phone's terminal answers that
+  with a focus report the moment it draws the screen. They never take the size, and stay on the phone while it only
+  looks (the window answers its program). The person's input takes the size with a `resize` sent first: Atelier takes
+  it on `input` only for typing, not for an arrow, Esc, Tab or a wheel notch, and a phone that believed it had the size
+  while the computer kept its own drew Claude's redraws, written at the computer's width, in its narrower one.
 - **After an update of the computer's Atelier** (another `welcome.host.app`), a terminal that keeps the computer's size
   attaches only once a `follow` says whether that version knows `fit`: the conversation's own, or one the connection
   sends to ask (and stops again). A plain attach would resize the computer's window.

@@ -98,6 +98,56 @@ public final class FakeHost {
     /// The size of the Atelier window that shows each Claude session on the "Mac".
     static let macWindow = TerminalSize(cols: 118, rows: 34)
 
+    /// Whether a device's input types something, as Atelier decides when it takes the size for it: text, a paste,
+    /// Enter, Shift+Enter (ESC CR), Backspace, Ctrl+C. Escape sequences (keys like the arrows, focus and mouse reports,
+    /// the terminal's answers), Esc, Tab and other control keys don't.
+    static func typesSomething(_ text: String) -> Bool {
+        let codes = text.unicodeScalars.map(\.value)
+        var i = 0
+        while i < codes.count {
+            let code = codes[i]
+            if code == 0x1b {
+                // A paste's start (ESC [ 200 ~) or Shift+Enter.
+                if codes[i...].starts(with: "\u{1b}[200~".unicodeScalars.map(\.value)) { return true }
+                if i + 1 < codes.count, codes[i + 1] == 0x0d { return true }
+                i = Self.escapeEnd(codes, at: i)
+                continue
+            }
+            // Enter, Ctrl+C, Backspace, Delete, or a character (C1 controls aside).
+            if [0x0d, 0x03, 0x08, 0x7f].contains(code) || (code >= 0x20 && !(0x80...0x9f).contains(code)) { return true }
+            i += 1
+        }
+        return false
+    }
+
+    /// The index after the escape sequence that starts at `i`: a CSI to its final byte, SS3 and its key, an OSC, DCS
+    /// or APC string to its BEL or ST, ESC and one key (Alt+key) otherwise.
+    private static func escapeEnd(_ codes: [UInt32], at i: Int) -> Int {
+        guard i + 1 < codes.count else { return codes.count }
+        switch codes[i + 1] {
+        case 0x5b: // [
+            var j = i + 2
+            while j < codes.count {
+                let code = codes[j]
+                j += 1
+                if (0x40...0x7e).contains(code) { break }
+            }
+            return j
+        case 0x4f: // O
+            return min(codes.count, i + 3)
+        case 0x5d, 0x50, 0x5f: // ] P _
+            var j = i + 2
+            while j < codes.count {
+                if codes[j] == 0x07 { return j + 1 }
+                if codes[j] == 0x1b, j + 1 < codes.count, codes[j + 1] == 0x5c { return j + 2 }
+                j += 1
+            }
+            return j
+        default:
+            return i + 2
+        }
+    }
+
     /// Atelier's limits: workspaces per project, activities per workspace.
     static let maxWorkspaces = 20
     static let maxActivities = 20
@@ -348,8 +398,8 @@ public final class FakeHost {
                 link.deliver(Self.json(["t": "error", "code": "invalid", "message": "Not attached."]))
                 return
             }
-            // After a fitted attach, the device's first keystroke takes the size (§6.3).
-            if let size = link.fitted.removeValue(forKey: id) {
+            // After a fitted attach, the device's input takes the size as Atelier's does: only when it types something.
+            if Self.typesSomething(text), let size = link.fitted.removeValue(forKey: id) {
                 terminal.size = size
                 link.deliver(Self.json(["t": "size", "id": id, "cols": size.cols, "rows": size.rows]))
                 link.deliver(Self.json(["t": "out", "id": id, "data": terminal.screen()]))

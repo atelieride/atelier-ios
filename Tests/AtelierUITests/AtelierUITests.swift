@@ -999,7 +999,9 @@ final class AtelierUITests: AtelierUITestCase {
 
     /// Over full-screen Claude Code, which tracks the mouse, Open Terminal's terminal at the computer's size takes no
     /// touch to the computer: a click or a wheel notch is input, and input takes the size. A tap and a drag stay on the
-    /// phone (Claude's screen doesn't scroll, nothing goes); the first key typed goes, and takes the size.
+    /// phone (Claude's screen doesn't scroll, nothing goes); the first key typed goes, and takes the size. Claude's
+    /// screen turns focus reporting on, which the phone's terminal answers by itself as it draws it and as the
+    /// keyboard comes: those answers are nobody's input, and the phone keeps showing the computer's size.
     func testOpenTerminalIsViewOnlyUntilTyping() {
         openSessions(extra: ["-FakeHostProbe", "YES", "-FakeHostFullScreenClaude", "YES", "-SteadyCaret", "YES"])
         openConversation("s-refactor")
@@ -1014,6 +1016,7 @@ final class AtelierUITests: AtelierUITestCase {
         let firstLine = { (terminal.value as? String)?.firstMatch(of: /#(\d{3})/).map { String($0.1) } }
         let before = firstLine()
         XCTAssertEqual(probe()["attach"], 1, probeLabel)
+        XCTAssertTrue(fit.exists, "the terminal took the size as it drew Claude's screen")
         terminal.tap()
         let start = terminal.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
         start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 160)),
@@ -1026,10 +1029,48 @@ final class AtelierUITests: AtelierUITestCase {
         XCTAssertTrue(fit.exists && probe()["input"] == 0, "the shot came after something reached the computer")
         // The tap brought the keyboard up: a key typed is the first input, and takes the size.
         waitUntil({ self.app.keyboards.count > 0 }, "the tap didn't bring the keyboard up")
+        XCTAssertEqual(probe()["input"], 0, "the keyboard coming up reached the computer: \(probeLabel)")
+        XCTAssertTrue(fit.exists, "the terminal took the size as the keyboard came up")
         terminal.typeText("x")
         waitUntil({ (self.probe()["input"] ?? 0) > 0 }, "the key didn't reach the computer: \(probeLabel)")
-        XCTAssertEqual(probe()["input"], 1, "something besides the key reached the computer: \(probeLabel)")
         waitUntil({ !fit.exists }, "typing didn't take the size")
+        XCTAssertEqual(probe()["resize"], 1, "the computer wasn't told the phone's size: \(probeLabel)")
+    }
+
+    /// A key that types nothing (↑ from the keys at the bottom) takes the size as typing does. Atelier takes the size
+    /// on input only for typing, so the phone tells it the size itself: the computer's Claude then draws at the
+    /// phone's size, and the wheel notches the phone sends from then on scroll a screen drawn for it.
+    func testOpenTerminalKeyTakesTheSize() {
+        openSessions(extra: ["-FakeHostProbe", "YES", "-FakeHostFullScreenClaude", "YES", "-SteadyCaret", "YES"])
+        openConversation("s-refactor")
+        element("conversation-more").tap()
+        let openTerminal = app.buttons["Open Terminal"]
+        waitFor(openTerminal)
+        openTerminal.tap()
+        let fit = element("fit-to-device")
+        waitFor(fit, timeout: 10)
+        let terminal = element("terminal")
+        waitUntil({ (terminal.value as? String)?.contains("#400") == true }, "full-screen Claude isn't on screen")
+        XCTAssertTrue(fit.exists, "the terminal took the size as it drew Claude's screen")
+        XCTAssertEqual(probe()["resize"], 0, "the Mac window was resized: \(probeLabel)")
+
+        (hasActionRail ? element("rail-up") : element("key-up")).tap()
+        waitUntil({ !fit.exists }, "the key didn't take the size")
+        waitUntil({ self.probe()["resize"] == 1 }, "the computer wasn't told the phone's size: \(probeLabel)")
+        XCTAssertGreaterThanOrEqual(probe()["input"] ?? 0, 1, "the key didn't reach the computer: \(probeLabel)")
+
+        // The phone has the size: a drag is wheel notches, and Claude's screen, drawn at the phone's size, moves.
+        let firstLine = { () -> Int in
+            guard let text = terminal.value as? String, let match = text.firstMatch(of: /#(\d{3})/) else { return 0 }
+            return Int(match.1) ?? 0
+        }
+        let before = firstLine()
+        let start = terminal.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 160)),
+                    withVelocity: XCUIGestureVelocity(300), thenHoldForDuration: 0.6)
+        waitUntil({ firstLine() < before }, "the drag didn't scroll Claude Code")
+        XCTAssertEqual(probe()["resize"], 1, probeLabel)
+        shot("58c-open-terminal-key-takes-the-size")
     }
 
     /// The conversation opens at its newest entry, and one flick glides it far up as a list does, while the

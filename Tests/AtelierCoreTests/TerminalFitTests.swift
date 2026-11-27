@@ -264,7 +264,23 @@ struct TerminalFitTests {
         }
     }
 
-    @Test("typing takes the size: the host restores the attach's size, so no resize goes first")
+    /// What the link carried after the attach, the attach itself left out.
+    static func afterAttach(_ link: ScriptedLink) -> [DeviceMessage] {
+        Array(link.sent.drop { if case .attach = $0 { false } else { true } }.dropFirst())
+    }
+
+    /// t1 attached fitted at `size`, its snapshot in at the computer's 120×40.
+    static func fittedAtTheComputersSize(_ connection: ComputerConnection, _ link: ScriptedLink) async
+        -> TerminalStream {
+        let stream = connection.openTerminal("t1", fit: true)
+        stream.setViewSize(Self.size)
+        #expect(await eventually { !Self.attaches(link).isEmpty })
+        link.host(.snapshot(id: "t1", cols: 120, rows: 40, data: "hello"))
+        #expect(await eventually { stream.hostSize == TerminalSize(cols: 120, rows: 40) })
+        return stream
+    }
+
+    @Test("typing takes the size, and says so with a resize before the input")
     func typingTakesTheSize() async throws {
         let (connection, link, _) = try await Self.online(follows: true)
         let stream = connection.openTerminal("t1", fit: true)
@@ -277,9 +293,90 @@ struct TerminalFitTests {
 
         stream.send("x")
         #expect(await eventually { link.sent.contains(.input(id: "t1", data: "x")) })
-        #expect(Self.resizes(link).isEmpty)
+        #expect(Self.afterAttach(link) == [.resize(id: "t1", cols: 50, rows: 30), .input(id: "t1", data: "x")])
         #expect(stream.ownsSize)
         #expect(sink.events.last == .resize(Self.size, owned: true))
+    }
+
+    /// Full-screen Claude Code turns focus reporting on, so the snapshot does too: the phone's terminal answers it
+    /// with a focus report the moment it is drawn. Taken for typing, that report made the phone draw the terminal at
+    /// its own size while the computer kept its own, and every wheel notch then had Claude redraw at the computer's
+    /// width into the phone's narrower one.
+    @Test("the terminal's own answers never take the size: while the phone only looks they stay on the phone",
+          arguments: ["\u{1b}[I", "\u{1b}[O", "\u{1b}[12;40R", "\u{1b}[?1;2c", "\u{1b}[?2026;2$y",
+                      "\u{1b}]11;rgb:0808/0808/0f0f\u{1b}\\"])
+    func answersNeverTakeTheSize(answer: String) async throws {
+        let (connection, link, _) = try await Self.online(follows: true)
+        let stream = await Self.fittedAtTheComputersSize(connection, link)
+        let sink = Sink()
+        stream.sink = { sink.events.append($0) }
+        // The screen kept for a view arrives with the sink: only what follows counts.
+        sink.events = []
+
+        stream.send(answer)
+        await Self.flushed(connection, link)
+        #expect(!stream.ownsSize)
+        #expect(!stream.reportsMouse)
+        #expect(sink.events.isEmpty, "the terminal changed size: \(sink.events)")
+        #expect(Self.resizes(link).isEmpty)
+        // An Atelier window shows the session and answers its program: nothing goes from a phone that only looks.
+        #expect(!link.sent.contains(.input(id: "t1", data: answer)))
+    }
+
+    @Test("a key that types nothing (an arrow, Esc, Tab) takes the size with a resize first",
+          arguments: ["\u{1b}[A", "\u{1b}", "\t"])
+    func aKeyTakesTheSizeWithAResize(key: String) async throws {
+        let (connection, link, _) = try await Self.online(follows: true)
+        let stream = await Self.fittedAtTheComputersSize(connection, link)
+
+        stream.send(key)
+        #expect(await eventually { link.sent.contains(.input(id: "t1", data: key)) })
+        #expect(Self.afterAttach(link) == [.resize(id: "t1", cols: 50, rows: 30), .input(id: "t1", data: key)])
+        #expect(stream.ownsSize)
+        #expect(stream.reportsMouse)
+    }
+
+    @Test("an Atelier window took the size back: the next key says the size again, and the terminal's answers go without taking it")
+    func aWindowTookTheSizeBack() async throws {
+        let (connection, link, _) = try await Self.online(follows: true)
+        let stream = connection.openTerminal("t2")
+        stream.setViewSize(Self.size)
+        #expect(await eventually { !Self.attaches(link).isEmpty })
+        link.host(.snapshot(id: "t2", cols: 50, rows: 30, data: "hello"))
+        #expect(await eventually { stream.hostSize == Self.size && stream.ownsSize })
+        link.host(.size(id: "t2", cols: 120, rows: 40))
+        #expect(await eventually { !stream.ownsSize })
+
+        // Attached plain, the phone isn't only looking: its terminal answers its program, as a window's does.
+        stream.send("\u{1b}[I")
+        #expect(await eventually { link.sent.contains(.input(id: "t2", data: "\u{1b}[I")) })
+        #expect(!stream.ownsSize)
+        #expect(Self.resizes(link).isEmpty)
+
+        stream.send("\u{1b}[A")
+        #expect(await eventually { link.sent.contains(.input(id: "t2", data: "\u{1b}[A")) })
+        #expect(Self.afterAttach(link) == [.input(id: "t2", data: "\u{1b}[I"), .resize(id: "t2", cols: 50, rows: 30),
+                                          .input(id: "t2", data: "\u{1b}[A")])
+        #expect(stream.ownsSize)
+    }
+
+    /// An Atelier that doesn't know a terminal's size (one no window has drawn since it started) answered a fitted
+    /// attach with the phone's own size: the phone then draws at its size while the computer may not have it.
+    @Test("a fitted attach answered at the phone's own size: the first key still tells the computer the size")
+    func aFittedSnapshotAtThePhonesSize() async throws {
+        let (connection, link, _) = try await Self.online(follows: true)
+        let stream = connection.openTerminal("t1", fit: true)
+        stream.setViewSize(Self.size)
+        #expect(await eventually { !Self.attaches(link).isEmpty })
+        link.host(.snapshot(id: "t1", cols: 50, rows: 30, data: "hello"))
+        #expect(await eventually { stream.hostSize == Self.size })
+        #expect(stream.ownsSize)
+
+        stream.send("x")
+        stream.send("y")
+        #expect(await eventually { link.sent.contains(.input(id: "t1", data: "y")) })
+        #expect(Self.afterAttach(link) == [.resize(id: "t1", cols: 50, rows: 30), .input(id: "t1", data: "x"),
+                                          .input(id: "t1", data: "y")])
     }
 
     @Test("a reconnect to the same Atelier attaches fitted again")
@@ -325,9 +422,8 @@ struct TerminalFitTests {
         stream.send("x")
         stream.send("y")
         #expect(await eventually { link.sent.contains(.input(id: "t1", data: "y")) })
-        let after = Array(link.sent.drop { if case .attach = $0 { false } else { true } }.dropFirst())
-        #expect(after == [.resize(id: "t1", cols: 50, rows: 20), .input(id: "t1", data: "x"),
-                          .input(id: "t1", data: "y")])
+        #expect(Self.afterAttach(link) == [.resize(id: "t1", cols: 50, rows: 20), .input(id: "t1", data: "x"),
+                                          .input(id: "t1", data: "y")])
     }
 
     @Test("the newest request decides the fit of a stream that isn't attached yet")

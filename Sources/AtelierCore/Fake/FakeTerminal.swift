@@ -49,8 +49,9 @@ final class FakeTerminal {
 
     /// The whole screen, as a `snapshot` or a redraw after a resize.
     func screen() -> String {
-        // The alternate screen, then mouse tracking (1000) reported as SGR (1006), as Claude Code's renderer asks.
-        if fullScreen { return "\u{1b}[?1049h\u{1b}[?1000h\u{1b}[?1006h" + frame() }
+        // The alternate screen, focus reports (1004), then mouse tracking (1000) reported as SGR (1006), as Claude
+        // Code's renderer asks. A terminal answers 1004 at once with whether it has the focus.
+        if fullScreen { return "\u{1b}[?1049h\u{1b}[?1004h\u{1b}[?1000h\u{1b}[?1006h" + frame() }
         var out = "\(Self.reset)\u{1b}[H\u{1b}[2J\u{1b}[3J"
         let lines = (claude ? banner() : []) + history
         // No history: the prompt goes on the first row.
