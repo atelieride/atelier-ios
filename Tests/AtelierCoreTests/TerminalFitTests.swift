@@ -450,6 +450,26 @@ struct TerminalFitTests {
         #expect(sink.events.last == .resize(Self.size, owned: false))
     }
 
+    /// The size an attach asked for tells an Atelier that doesn't know the terminal's size only until the computer
+    /// names another: a snapshot still on its way from before (a reattach) that happens to name it then is old news,
+    /// and the window that has the terminal keeps it.
+    @Test("a window has the size: a late snapshot at the size the attach asked for takes nothing, and the phone keeps looking")
+    func aLateSnapshotAtTheAskedSizeAfterAWindowTookIt() async throws {
+        let (connection, link, _) = try await Self.online(follows: true)
+        let stream = await Self.fittedAtTheComputersSize(connection, link)
+        // The keyboard came up: a shorter view. The phone only looks, so the computer isn't told.
+        stream.setViewSize(TerminalSize(cols: 50, rows: 20))
+        link.host(.size(id: "t1", cols: 120, rows: 44))
+        #expect(await eventually { stream.hostSize == TerminalSize(cols: 120, rows: 44) })
+
+        link.host(.snapshot(id: "t1", cols: 50, rows: 30, data: "hello"))
+        #expect(await eventually { stream.hostSize == Self.size })
+        await Self.flushed(connection, link)
+        #expect(Self.resizes(link).isEmpty, "the phone took the size: \(Self.resizes(link))")
+        #expect(!stream.ownsSize)
+        #expect(!stream.reportsMouse)
+    }
+
     @Test("a reconnect to the same Atelier attaches fitted again")
     func aReconnectKeepsItFitted() async throws {
         let (connection, link, factory) = try await Self.online(follows: true)

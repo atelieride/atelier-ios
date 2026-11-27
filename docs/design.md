@@ -385,8 +385,9 @@ read and to answer on a small screen.
   a wheel notch, and a phone that believed it had the size while the computer kept its own drew Claude's redraws,
   written at the computer's width, in its narrower one. For the same reason a fitted snapshot that names the size the
   phone's attach asked for (an Atelier that doesn't know the terminal's: a tab not shown since it started) is followed
-  at once by a `resize` at the phone's view size now, which the phone takes. A snapshot at any other size (the
-  window's) leaves it looking.
+  at once by a `resize` at the phone's view size now, which the phone takes: once per attach, and never after the
+  computer has named another size (a late snapshot is old news then). A snapshot at any other size (the window's)
+  leaves it looking.
 - **After an update of the computer's Atelier** (another `welcome.host.app`), a terminal that keeps the computer's size
   attaches only once a `follow` says whether that version knows `fit`: the conversation's own, or one the connection
   sends to ask (and stops again). A plain attach would resize the computer's window.

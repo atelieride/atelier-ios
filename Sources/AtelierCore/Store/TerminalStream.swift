@@ -50,7 +50,8 @@ public final class TerminalStream: Identifiable {
     /// size tells the host with a resize first unless it has this one: Atelier takes the size on `input` only for
     /// typing (text, Enter, Backspace, Ctrl+C, a paste), not for an arrow, Esc, Tab or a mouse report.
     @ObservationIgnored private var givenSize: TerminalSize?
-    /// The size the attach in force asked for.
+    /// The size the attach in force asked for, while a fitted snapshot naming it may still mean an Atelier that doesn't
+    /// know the terminal's size: until this device sends a size, or the host names one other than this device's.
     @ObservationIgnored private var askedSize: TerminalSize?
     @ObservationIgnored private(set) var everAttached = false
 
@@ -149,6 +150,7 @@ public final class TerminalStream: Identifiable {
 
     private func sendResize(_ size: TerminalSize) {
         givenSize = size
+        askedSize = nil
         connection?.send(.resize(id: id, cols: size.cols, rows: size.rows))
     }
 
@@ -197,7 +199,11 @@ public final class TerminalStream: Identifiable {
     func receiveSize(_ size: TerminalSize) {
         hostSize = size
         ownsSize = size == viewSize
-        if !ownsSize { givenSize = nil }
+        if !ownsSize {
+            givenSize = nil
+            // The computer knows the terminal's size now: a snapshot naming the asked size is no sign it doesn't.
+            askedSize = nil
+        }
         emit(.resize(size, owned: ownsSize))
     }
 
