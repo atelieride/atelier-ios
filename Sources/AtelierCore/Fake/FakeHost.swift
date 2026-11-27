@@ -384,7 +384,9 @@ public final class FakeHost {
               let type = message["t"] as? String else { return }
         let id = message["id"] as? String ?? ""
         let rid = message["rid"] as? Int
-        log.record(type)
+        // The terminal's own answers to its program (a focus report…) are counted apart from the person's input.
+        let answers = type == "input" && TerminalReply.only(message["data"] as? String ?? "")
+        log.record(answers ? "answer" : type)
         switch type {
         case "attach":
             guard let rid, let cols = message["cols"] as? Int, let rows = message["rows"] as? Int else { return }
@@ -516,7 +518,7 @@ public final class FakeHost {
         }
         link.attached.insert(id)
         link.deliver(Self.json(["t": "snapshot", "id": id, "cols": terminal.size.cols, "rows": terminal.size.rows,
-                                "data": terminal.screen()]))
+                                "data": terminal.snapshot()]))
         link.deliver(Self.json(["t": "ok", "rid": rid]))
         guard id == "s-dev", options.windowTakesSize else { return }
         Task { [weak self, weak link] in
@@ -951,15 +953,16 @@ extension Session {
 }
 
 /// What the fake host received, by message type: a UI test reads it off the app to know, say, that answering from the
-/// conversation typed nothing into the terminal.
+/// conversation typed nothing into the terminal. An `input` that is only the terminal's own answers counts as `answer`.
 @MainActor
 @Observable
 public final class FakeHostLog {
     public private(set) var counts: [String: Int] = [:]
 
-    /// "attach N · input N · resize N · follow N · say N · choose N · unfollow N".
+    /// "attach N · input N · answer N · resize N · follow N · say N · choose N · unfollow N".
     public var summary: String {
-        ["attach", "input", "resize", "follow", "say", "choose", "unfollow"].map { "\($0) \(counts[$0] ?? 0)" }
+        ["attach", "input", "answer", "resize", "follow", "say", "choose", "unfollow"]
+            .map { "\($0) \(counts[$0] ?? 0)" }
             .joined(separator: " · ")
     }
 

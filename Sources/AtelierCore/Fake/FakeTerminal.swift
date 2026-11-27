@@ -47,11 +47,17 @@ final class FakeTerminal {
         claude ? "\(Self.violet)❯\(Self.reset) " : "\(Self.teal)~/\(projectName)\(Self.reset) \(Self.violet)❯\(Self.reset) "
     }
 
-    /// The whole screen, as a `snapshot` or a redraw after a resize.
+    /// The screen as a `snapshot` sends it: a full-screen Claude's also turns focus reporting (1004) on again, which
+    /// Claude Code asked for once and Atelier's snapshot restores. A terminal answers 1004 at once with whether it has
+    /// the focus.
+    func snapshot() -> String {
+        fullScreen ? "\u{1b}[?1004h" + screen() : screen()
+    }
+
+    /// The whole screen, as a redraw after a resize (or within a `snapshot`).
     func screen() -> String {
-        // The alternate screen, focus reports (1004), then mouse tracking (1000) reported as SGR (1006), as Claude
-        // Code's renderer asks. A terminal answers 1004 at once with whether it has the focus.
-        if fullScreen { return "\u{1b}[?1049h\u{1b}[?1004h\u{1b}[?1000h\u{1b}[?1006h" + frame() }
+        // The alternate screen, then mouse tracking (1000) reported as SGR (1006), as Claude Code's renderer asks.
+        if fullScreen { return "\u{1b}[?1049h\u{1b}[?1000h\u{1b}[?1006h" + frame() }
         var out = "\(Self.reset)\u{1b}[H\u{1b}[2J\u{1b}[3J"
         let lines = (claude ? banner() : []) + history
         // No history: the prompt goes on the first row.

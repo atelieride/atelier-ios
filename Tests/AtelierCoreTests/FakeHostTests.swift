@@ -851,7 +851,37 @@ struct FakeHostTests {
         stream.send("y")
         #expect(await eventually { screen.components(separatedBy: "\u{1b}[2J").count == 3 })
         #expect(stream.ownsSize)
-        #expect(host.log.summary == "attach 1 · input 1 · resize 1 · follow 1 · say 0 · choose 0 · unfollow 0")
+        #expect(host.log.summary
+            == "attach 1 · input 1 · answer 0 · resize 1 · follow 1 · say 0 · choose 0 · unfollow 0")
+    }
+
+    /// Claude Code turns focus reporting on once, and Atelier's snapshot restores it: a redraw after a resize doesn't
+    /// say it again (the phone's terminal would answer it once more).
+    @Test("the fake full-screen Claude: focus reporting in the snapshot only, and an answer logged apart from input")
+    func fullScreenFocusReportingOnce() async throws {
+        let (host, connection) = try await Self.conversing { $0.fullScreenClaude = true }
+        _ = await Self.live(connection, "s-refactor")
+        let stream = connection.openTerminal("s-refactor", fit: true)
+        var snapshot = ""
+        var output = ""
+        stream.sink = { event in
+            switch event {
+            case .reset(_, let data): snapshot = data
+            case .output(let data): output += data
+            default: break
+            }
+        }
+        stream.setViewSize(TerminalSize(cols: 44, rows: 30))
+        #expect(await eventually { stream.phase == .live })
+        #expect(snapshot.contains("\u{1b}[?1004h"))
+
+        // The terminal's answer reaches the fake host only once the phone has the size; it is no input.
+        stream.send("y")
+        #expect(await eventually { output.contains("\u{1b}[2J") && output.contains("y") })
+        #expect(!output.contains("\u{1b}[?1004h"))
+        stream.send("\u{1b}[I")
+        #expect(await eventually { host.log.counts["answer"] == 1 })
+        #expect(host.log.counts["input"] == 1)
     }
 
     @Test("after a fitted attach, the fake host takes the size on input as Atelier does: only for what types something")

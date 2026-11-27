@@ -29,7 +29,9 @@ public enum TerminalReply {
     private static let esc: UInt8 = 0x1b
 
     /// The end of a control sequence that starts at `start` (after ESC [) when it is an answer, else nil. Keys end in
-    /// A–D, H, F, P–S, Z, ~ or u without "?", mouse reports in M or m: none of these.
+    /// A–D, H, F, P, Q, S, Z, ~ or u without "?", mouse reports in M or m: none of these. One key overlaps: a modified
+    /// F3 from a hardware keyboard (ESC [ 1 ; mod R) has the shape of a cursor report on the first row and is taken for
+    /// one, so it never takes the size and, while the phone only looks, never reaches the program.
     private static func csiReply(_ bytes: [UInt8], from start: Int) -> Int? {
         var j = start
         // Parameters (0–9 ; : < = > ?), then intermediates (space … /), then the final byte.
@@ -46,9 +48,12 @@ public enum TerminalReply {
         // Focus in and out.
         case UInt8(ascii: "I"), UInt8(ascii: "O"):
             isReply = parameters.isEmpty && intermediates.isEmpty
-        // Cursor position (a modified F3 shares the shape of row 1's: a hardware keyboard's rare loss), device status.
+        // Cursor position (a modified F3 too, see above), device status.
         case UInt8(ascii: "R"), UInt8(ascii: "n"):
             isReply = intermediates.isEmpty
+        // A macro space report (DECMSR).
+        case UInt8(ascii: "{"):
+            isReply = intermediates.elementsEqual([UInt8(ascii: "*")])
         // Device attributes, primary and secondary.
         case UInt8(ascii: "c"):
             isReply = intermediates.isEmpty && !parameters.isEmpty

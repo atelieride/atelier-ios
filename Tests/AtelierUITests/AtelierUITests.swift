@@ -999,9 +999,10 @@ final class AtelierUITests: AtelierUITestCase {
 
     /// Over full-screen Claude Code, which tracks the mouse, Open Terminal's terminal at the computer's size takes no
     /// touch to the computer: a click or a wheel notch is input, and input takes the size. A tap and a drag stay on the
-    /// phone (Claude's screen doesn't scroll, nothing goes); the first key typed goes, and takes the size. Claude's
+    /// phone (Claude's screen doesn't scroll, nothing goes); the first key pressed goes, and takes the size. Claude's
     /// screen turns focus reporting on, which the phone's terminal answers by itself as it draws it and as the
-    /// keyboard comes: those answers are nobody's input, and the phone keeps showing the computer's size.
+    /// keyboard comes: those answers are nobody's input, they stay on the phone, and it keeps the computer's size.
+    /// (The probe counts the terminal's answers apart from input.)
     func testOpenTerminalIsViewOnlyUntilTyping() {
         openSessions(extra: ["-FakeHostProbe", "YES", "-FakeHostFullScreenClaude", "YES", "-SteadyCaret", "YES"])
         openConversation("s-refactor")
@@ -1023,6 +1024,7 @@ final class AtelierUITests: AtelierUITestCase {
                     withVelocity: XCUIGestureVelocity(300), thenHoldForDuration: 0.4)
         XCTAssertEqual(firstLine(), before, "the drag scrolled Claude Code on the computer")
         XCTAssertEqual(probe()["input"], 0, "a tap or a drag reached the computer: \(probeLabel)")
+        XCTAssertEqual(probe()["answer"], 0, "the terminal's answers reached the computer: \(probeLabel)")
         XCTAssertEqual(probe()["resize"], 0, "the Mac window was resized: \(probeLabel)")
         XCTAssertTrue(fit.exists, "the terminal took the size with nobody typing")
         shot("58b-open-terminal-view-only")
@@ -1030,9 +1032,11 @@ final class AtelierUITests: AtelierUITestCase {
         // The tap brought the keyboard up: a key typed is the first input, and takes the size.
         waitUntil({ self.app.keyboards.count > 0 }, "the tap didn't bring the keyboard up")
         XCTAssertEqual(probe()["input"], 0, "the keyboard coming up reached the computer: \(probeLabel)")
+        XCTAssertEqual(probe()["answer"], 0, "the keyboard's focus report reached the computer: \(probeLabel)")
         XCTAssertTrue(fit.exists, "the terminal took the size as the keyboard came up")
         terminal.typeText("x")
         waitUntil({ (self.probe()["input"] ?? 0) > 0 }, "the key didn't reach the computer: \(probeLabel)")
+        XCTAssertEqual(probe()["input"], 1, "something besides the key reached the computer: \(probeLabel)")
         waitUntil({ !fit.exists }, "typing didn't take the size")
         XCTAssertEqual(probe()["resize"], 1, "the computer wasn't told the phone's size: \(probeLabel)")
     }
@@ -1053,11 +1057,12 @@ final class AtelierUITests: AtelierUITestCase {
         waitUntil({ (terminal.value as? String)?.contains("#400") == true }, "full-screen Claude isn't on screen")
         XCTAssertTrue(fit.exists, "the terminal took the size as it drew Claude's screen")
         XCTAssertEqual(probe()["resize"], 0, "the Mac window was resized: \(probeLabel)")
+        XCTAssertEqual(probe()["answer"], 0, "the terminal's answers reached the computer: \(probeLabel)")
 
         (hasActionRail ? element("rail-up") : element("key-up")).tap()
         waitUntil({ !fit.exists }, "the key didn't take the size")
         waitUntil({ self.probe()["resize"] == 1 }, "the computer wasn't told the phone's size: \(probeLabel)")
-        XCTAssertGreaterThanOrEqual(probe()["input"] ?? 0, 1, "the key didn't reach the computer: \(probeLabel)")
+        XCTAssertEqual(probe()["input"], 1, "the key didn't reach the computer once: \(probeLabel)")
 
         // The phone has the size: a drag is wheel notches, and Claude's screen, drawn at the phone's size, moves.
         let firstLine = { () -> Int in

@@ -360,9 +360,10 @@ struct TerminalFitTests {
         #expect(stream.ownsSize)
     }
 
-    /// An Atelier that doesn't know a terminal's size (one no window has drawn since it started) answered a fitted
-    /// attach with the phone's own size: the phone then draws at its size while the computer may not have it.
-    @Test("a fitted attach answered at the phone's own size: the first key still tells the computer the size")
+    /// An Atelier that doesn't know a terminal's size (one no window has drawn since it started) answers a fitted
+    /// attach with the phone's own size while the terminal keeps another: the phone draws at its size, so it gives
+    /// the computer that size at once, and the program redraws at it before anything is touched.
+    @Test("a fitted attach answered at the phone's own size: the phone tells the computer its size at once")
     func aFittedSnapshotAtThePhonesSize() async throws {
         let (connection, link, _) = try await Self.online(follows: true)
         let stream = connection.openTerminal("t1", fit: true)
@@ -371,12 +372,58 @@ struct TerminalFitTests {
         link.host(.snapshot(id: "t1", cols: 50, rows: 30, data: "hello"))
         #expect(await eventually { stream.hostSize == Self.size })
         #expect(stream.ownsSize)
+        #expect(await eventually { Self.resizes(link) == [.resize(id: "t1", cols: 50, rows: 30)] })
+        #expect(!link.sent.contains { if case .input = $0 { true } else { false } })
 
+        // The computer has it now: typing sends no other.
         stream.send("x")
         stream.send("y")
         #expect(await eventually { link.sent.contains(.input(id: "t1", data: "y")) })
         #expect(Self.afterAttach(link) == [.resize(id: "t1", cols: 50, rows: 30), .input(id: "t1", data: "x"),
                                           .input(id: "t1", data: "y")])
+    }
+
+    @Test("typed into, then a window takes the size back: the terminal's answers stay on the phone again, and the next key says the size")
+    func answersStayOnceAWindowTakesTheSizeBack() async throws {
+        let (connection, link, _) = try await Self.online(follows: true)
+        let stream = await Self.fittedAtTheComputersSize(connection, link)
+        stream.send("x")
+        #expect(await eventually { link.sent.contains(.input(id: "t1", data: "x")) })
+        #expect(stream.ownsSize)
+
+        link.host(.size(id: "t1", cols: 120, rows: 40))
+        #expect(await eventually { !stream.ownsSize })
+        stream.send("\u{1b}[I")
+        #expect(!stream.ownsSize)
+        #expect(!stream.reportsMouse)
+
+        stream.send("\u{1b}[A")
+        #expect(await eventually { link.sent.contains(.input(id: "t1", data: "\u{1b}[A")) })
+        #expect(Self.afterAttach(link) == [.resize(id: "t1", cols: 50, rows: 30), .input(id: "t1", data: "x"),
+                                          .resize(id: "t1", cols: 50, rows: 30), .input(id: "t1", data: "\u{1b}[A")])
+        #expect(stream.ownsSize)
+    }
+
+    /// The Atelier window that had the terminal closes while the phone only looks: Atelier gives the terminal the size
+    /// the phone's attach asked for, which the keyboard may have changed since.
+    @Test("the window gone, Atelier gives back the size the phone attached at: the phone takes it at its view's size now")
+    func theWindowGoneGivesThePhoneItsSize() async throws {
+        let (connection, link, _) = try await Self.online(follows: true)
+        let stream = await Self.fittedAtTheComputersSize(connection, link)
+        let sink = Sink()
+        stream.sink = { sink.events.append($0) }
+        // The keyboard came up: a shorter view. The phone only looks, so the computer isn't told.
+        let shorter = TerminalSize(cols: 50, rows: 20)
+        stream.setViewSize(shorter)
+        await Self.flushed(connection, link)
+        #expect(Self.resizes(link).isEmpty)
+
+        link.host(.size(id: "t1", cols: 50, rows: 30))
+        #expect(await eventually { Self.resizes(link) == [.resize(id: "t1", cols: 50, rows: 20)] })
+        #expect(stream.ownsSize)
+        #expect(stream.reportsMouse)
+        #expect(stream.hostSize == shorter)
+        #expect(sink.events.last == .resize(shorter, owned: true))
     }
 
     @Test("a reconnect to the same Atelier attaches fitted again")
