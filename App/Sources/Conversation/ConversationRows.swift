@@ -33,15 +33,47 @@ enum GroupPlace: Hashable {
 }
 
 enum ConversationRows {
-    /// The list top to bottom: the top row, the entries, the prompts still on their way, and the working line.
+    /// The list top to bottom: the top row, the entries (a `/compact` above the divider of the compaction it asked
+    /// for), the prompts still on their way, and the working line.
     static func make(entries: [Entry], pending: [PendingPrompt], reachedStart: Bool, loadingOlder: Bool,
                      startedOver: Bool, working: Bool) -> [ConversationRow] {
         let top: ConversationRow.Top = reachedStart ? .start(startedOver: startedOver) : loadingOlder ? .loading : .more
         var rows = [ConversationRow(kind: .top(top))]
-        rows += entries.map { ConversationRow(kind: .entry($0.n)) }
+        rows += asTyped(entries).map { ConversationRow(kind: .entry($0.n)) }
         rows += pending.map { ConversationRow(kind: .pending($0.id)) }
         if working { rows.append(ConversationRow(kind: .working)) }
         return rows
+    }
+
+    /// The entries in the order they happened: Claude Code writes a compaction's boundary before the `/compact` that
+    /// asked for it, so a `/compact` right after a compaction's divider goes above it. Nothing else moves, and every
+    /// entry keeps its number.
+    static func asTyped(_ entries: [Entry]) -> [Entry] {
+        var ordered = entries
+        var index = ordered.startIndex
+        while index + 1 < ordered.endIndex {
+            if case .compact = ordered[index].body, ordered[index + 1].isCompactCommand {
+                ordered.swapAt(index, index + 1)
+                // On after the pair, now in order.
+                index += 2
+            } else {
+                index += 1
+            }
+        }
+        return ordered
+    }
+
+    /// The working line shows while Claude works, and while Claude Code compacts the session's context, which Atelier
+    /// says only in its detail: a `/compact` typed while Claude waited leaves the session idle meanwhile.
+    static func works(_ session: Session) -> Bool {
+        session.state == .running || session.compacting
+    }
+
+    /// When the work the working line times began: the stream's (`ConversationStream.workingSince`) while Claude
+    /// works. A compaction outside Claude's work began at no moment the phone knows (the last prompt is older, the
+    /// `/compact` comes only after it), so it shows no time rather than a wrong one.
+    static func workingSince(_ session: Session, stream since: Double?) -> Double? {
+        session.state == .running ? since : nil
     }
 
     /// The place of every tool entry (by `n`) in its run of consecutive tool entries.

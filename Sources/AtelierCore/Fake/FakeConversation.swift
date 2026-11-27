@@ -923,6 +923,7 @@ extension FakeHost {
             update(id) { $0.startWorking("Thinking") }
             return after(options.claudeLag, id, turn: turn) { host, chat in host.finishWork(id, chat) }
         }
+        if Entry.isCompactCommand(text) { return compact(text, in: id) }
         let command = text.hasPrefix("/")
         let plans = !command && text.lowercased().contains("steps")
         chat.due = (text: text, reads: !command && !plans)
@@ -940,6 +941,17 @@ extension FakeHost {
             host.promptStep(claudeLag, id, turn: turn) { host, chat in
                 if plans { host.planReady(id, chat) } else { host.replied(id, chat) }
             }
+        }
+    }
+
+    /// `/compact`: Claude Code compacts the context, the session idle all along with Atelier's "Compacting…" as its
+    /// detail; done, its transcript has the compaction's boundary and only then the command, as Claude Code writes
+    /// them. The compaction takes `claudeLag` (or waits for `promptSignal`).
+    private func compact(_ text: String, in id: String) {
+        update(id) { $0.detail = Session.compactingDetail }
+        promptStep(options.claudeLag, id) { host, chat in
+            host.chatChanged(id, [chat.append(.compact), chat.append(.prompt(text))])
+            host.update(id) { $0.becomeIdle() }
         }
     }
 

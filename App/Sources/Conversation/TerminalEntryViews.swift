@@ -480,7 +480,7 @@ private struct TerminalWorking: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let elapsed = since.map { max(0, Int(context.date.timeIntervalSince1970 - $0 / 1000)) }
             MarkedLine(mark: TerminalText.starMark, tint: Aurora.working) {
-                Text(verbatim: "\(WorkingLine.what(detail))\u{2026}" + (elapsed.map { " " + WorkingLine.short($0) } ?? ""))
+                Text(verbatim: WorkingLine.terminalWhat(detail) + (elapsed.map { " " + WorkingLine.short($0) } ?? ""))
                     .foregroundStyle(Aurora.working)
                     .lineLimit(1)
             }

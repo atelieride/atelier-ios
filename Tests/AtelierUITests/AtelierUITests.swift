@@ -1445,6 +1445,47 @@ final class AtelierUITests: AtelierUITestCase {
         XCTAssertEqual(prompt.label, "You: Add a test")
     }
 
+    /// `/compact` in `style`: while Claude compacts (the session idle, only its detail saying so), the working line at
+    /// the bottom says it with Atelier's word; once done, the command shows above the divider of the compaction it
+    /// asked for (Claude Code writes them the other way round), and the line goes. The fake's compaction holds until
+    /// the test lets it end.
+    private func compactAndLook(_ style: String, shots: String) {
+        let signal = promptSignal()
+        openSessions(extra: ["-FakeHostPromptSignal", signal, "-SteadyCaret", "YES", "-ClaudeSessionStyle", style])
+        openConversation("s-polish")
+        waitFor(element("entry-4"), timeout: 10)
+        send("/compact")
+        let working = element("working-line")
+        waitFor(working, timeout: 5)
+        XCTAssertEqual(working.label, "Compacting…")
+        XCTAssertTrue(element("conversation-title").label.contains("Compacting…"), element("conversation-title").label)
+        XCTAssertLessThanOrEqual(working.frame.maxY, element("composer-field").frame.minY,
+                                 "the working line is under the composer")
+        shot("\(shots)-compacting")
+        XCTAssertTrue(working.exists, "the shot came after the compaction")
+        notify_post(signal)
+        let divider = element("entry-5")
+        let command = element("entry-6")
+        waitFor(divider, timeout: 5)
+        waitFor(command)
+        XCTAssertEqual(divider.label, "Conversation compacted")
+        XCTAssertEqual(command.label, "You: /compact")
+        waitUntil({ !working.exists }, "the working line stayed once the compaction was over")
+        settleConversation()
+        XCTAssertLessThanOrEqual(command.frame.maxY, divider.frame.minY + 0.5,
+                                 "the /compact shows under its divider: \(command.frame) \(divider.frame)")
+        XCTAssertFalse(element("pending-prompt").exists, "the /compact still shows as sent")
+        shot("\(shots)-compacted")
+    }
+
+    func testCompactingShowsAtTheConversationsBottom() {
+        compactAndLook("conversation", shots: "51d")
+    }
+
+    func testTerminalStyleCompactingShowsAtTheBottom() {
+        compactAndLook("terminal", shots: "51e")
+    }
+
     // MARK: The cards
 
     /// The field has the keyboard's focus.

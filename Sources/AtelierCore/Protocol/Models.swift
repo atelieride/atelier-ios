@@ -431,6 +431,14 @@ public struct Session: Codable, Sendable, Hashable, Identifiable {
     public var isBusy: Bool {
         claude ? state == .running || state == .waiting : state == .running
     }
+
+    /// The `detail` Atelier sends while Claude Code compacts the session's context: a fixed word of Atelier's, always
+    /// this one, in English (protocol §6.1). It is the phone's only sign of a compaction.
+    public static let compactingDetail = "Compacting…"
+
+    /// Claude Code is compacting the session's context. The session needn't be running meanwhile: a `/compact` typed
+    /// while Claude waited leaves it idle.
+    public var compacting: Bool { detail == Self.compactingDetail }
 }
 
 /// A Claude session Atelier offers to resume (protocol §6.1 `resumables`).

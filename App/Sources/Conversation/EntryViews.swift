@@ -822,6 +822,13 @@ struct WorkingLine: View {
         detail.flatMap { $0.isEmpty ? nil : $0 } ?? "Working"
     }
 
+    /// The words in the Terminal style, Claude Code's "Working…": with an ellipsis after them, unless the detail ends
+    /// with one already ("Compacting…").
+    static func terminalWhat(_ detail: String?) -> String {
+        let what = what(detail)
+        return what.hasSuffix("\u{2026}") ? what : what + "\u{2026}"
+    }
+
     /// "Edit README.md, 1 minute 12 seconds"; without a time, the words alone.
     static func label(detail: String?, elapsed: Int?) -> String {
         elapsed.map { "\(what(detail)), \(spoken($0))" } ?? what(detail)

@@ -182,9 +182,10 @@ struct ConversationScreen: View {
         let pending = stream.waitingPrompts
         let rows = ConversationRows.make(entries: entries, pending: pending,
                                          reachedStart: stream.reachedStart, loadingOlder: stream.loadingOlder,
-                                         startedOver: stream.startedOver, working: session.state == .running)
+                                         startedOver: stream.startedOver, working: ConversationRows.works(session))
         let content = RowContent.make(rows: rows, entries: entries, pending: pending, waitingFor: waitingFor,
-                                      detail: session.detail, since: stream.workingSince)
+                                      detail: session.detail,
+                                      since: ConversationRows.workingSince(session, stream: stream.workingSince))
         // Read here, so the list hears the stream come back after a dropped link: nothing it shows changes then.
         let olderReachable = stream.phase == .live && connection.status == .online
         return ConversationList(rows: rows, content: content, style: style, state: viewState,

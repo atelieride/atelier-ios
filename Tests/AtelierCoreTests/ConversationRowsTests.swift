@@ -35,6 +35,97 @@ struct ConversationRowsTests {
         #expect(top(reached: true, loading: false, over: false) == .top(.start(startedOver: false)))
     }
 
+    /// The entries' rows, in the order the list shows them.
+    private func entryRows(_ entries: [Entry]) -> [String] {
+        ConversationRows.make(entries: entries, pending: [], reachedStart: true, loadingOlder: false,
+                              startedOver: false, working: false)
+            .map(\.id).filter { $0.hasPrefix("entry-") }
+    }
+
+    @Test("a /compact shows above the divider of the compaction it asked for, every entry keeping its number")
+    func compactCommandAboveItsDivider() {
+        // Claude Code writes the compaction's boundary first, then the command that asked for it.
+        let entries = [Entry(n: 1, .prompt("go")), Entry(n: 2, .reply("done")), Entry(n: 3, .compact),
+                       Entry(n: 4, .prompt("/compact")), Entry(n: 5, .reply("Compacted."))]
+        #expect(entryRows(entries) == ["entry-1", "entry-2", "entry-4", "entry-3", "entry-5"])
+        let rows = ConversationRows.make(entries: entries, pending: [], reachedStart: true, loadingOlder: false,
+                                         startedOver: false, working: false)
+        let content = RowContent.make(rows: rows, entries: entries, pending: [], waitingFor: nil, detail: nil,
+                                      since: nil)
+        // Each row still draws its own entry: the numbers key replies, cards and paging.
+        #expect(content["entry-4"] == .entry(entries[3], place: .alone, waiting: false))
+        #expect(content["entry-3"] == .entry(entries[2], place: .alone, waiting: false))
+        // With instructions, and as the newest entries.
+        let focused = [Entry(n: 7, .compact), Entry(n: 8, .prompt("/compact keep the test plan"))]
+        #expect(entryRows(focused) == ["entry-8", "entry-7"])
+    }
+
+    @Test("nothing else moves around a compaction")
+    func onlyACompactCommandRightAfterItsDividerMoves() {
+        // A compaction of its own (automatic), its command not written yet, or another prompt after it.
+        let alone = [Entry(n: 1, .reply("done")), Entry(n: 2, .compact), Entry(n: 3, .reply("Where things stand"))]
+        #expect(entryRows(alone) == ["entry-1", "entry-2", "entry-3"])
+        #expect(entryRows([Entry(n: 1, .prompt("go")), Entry(n: 2, .compact)]) == ["entry-1", "entry-2"])
+        let other = [Entry(n: 1, .compact), Entry(n: 2, .prompt("go on"))]
+        #expect(entryRows(other) == ["entry-1", "entry-2"])
+        // Another command, or one that only starts like it.
+        #expect(entryRows([Entry(n: 1, .compact), Entry(n: 2, .prompt("/clear"))]) == ["entry-1", "entry-2"])
+        #expect(entryRows([Entry(n: 1, .compact), Entry(n: 2, .prompt("/compacting"))]) == ["entry-1", "entry-2"])
+        // A /compact not right after a divider: typed after the reply that followed it.
+        let later = [Entry(n: 1, .compact), Entry(n: 2, .reply("ok")), Entry(n: 3, .prompt("/compact"))]
+        #expect(entryRows(later) == ["entry-1", "entry-2", "entry-3"])
+        // Two compactions in a row: the command goes above the one it follows only.
+        let twice = [Entry(n: 1, .compact), Entry(n: 2, .compact), Entry(n: 3, .prompt("/compact"))]
+        #expect(entryRows(twice) == ["entry-1", "entry-3", "entry-2"])
+        // Tool runs around it group as before.
+        let tools = [Entry(n: 1, .tool(tool("Read"))), Entry(n: 2, .compact), Entry(n: 3, .prompt("/compact")),
+                     Entry(n: 4, .tool(tool("Bash")))]
+        #expect(ConversationRows.places(tools) == [1: .alone, 4: .alone])
+    }
+
+    private func session(_ state: SessionState, detail: String?) -> Session {
+        Session(id: "s", project: "p", title: "t", claude: true, state: state, createdAt: 0, detail: detail)
+    }
+
+    @Test("while Claude compacts, the working line shows with Atelier's word, a time only while Claude works")
+    func compactingWorks() {
+        // A /compact typed while Claude waited: the session stays idle, only its detail says so.
+        let compacting = session(.idle, detail: "Compacting…")
+        #expect(compacting.compacting)
+        #expect(ConversationRows.works(compacting))
+        // The last prompt in the transcript is older than the compaction: no time rather than a wrong one.
+        #expect(ConversationRows.workingSince(compacting, stream: 1000) == nil)
+        let rows = ConversationRows.make(entries: [Entry(n: 1, .prompt("go"))], pending: [], reachedStart: true,
+                                         loadingOlder: false, startedOver: false,
+                                         working: ConversationRows.works(compacting))
+        #expect(rows.last?.kind == .working)
+        let content = RowContent.make(rows: rows, entries: [Entry(n: 1, .prompt("go"))], pending: [],
+                                      waitingFor: nil, detail: compacting.detail,
+                                      since: ConversationRows.workingSince(compacting, stream: 1000))
+        #expect(content["working"] == .working(since: nil, detail: "Compacting…"))
+        // Compacting in the middle of Claude's work (automatic): the work's time goes on.
+        let midWork = session(.running, detail: "Compacting…")
+        #expect(ConversationRows.works(midWork))
+        #expect(ConversationRows.workingSince(midWork, stream: 1000) == 1000)
+        // Working or not as before otherwise.
+        #expect(ConversationRows.works(session(.running, detail: "Edit README.md")))
+        #expect(ConversationRows.workingSince(session(.running, detail: nil), stream: 1000) == 1000)
+        #expect(!ConversationRows.works(session(.idle, detail: nil)))
+        #expect(!ConversationRows.works(session(.done, detail: nil)))
+        #expect(!ConversationRows.works(session(.waiting, detail: "Needs permission: Bash npm test")))
+        // Only Atelier's exact word.
+        #expect(!ConversationRows.works(session(.idle, detail: "Compacting")))
+    }
+
+    @Test("the Terminal style's working line has one ellipsis")
+    @MainActor
+    func terminalWorkingWords() {
+        #expect(WorkingLine.terminalWhat(nil) == "Working…")
+        #expect(WorkingLine.terminalWhat("Edit README.md") == "Edit README.md…")
+        #expect(WorkingLine.terminalWhat("Compacting…") == "Compacting…")
+        #expect(WorkingLine.label(detail: "Compacting…", elapsed: nil) == "Compacting…")
+    }
+
     @Test("a run of consecutive tool entries groups")
     func toolRunsGroup() {
         let entries = [Entry(n: 1, .prompt("go")), Entry(n: 2, .tool(tool("Read"))), Entry(n: 3, .tool(tool("Read"))),

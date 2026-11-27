@@ -122,6 +122,16 @@ public struct Entry: Sendable, Hashable, Identifiable, Decodable {
         self.body = body
     }
 
+    /// A `/compact` typed into Claude Code (a slash command's prompt is its text as typed), with or without
+    /// instructions after it.
+    public static func isCompactCommand(_ text: String) -> Bool {
+        text == "/compact" || text.hasPrefix("/compact ")
+    }
+
+    public var isCompactCommand: Bool {
+        if case .prompt(let text) = body { Self.isCompactCommand(text) } else { false }
+    }
+
     /// A tool call, a subagent or a question still running.
     public var isUnfinished: Bool {
         switch body {
