@@ -50,8 +50,7 @@ public final class TerminalStream: Identifiable {
     /// size tells the host with a resize first unless it has this one: Atelier takes the size on `input` only for
     /// typing (text, Enter, Backspace, Ctrl+C, a paste), not for an arrow, Esc, Tab or a mouse report.
     @ObservationIgnored private var givenSize: TerminalSize?
-    /// The size this device last asked for, by its attach or a resize: the host keeps it as this device's own, and
-    /// gives the terminal that size again when the view that had it goes (an Atelier window closing).
+    /// The size the attach in force asked for.
     @ObservationIgnored private var askedSize: TerminalSize?
     @ObservationIgnored private(set) var everAttached = false
 
@@ -150,7 +149,6 @@ public final class TerminalStream: Identifiable {
 
     private func sendResize(_ size: TerminalSize) {
         givenSize = size
-        askedSize = size
         connection?.send(.resize(id: id, cols: size.cols, rows: size.rows))
     }
 
@@ -182,10 +180,14 @@ public final class TerminalStream: Identifiable {
         ownsSize = size == viewSize
         if !ownsSize { givenSize = nil }
         emit(.reset(size, data))
-        // Fitted, a snapshot at this device's own size may come from an Atelier that doesn't know the terminal's size
-        // (it names the device's) while the terminal has another: the device draws at its size, so the terminal gets
-        // it at once and its program redraws at it. Where the computer has that size already, nothing changes.
-        if attachedFit, ownsSize, givenSize == nil { sendResize(size) }
+        // Fitted, a snapshot that names the size the attach asked for may come from an Atelier that doesn't know the
+        // terminal's size (it names the device's) while the terminal has another: the terminal gets the view's size
+        // at once (the keyboard or a rotation may have changed it meanwhile), the device takes it, and the program
+        // redraws at it. Where the computer has that size already, nothing changes. Any other size is a window's: the
+        // device only looks.
+        guard attachedFit, givenSize == nil, size == askedSize, let viewSize else { return }
+        sendResize(viewSize)
+        if !ownsSize { takeOwnership(viewSize) }
     }
 
     func receiveOutput(_ data: String) {
@@ -193,13 +195,6 @@ public final class TerminalStream: Identifiable {
     }
 
     func receiveSize(_ size: TerminalSize) {
-        // The host gave the terminal the size this device last asked for (the Atelier window that had it went): the
-        // size is this device's, at the view it has now, which the keyboard or a rotation may have changed since.
-        if size == askedSize, let viewSize, size != viewSize {
-            sendResize(viewSize)
-            takeOwnership(viewSize)
-            return
-        }
         hostSize = size
         ownsSize = size == viewSize
         if !ownsSize { givenSize = nil }

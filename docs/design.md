@@ -383,10 +383,10 @@ read and to answer on a small screen.
   never take the size, and stay on the phone while it only looks (the window answers its program). The person's input
   takes the size with a `resize` sent first: Atelier takes it on `input` only for typing, not for an arrow, Esc, Tab or
   a wheel notch, and a phone that believed it had the size while the computer kept its own drew Claude's redraws,
-  written at the computer's width, in its narrower one. For the same reason a fitted snapshot that names the phone's
-  own size (an Atelier that doesn't know the terminal's, a tab not shown since it started) is followed by that `resize`
-  at once, and when the window goes and Atelier gives back the size the phone attached at, the phone takes it at its
-  view's size now.
+  written at the computer's width, in its narrower one. For the same reason a fitted snapshot that names the size the
+  phone's attach asked for (an Atelier that doesn't know the terminal's: a tab not shown since it started) is followed
+  at once by a `resize` at the phone's view size now, which the phone takes. A snapshot at any other size (the
+  window's) leaves it looking.
 - **After an update of the computer's Atelier** (another `welcome.host.app`), a terminal that keeps the computer's size
   attaches only once a `follow` says whether that version knows `fit`: the conversation's own, or one the connection
   sends to ask (and stops again). A plain attach would resize the computer's window.

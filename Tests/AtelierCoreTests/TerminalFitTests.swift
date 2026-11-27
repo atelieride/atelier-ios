@@ -404,26 +404,50 @@ struct TerminalFitTests {
         #expect(stream.ownsSize)
     }
 
-    /// The Atelier window that had the terminal closes while the phone only looks: Atelier gives the terminal the size
-    /// the phone's attach asked for, which the keyboard may have changed since.
-    @Test("the window gone, Atelier gives back the size the phone attached at: the phone takes it at its view's size now")
-    func theWindowGoneGivesThePhoneItsSize() async throws {
+    /// The view changed while the attach was on its way (the keyboard, a rotation), and an Atelier that doesn't know
+    /// the terminal's size answers with the size the attach asked for: the phone gives the computer its view's size now.
+    @Test("a fitted attach answered at the size it asked, the view changed meanwhile: the phone tells the computer its view's size at once")
+    func aFittedSnapshotAtTheAskedSizeAfterTheViewChanged() async throws {
         let (connection, link, _) = try await Self.online(follows: true)
-        let stream = await Self.fittedAtTheComputersSize(connection, link)
+        let stream = connection.openTerminal("t1", fit: true)
         let sink = Sink()
         stream.sink = { sink.events.append($0) }
-        // The keyboard came up: a shorter view. The phone only looks, so the computer isn't told.
+        stream.setViewSize(Self.size)
+        #expect(await eventually { !Self.attaches(link).isEmpty })
         let shorter = TerminalSize(cols: 50, rows: 20)
         stream.setViewSize(shorter)
         await Self.flushed(connection, link)
         #expect(Self.resizes(link).isEmpty)
 
-        link.host(.size(id: "t1", cols: 50, rows: 30))
+        link.host(.snapshot(id: "t1", cols: 50, rows: 30, data: "hello"))
         #expect(await eventually { Self.resizes(link) == [.resize(id: "t1", cols: 50, rows: 20)] })
+        #expect(!link.sent.contains { if case .input = $0 { true } else { false } })
         #expect(stream.ownsSize)
         #expect(stream.reportsMouse)
         #expect(stream.hostSize == shorter)
         #expect(sink.events.last == .resize(shorter, owned: true))
+    }
+
+    /// The Atelier window that had the terminal closes while the phone only looks: Atelier gives the terminal the size
+    /// the phone's attach asked for, which the keyboard may have changed since. Taking the size from that would race
+    /// a window that takes it back at the same moment (a tab moved from a pop-out, a pane divider dragged through that
+    /// size): the phone stays looking, Fit to iPhone shown, until a key or that tap.
+    @Test("the window gone, Atelier gives back the size the phone attached at: the phone keeps only looking and sends nothing")
+    func theWindowGoneLeavesThePhoneLooking() async throws {
+        let (connection, link, _) = try await Self.online(follows: true)
+        let stream = await Self.fittedAtTheComputersSize(connection, link)
+        let sink = Sink()
+        stream.sink = { sink.events.append($0) }
+        // The keyboard came up: a shorter view. The phone only looks, so the computer isn't told.
+        stream.setViewSize(TerminalSize(cols: 50, rows: 20))
+
+        link.host(.size(id: "t1", cols: 50, rows: 30))
+        #expect(await eventually { stream.hostSize == Self.size })
+        await Self.flushed(connection, link)
+        #expect(Self.resizes(link).isEmpty)
+        #expect(!stream.ownsSize)
+        #expect(!stream.reportsMouse)
+        #expect(sink.events.last == .resize(Self.size, owned: false))
     }
 
     @Test("a reconnect to the same Atelier attaches fitted again")
