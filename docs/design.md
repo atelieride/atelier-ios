@@ -505,3 +505,69 @@ only Docsy's themes change Atelier's icon; the owner chose an icon for every the
   refusal only when the app next comes to the front.
 - With the fake host the icon stays put unless a test passes `-AppIconFollows YES`: the notice would cover other
   tests. The icon's own tests put Aurora's back, since the simulators are shared.
+
+## v1.7: images from the phone
+
+Asked by the product owner: a screenshot copied on the phone couldn't be pasted (the chat offered no Paste, the
+terminal's did nothing). The owner chose paste and a "+" for Photos, thumbnails in the composer with × to remove,
+sent together with the text; and the same paste in the live terminal (protocol §6.2 `image`, `paste`, `say` with
+`images`).
+
+### Decisions
+
+- **The composer's field is a text view of our own** (`ComposerField`): SwiftUI's offers Paste for text only. Its
+  edit menu offers Paste for a clipboard of images and no text (a screenshot, a photo); with text, the text pastes as
+  before (rich text with pictures in it pastes its words). Only a paste the person chose reads the pasteboard, so iOS
+  asks nothing; whether it holds images is asked without reading it. "+" opens the Photos picker for as many as
+  there is room for. Never more than five; Paste and "+" are for prompts only, so an option of the card that takes
+  text shows neither.
+- **Images are made ready as they come** (`ImagePreparation`, off the main thread): the long side at most 1568 px
+  (Claude's API scales larger ones down anyway), a PNG when it stays within 600 KB (a crisp screenshot), else a JPEG
+  from 0.85 down until it is within 1.5 MiB, never past the computer's 2 MiB; a 192 px thumbnail beside it. A photo
+  (JPEG, HEIC) skips the PNG try.
+- **Send empties the composer at once**, as for words: the prompt's bubble shows its images small, each dim until it
+  is on the computer, the one going with a spinner; then `say` names them and the bubble says "Sent". An image that
+  doesn't get there stops the prompt before anything is typed, and everything comes back with the reason ("Images
+  need a newer Atelier on the computer." from an Atelier older than them). The computer's references live on one
+  channel for ten minutes and are used up once their `say` or `paste` went: a send that was refused names the same
+  ones again (nothing uploaded twice), one the computer let go ("The image isn't on the computer any more.") is
+  uploaded again once without a word, and a new channel starts without any.
+- **Prompts are typed in the order they were sent**: a prompt's `say` goes only once every prompt sent before it has
+  its own on the way, and a prompt with images keeps its turn until its `say` is answered (it may have to send its
+  images again first), so words sent meanwhile come after it. A prompt's images upload in one turn, never
+  alternating with another prompt's. A prompt is matched to an entry only while its `say` is on its way; a pending
+  prompt keeps its images' thumbnails only, the bytes staying with the send.
+- **A prompt with images is never typed twice.** It waits three times as long for its answer (the computer types
+  each path and waits for Claude Code to show it). One that went unanswered (timed out, the link lost) comes back
+  with "It may have reached Claude…", as words do; sent again, a computer that no longer has its images is proof it
+  went: the same words come back, and only a Send after that uploads them afresh.
+- **One image at a time per computer, paced** (`UploadPacer`): the relay closes a device that sends more than 4 MiB
+  in 10 s, so the images' base64 stays within 3 MiB per rolling 10 s and an image that would pass it waits; each
+  counts from the computer's answer, so one that crawled up a slow link can't share a window with the next. It keeps
+  to the computer's minute too (20 images, 12 MiB): an image waits rather than be refused. Image requests get three
+  times the usual answer time; the base64 is spelled off the main thread.
+- **Words Atelier's schema refuses never leave**: a refused message is answered "This message is not one Atelier
+  understands.", which the phone reads as an older Atelier. A prompt's line and paragraph separators (U+2028, U+2029)
+  become new lines, a byte order mark is trimmed as JavaScript's `trim` does, a prompt of images alone has `text: ""`.
+- **In the conversation** Claude Code's `[Image #N]` markers show as chips (a photo and "Image N") in the
+  Conversation style, the ones before the words in a row of their own; VoiceOver says "Image N". The Terminal style
+  keeps Claude Code's text as it is. A pending prompt is matched to its entry with the markers left out of the words
+  and their number counted; a prompt with images is never one Claude Code joined with others.
+- **In the live terminal** the Paste key (`UIPasteControl`, following the view's paste configuration), the rail's
+  Paste and the edit menu take images too: each is made ready, sent, then pasted; the computer types its path, as
+  Atelier's own Paste does. A paste is typing, so at the computer's size it takes the size, as a text paste does;
+  keys typed while a paste's images are on their way wait and follow the last one's path. The edit menu's Paste
+  takes the clipboard's images alone (a link copied with a picture isn't one). A paste during another waits its turn, at most
+  five go from one paste (the pill says so). A pill over the terminal says "Pasting the image…", or for a few
+  seconds why it didn't go.
+- **UI tests never touch the real pasteboard** (a simulator can share the Mac's) nor the Photos picker (out of the
+  app's process): `-FakeClipboardImages <n>` makes a paste find n fixture images and no text, `-FakePhotoPicks <n>`
+  makes "+" add n; `-FakeHostPredatesImages YES` is an Atelier older than images. The fake host keeps each image's
+  reference per channel and terminal, writes a say's images as `[Image #N] ` markers (its own counter per
+  conversation) before the words, and types `/tmp/atelier/pasted-N.png` for a paste. It refuses a `say`, `image` or
+  `paste` exactly as Atelier's strict schemas do (an unknown field, `images: []`, blank words beside images), so a
+  phone that drifts from them fails its own tests.
+- **The field's placeholder** shows only while it is empty, text set from code (a draft brought back) included, and
+  wraps whole at large text sizes, the field growing for it; when the keyboard leaves the composer too little room,
+  the field takes the room it is given and the placeholder's lines are cut short with "…". At accessibility text sizes "+" has a row of its own
+  above the field (with the thumbnails): beside the field and Send it left the field too narrow for a word.

@@ -1398,8 +1398,12 @@ final class AtelierUITests: AtelierUITestCase {
             return button.isHittable && now == last
         }, "Send kept moving", file: file, line: line)
         button.tap()
-        // The field clears as the text goes.
-        waitUntil({ (field.value as? String) != text }, "Send didn't take the text", file: file, line: line)
+        // The field clears as the text goes, or leaves with the composer (a card takes its place): read in one look,
+        // so a field gone between two reads isn't a failure.
+        waitUntil({
+            guard let now = try? field.snapshot() else { return true }
+            return (now.value as? String) != text
+        }, "Send didn't take the text", file: file, line: line)
     }
 
     /// A name for the fake host's prompt signal, this test's own.

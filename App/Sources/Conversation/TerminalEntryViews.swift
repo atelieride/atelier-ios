@@ -460,16 +460,22 @@ private struct TerminalAgent: View {
     }
 }
 
-/// A prompt on its way: `>` and its text, quiet, saying whether the computer has typed it yet.
+/// A prompt on its way: its images as small thumbnails, then `>` and its text, quiet, saying whether the computer has
+/// typed it yet.
 private struct TerminalPending: View {
     let prompt: PendingPrompt
 
     var body: some View {
-        TerminalPrompt(text: prompt.text, tone: Aurora.text4,
-                       suffix: prompt.state == .sending ? "(sending)" : "(sent)")
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(pendingLabel(prompt))
-            .accessibilityIdentifier("pending-prompt")
+        VStack(alignment: .leading, spacing: 6) {
+            if !prompt.images.isEmpty {
+                PendingImages(prompt: prompt, side: 36)
+            }
+            TerminalPrompt(text: prompt.text, tone: Aurora.text4,
+                           suffix: prompt.state == .sending ? "(sending)" : "(sent)")
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(pendingLabel(prompt))
+        .accessibilityIdentifier("pending-prompt")
     }
 }
 

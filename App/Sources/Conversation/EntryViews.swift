@@ -17,7 +17,8 @@ func entryLabel(_ entry: Entry, waiting: Bool = false) -> String {
     var label: String
     switch entry.body {
     case .prompt(let text):
-        label = "You: \(text)"
+        // Claude Code's [Image #N] markers said as words.
+        label = "You: \(PromptText.spoken(text))"
     case .reply(let text):
         label = "Claude: \(MarkdownCache.plain(text))"
     case .tool(let call):
@@ -43,9 +44,13 @@ func entryLabel(_ entry: Entry, waiting: Bool = false) -> String {
     return label
 }
 
-/// What VoiceOver and the UI tests read for a prompt on its way, in both styles: "You: …, sending", then ", sent".
+/// What VoiceOver and the UI tests read for a prompt on its way, in both styles: "You: …, sending", then ", sent";
+/// its images counted first ("You: 2 images, …").
 func pendingLabel(_ prompt: PendingPrompt) -> String {
-    "You: \(prompt.text), \(prompt.state == .sending ? "sending" : "sent")"
+    let count = prompt.images.count
+    let images = count == 0 ? [] : [count == 1 ? "1 image" : "\(count) images"]
+    let words = prompt.text.isEmpty ? [] : [prompt.text]
+    return "You: " + (images + words + [prompt.state == .sending ? "sending" : "sent"]).joined(separator: ", ")
 }
 
 /// One row of the conversation in the Conversation style: its own space above (14 pt; none inside a run of tool
@@ -171,17 +176,30 @@ private let bubbleShape = UnevenRoundedRectangle(topLeadingRadius: Aurora.radius
                                                  bottomTrailingRadius: Aurora.radiusSmall,
                                                  topTrailingRadius: Aurora.radiusSheet, style: .continuous)
 
-/// What the user said: on the right, in a violet-tinted bubble.
+/// What the user said: on the right, in a violet-tinted bubble. The images Claude Code marks as `[Image #N]` show as
+/// chips: the ones pasted before the words in a row of their own, any others where they are in the text. Empty words
+/// (a prompt of images alone still on its way) leave the bubble out.
 struct PromptBubble: View {
     let text: String
 
     var body: some View {
-        TrailingFraction {
-            Text(verbatim: text)
-                .font(AuroraFont.ui(15.5))
-                .foregroundStyle(Aurora.text)
-                .lineSpacing(3)
-                .fixedSize(horizontal: false, vertical: true)
+        let (images, rest) = PromptText.leadingImages(text)
+        if !images.isEmpty || !rest.isEmpty {
+            TrailingFraction {
+                VStack(alignment: .leading, spacing: 8) {
+                    if !images.isEmpty {
+                        FlowRow(spacing: 6) {
+                            ForEach(Array(images.enumerated()), id: \.offset) { _, n in ImageChip(n: n) }
+                        }
+                    }
+                    if !rest.isEmpty {
+                        Self.words(rest)
+                            .font(AuroraFont.ui(15.5))
+                            .foregroundStyle(Aurora.text)
+                            .lineSpacing(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
                 // Violet at 20 % over bg2, a 34 % violet hairline.
@@ -192,17 +210,99 @@ struct PromptBubble: View {
                     }
                 }
                 .overlay(bubbleShape.strokeBorder(Aurora.violet.opacity(0.34), lineWidth: 1))
+            }
+        }
+    }
+
+    /// The words as typed; a marker among them (Claude Code's own order, rarely) a photo symbol and "Image N" in the
+    /// chips' colour.
+    static func words(_ text: String) -> Text {
+        let parts = PromptText.parts(text)
+        let marked = parts.contains { if case .image = $0 { true } else { false } }
+        guard marked else { return Text(verbatim: text) }
+        return parts.reduce(Text(verbatim: "")) { words, part in
+            switch part {
+            case .text(let piece):
+                return Text("\(words)\(Text(verbatim: piece))")
+            case .image(let n):
+                let chip = Text("\(Image(systemName: "photo")) Image \(n)").foregroundStyle(Aurora.violetLight)
+                return Text("\(words)\(chip)")
+            }
         }
     }
 }
 
-/// A prompt on its way: the bubble, fainter, with a spinner under it until the computer has typed it, then "Sent"
-/// until the transcript has it.
+/// An image Claude Code marked in a prompt: a photo symbol and "Image N", in the violet of the composer's chip.
+struct ImageChip: View {
+    let n: Int
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "photo")
+                .font(AuroraFont.ui(11.5, .semibold, relativeTo: .footnote))
+            Text(verbatim: "Image \(n)")
+                .font(AuroraFont.ui(13, .medium, relativeTo: .footnote))
+                .lineLimit(1)
+        }
+        .foregroundStyle(Aurora.violetLight)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 3)
+        .background(Capsule().fill(Aurora.violet.opacity(0.14)))
+        .overlay(Capsule().strokeBorder(Aurora.violet.opacity(0.34), lineWidth: 1))
+    }
+}
+
+/// Its children in rows, left to right, wrapping when the width runs out.
+struct FlowRow: SwiftUI.Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = arrange(subviews, width: proposal.width ?? .infinity)
+        let width = rows.map { $0.width }.max() ?? 0
+        let height = rows.reduce(0) { $0 + $1.height } + spacing * CGFloat(max(rows.count - 1, 0))
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in arrange(subviews, width: bounds.width) {
+            var x = bounds.minX
+            for index in row.items {
+                let size = subviews[index].sizeThatFits(.unspecified)
+                subviews[index].place(at: CGPoint(x: x, y: y + (row.height - size.height) / 2),
+                                      proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += row.height + spacing
+        }
+    }
+
+    private func arrange(_ subviews: Subviews, width: CGFloat) -> [(items: [Int], width: CGFloat, height: CGFloat)] {
+        var rows: [(items: [Int], width: CGFloat, height: CGFloat)] = []
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(.unspecified)
+            if let last = rows.last, last.width + spacing + size.width <= width {
+                rows[rows.count - 1] = (last.items + [index], last.width + spacing + size.width,
+                                        max(last.height, size.height))
+            } else {
+                rows.append(([index], size.width, size.height))
+            }
+        }
+        return rows
+    }
+}
+
+/// A prompt on its way: its images as small thumbnails, each dim until it is on the computer (a spinner on the one
+/// going), then the bubble, fainter, with a spinner under it until the computer has typed it, then "Sent" until the
+/// transcript has it.
 struct PendingBubble: View {
     let prompt: PendingPrompt
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 5) {
+            if !prompt.images.isEmpty {
+                PendingImages(prompt: prompt, side: 48)
+            }
             PromptBubble(text: prompt.text)
                 .opacity(0.6)
             Group {
@@ -221,6 +321,28 @@ struct PendingBubble: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(pendingLabel(prompt))
         .accessibilityIdentifier("pending-prompt")
+    }
+}
+
+/// A pending prompt's images in a row: the ones on the computer as they are, the others faint, the one going with a
+/// spinner over it.
+struct PendingImages: View {
+    let prompt: PendingPrompt
+    let side: CGFloat
+    @Environment(\.motionReduced) private var reduced
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(Array(prompt.images.enumerated()), id: \.element.id) { index, image in
+                let there = index < prompt.uploaded || prompt.state != .sending
+                ThumbnailTile(image: image, side: side, radius: Aurora.radiusInset)
+                    .opacity(there ? 0.85 : 0.4)
+                    .overlay {
+                        if !there, index == prompt.uploaded { BrandSpinner(size: 14, lineWidth: 1.5) }
+                    }
+            }
+        }
+        .animation(reduced ? nil : Aurora.medium, value: prompt.uploaded)
     }
 }
 

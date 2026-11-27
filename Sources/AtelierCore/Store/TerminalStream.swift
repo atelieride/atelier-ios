@@ -54,6 +54,9 @@ public final class TerminalStream: Identifiable {
     /// know the terminal's size: until this device sends a size, or the host names one other than this device's.
     @ObservationIgnored private var askedSize: TerminalSize?
     @ObservationIgnored private(set) var everAttached = false
+    /// Pastes of images under way (`holdTyping`): what is typed meanwhile waits, so it lands after their paths.
+    @ObservationIgnored private var typingHolds = 0
+    @ObservationIgnored private var heldInput: [String] = []
 
     /// Whether the view asked to attach fitted: to see the terminal at the computer's size, without resizing it until
     /// the person types. The connection decides whether the computer is told so; the newest `openTerminal` sets it.
@@ -132,6 +135,11 @@ public final class TerminalStream: Identifiable {
     /// its program.
     public func send(_ text: String) {
         guard phase == .live || phase == .attaching, let connection, let viewSize else { return }
+        // Typing waits for an image on its way; the terminal's own answers type nothing and go.
+        if typingHolds > 0, !TerminalReply.only(text) {
+            heldInput.append(text)
+            return
+        }
         if TerminalReply.only(text) {
             if onlyLooks { return }
         } else {
@@ -139,6 +147,43 @@ public final class TerminalStream: Identifiable {
             if !ownsSize { takeOwnership(viewSize) }
         }
         for message in DeviceMessage.input(id: id, text: text) { connection.send(message) }
+    }
+
+    /// Pastes an image as Atelier's own Paste does (protocol §6.2 `image`, then `paste`): the computer keeps the
+    /// image in a file and types its path. Sending the image types nothing; the paste is typing, so it takes the size
+    /// as a text paste does (§6.3), the view's size told first unless the computer has it.
+    public func pasteImage(_ image: OutgoingImage) async throws {
+        guard phase == .live || phase == .attaching, let connection else { throw RequestError.notConnected }
+        holdTyping()
+        defer { releaseTyping() }
+        let reference = try await connection.uploadImage(image, for: id)
+        guard phase == .live || phase == .attaching, let viewSize else { throw RequestError.connectionLost }
+        if givenSize != viewSize { sendResize(viewSize) }
+        if !ownsSize { takeOwnership(viewSize) }
+        do {
+            try await connection.paste(reference, into: id)
+        } catch RequestError.host(.invalid, let message) where message == ConversationStream.imageGone {
+            // The computer let it go: sent again once, quietly.
+            connection.releaseImages([image], in: id)
+            try await connection.paste(try await connection.uploadImage(image, for: id), into: id)
+        }
+        // A paste typed uses its image up.
+        connection.releaseImages([image], in: id)
+    }
+
+    /// Typing waits from here until `releaseTyping`: a paste of several images holds it from the first image being
+    /// read until the last one's path is typed (or one didn't go). Holds nest.
+    public func holdTyping() {
+        typingHolds += 1
+    }
+
+    /// What was typed meanwhile goes once the last hold is let go.
+    public func releaseTyping() {
+        typingHolds = max(0, typingHolds - 1)
+        guard typingHolds == 0 else { return }
+        let held = heldInput
+        heldInput = []
+        held.forEach(send)
     }
 
     /// "Fit to iPhone": take the size back from the window that owns it.

@@ -720,6 +720,8 @@ final class FakeChat {
     var reading: Int?
     /// Prompts said while Claude works: it takes them in order once done, as Claude Code does.
     var queued: [String] = []
+    /// Claude Code's counter of the images pasted into this conversation's prompt: each shows as `[Image #N]`.
+    var imagesPasted = 0
 
     init(key: String, entries: [Entry], pending: Bool = false, dialog: FakeDialog? = nil, readTarget: String) {
         self.key = key
@@ -727,6 +729,17 @@ final class FakeChat {
         self.pending = pending
         self.dialog = dialog
         self.readTarget = readTarget
+    }
+
+    /// A prompt as Claude Code's transcript writes it once `count` images were pasted before its words: a marker per
+    /// image, numbered on from the conversation's last, then the words after a space.
+    func promptText(_ text: String, images count: Int) -> String {
+        var markers: [String] = []
+        for _ in 0..<count {
+            imagesPasted += 1
+            markers.append("[Image #\(imagesPasted)]")
+        }
+        return (markers + (text.isEmpty ? [] : [text])).joined(separator: " ")
     }
 
     /// The newest page, or the page just older than entry `before`; `start` when it holds entry 1.
@@ -792,7 +805,8 @@ extension FakeHost {
         case "follow":
             follow(session, chat, before: message["before"] as? Int, rid: rid, link: link)
         case "say":
-            say(session, chat, text: message["text"] as? String ?? "", rid: rid, link: link)
+            say(session, chat, text: message["text"] as? String ?? "", images: message["images"] as? [String] ?? [],
+                rid: rid, link: link)
         case "stop":
             interrupt(session, chat, rid: rid, link: link)
         case "escape":
@@ -893,10 +907,20 @@ extension FakeHost {
 
     // MARK: Prompts
 
-    private func say(_ session: Session, _ chat: FakeChat, text raw: String, rid: Int, link: FakeHostLink) {
+    /// A prompt, with the images it names pasted before its words: the transcript writes them as Claude Code's
+    /// `[Image #N]` markers. The images are let go once the prompt went.
+    private func say(_ session: Session, _ chat: FakeChat, text raw: String, images references: [String], rid: Int,
+                     link: FakeHostLink) {
         let text = DeviceMessage.sayText(raw)
-        guard !text.isEmpty, text.utf8.count <= DeviceMessage.sayLimitBytes else {
+        guard !text.isEmpty || !references.isEmpty, text.utf8.count <= DeviceMessage.sayLimitBytes,
+              references.count <= ImagePreparation.perMessage else {
             return refuse(rid, "invalid", "A prompt takes 1 to \(DeviceMessage.sayLimitBytes) bytes.", link)
+        }
+        if !references.isEmpty {
+            guard options.images else { return refuse(rid, "invalid", Self.notUnderstood, link) }
+            guard heldImages(references, for: session.id, link: link) != nil else {
+                return refuse(rid, "invalid", Self.imageGone, link)
+            }
         }
         // A wait, a dialog or a menu is in front of Claude's prompt.
         guard session.state != .waiting, chat.dialog == nil else { return refuse(rid, "busy", Self.answerFirst, link) }
@@ -906,11 +930,13 @@ extension FakeHost {
             askMeanwhile(session.id, chat)
             return refuse(rid, "busy", Self.askedMeanwhile, link)
         }
+        for reference in references { link.images[reference] = nil }
+        let prompt = chat.promptText(text, images: references.count)
         ok(rid, link)
         if working {
-            chat.queued.append(text)
+            chat.queued.append(prompt)
         } else {
-            take(text, in: session.id, chat)
+            take(prompt, in: session.id, chat)
         }
     }
 

@@ -66,6 +66,7 @@ struct SessionScreen: View {
     @State private var viewState = ConversationViewState()
     @State private var draft = ""
     @State private var refusal: Composer.Refusal?
+    @State private var images = ComposerImages()
     /// This screen, among the session screens on screen: the list is back only once it has gone.
     @State private var screen = UUID()
 
@@ -128,7 +129,7 @@ struct SessionScreen: View {
         } else if route == .conversation, let stream, let session {
             ConversationScreen(connection: connection, stream: stream, session: session,
                                defaults: model.environment.defaults, viewState: viewState, draft: $draft,
-                               refusal: $refusal)
+                               refusal: $refusal, images: images)
         } else {
             pending
         }

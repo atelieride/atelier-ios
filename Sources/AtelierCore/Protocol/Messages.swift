@@ -16,7 +16,8 @@ public enum HostMessage: Sendable, Equatable {
     case output(id: String, data: String)
     case size(id: String, cols: Int, rows: Int)
     case exit(id: String)
-    case ok(rid: Int)
+    /// `image`: the reference to an image the computer now keeps, answering `image` (protocol §6.2).
+    case ok(rid: Int, image: String? = nil)
     case created(rid: Int, id: String)
     /// `rid` is absent when the failed message had none (input to a terminal that isn't attached).
     case error(rid: Int?, code: ErrorCode, message: String)
@@ -79,7 +80,7 @@ public enum HostMessage: Sendable, Equatable {
 extension HostMessage: Decodable {
     private enum Key: String, CodingKey {
         case t, host, room, reason, projects, sessions, resumables, project, layout, accounts, id, cols, rows, data,
-             rid, code, message, features
+             rid, code, message, features, image
     }
 
     public init(from decoder: any Decoder) throws {
@@ -116,7 +117,8 @@ extension HostMessage: Decodable {
         case "exit":
             self = .exit(id: try c.decode(String.self, forKey: .id))
         case "ok":
-            self = .ok(rid: try c.decode(Int.self, forKey: .rid))
+            self = .ok(rid: try c.decode(Int.self, forKey: .rid),
+                       image: try? c.decodeIfPresent(String.self, forKey: .image))
         case "created":
             self = .created(rid: try c.decode(Int.self, forKey: .rid), id: try c.decode(String.self, forKey: .id))
         case "error":
@@ -172,8 +174,9 @@ public enum DeviceMessage: Sendable, Equatable {
     /// Receive a Claude session's conversation; `before` asks for the page older than that entry.
     case follow(rid: Int, id: String, before: Int? = nil)
     case unfollow(id: String)
-    /// Types a prompt into Claude's prompt on the computer and sends it.
-    case say(rid: Int, id: String, text: String)
+    /// Types a prompt into Claude's prompt on the computer and sends it; `images` are references from `image`
+    /// answers, pasted before the text in this order.
+    case say(rid: Int, id: String, text: String, images: [String] = [])
     /// Interrupts Claude (Esc) while it works.
     case stop(rid: Int, id: String)
     /// Closes the menu at the bottom of the session's screen.
@@ -182,6 +185,10 @@ public enum DeviceMessage: Sendable, Equatable {
     case readDialog(rid: Int, id: String)
     /// Chooses option `n` of the dialog shown under `ask`; `label` guards against a dialog that changed.
     case choose(rid: Int, id: String, ask: String, n: Int, label: String, text: String? = nil)
+    /// Hands the computer an image for a terminal, for a `say` or a `paste` of it: `data` is its bytes in base64url.
+    case image(rid: Int, id: String, kind: ImageKind, data: String)
+    /// Pastes an image the computer keeps into an attached terminal, as Atelier's own Paste does.
+    case paste(rid: Int, id: String, image: String)
 
     /// The longest name `rename`, `renamePlace`, `workspace` and `activity` take. Counted in UTF-16 code units, as the
     /// host's JavaScript counts a string's length, so a name the host accepts is never cut there.
@@ -260,6 +267,8 @@ public enum DeviceMessage: Sendable, Equatable {
         case .escape: "escape"
         case .readDialog: "dialog"
         case .choose: "choose"
+        case .image: "image"
+        case .paste: "paste"
         }
     }
 }
@@ -298,7 +307,7 @@ public struct PushRegistration: Sendable, Hashable {
 extension DeviceMessage: Encodable {
     private enum Key: String, CodingKey {
         case t, rid, id, cols, rows, data, project, kind, place, account, wait, choice, name, token, env, key, workspace,
-             sessions, fit, before, text, ask, n, label
+             sessions, fit, before, text, ask, n, label, images, image, type
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -387,10 +396,12 @@ extension DeviceMessage: Encodable {
             try c.encodeIfPresent(before, forKey: .before)
         case .unfollow(let id):
             try c.encode(id, forKey: .id)
-        case .say(let rid, let id, let text):
+        case .say(let rid, let id, let text, let images):
             try c.encode(rid, forKey: .rid)
             try c.encode(id, forKey: .id)
             try c.encode(text, forKey: .text)
+            // Left out without images: the `say` an Atelier from before images knows.
+            if !images.isEmpty { try c.encode(images, forKey: .images) }
         case .stop(let rid, let id), .escape(let rid, let id), .readDialog(let rid, let id):
             try c.encode(rid, forKey: .rid)
             try c.encode(id, forKey: .id)
@@ -401,6 +412,15 @@ extension DeviceMessage: Encodable {
             try c.encode(n, forKey: .n)
             try c.encode(label, forKey: .label)
             try c.encodeIfPresent(text, forKey: .text)
+        case .image(let rid, let id, let kind, let data):
+            try c.encode(rid, forKey: .rid)
+            try c.encode(id, forKey: .id)
+            try c.encode(kind, forKey: .type)
+            try c.encode(data, forKey: .data)
+        case .paste(let rid, let id, let image):
+            try c.encode(rid, forKey: .rid)
+            try c.encode(id, forKey: .id)
+            try c.encode(image, forKey: .image)
         }
     }
 }

@@ -26,6 +26,9 @@ struct AtelierApp: App {
         // Before the first frame: the launch's timeline is scaled from it.
         Motion.scale = options.motionScale
         AtelierTerminalView.steadyCaret = options.steadyCaret
+        ImageClipboard.fixtures = options.fakeClipboardImages
+        PhotoPicks.fixtures = options.fakePhotoPicks
+        ComposerTextView.exposesPlaceholder = options.exposeMotion
         #if DEBUG
         // The gallery draws without a model: it wears the fake "Mac"'s theme itself.
         if options.widgetGallery, let theme = options.fakeHostTheme {

@@ -85,6 +85,9 @@ public final class FakeHost {
         /// The network drops while the first older page asked for is on its way: the page never comes, the link ends
         /// as a lost connection does, and the phone connects again by itself.
         public var dropOnOlderPage = false
+        /// The computer's Atelier takes images from the phone (`image`, `paste`, `say` with `images`). Off, it is
+        /// older than them: `image` and `paste` are answered "This message is not one Atelier understands.".
+        public var images = true
         public init() {}
 
         public enum Script: String, Sendable {
@@ -177,9 +180,11 @@ public final class FakeHost {
     /// The wait the "Mac" really has for a session whose row hasn't caught up with it yet.
     private var currentWaits: [String: String]
     private let noPlainYes: Set<String>
-    private var terminals: [String: FakeTerminal] = [:]
+    var terminals: [String: FakeTerminal] = [:]
     private var links: [WeakLink] = []
     private var nextSession = 100
+    /// Counts the images the phone handed over, for their references and file names.
+    var nextImage = 0
     private var nextPlace = 100
     /// The script plays once, from the first `state` any link sends.
     private var scriptStarted = false
@@ -387,6 +392,11 @@ public final class FakeHost {
         // The terminal's own answers to its program (a focus report…) are counted apart from the person's input.
         let answers = type == "input" && TerminalReply.only(message["data"] as? String ?? "")
         log.record(answers ? "answer" : type)
+        if Self.schemaProblem(message) != nil {
+            var refusal: [String: Any] = ["t": "error", "code": "invalid", "message": Self.notUnderstood]
+            refusal["rid"] = rid
+            return link.deliver(Self.json(refusal))
+        }
         switch type {
         case "attach":
             guard let rid, let cols = message["cols"] as? Int, let rows = message["rows"] as? Int else { return }
@@ -496,6 +506,12 @@ public final class FakeHost {
             broadcastState()
         case "follow", "unfollow", "say", "stop", "escape", "dialog", "choose":
             receiveConversation(type, message, id: id, rid: rid, link: link)
+        case "image":
+            guard let rid else { return }
+            receiveImage(message, id: id, rid: rid, link: link)
+        case "paste":
+            guard let rid else { return }
+            paste(message["image"] as? String, into: id, rid: rid, link: link)
         default:
             break
         }
@@ -961,9 +977,9 @@ extension Session {
 public final class FakeHostLog {
     public private(set) var counts: [String: Int] = [:]
 
-    /// "attach N · input N · answer N · resize N · follow N · say N · choose N · unfollow N".
+    /// "attach N · input N · answer N · resize N · follow N · say N · choose N · unfollow N · image N · paste N".
     public var summary: String {
-        ["attach", "input", "answer", "resize", "follow", "say", "choose", "unfollow"]
+        ["attach", "input", "answer", "resize", "follow", "say", "choose", "unfollow", "image", "paste"]
             .map { "\($0) \(counts[$0] ?? 0)" }
             .joined(separator: " · ")
     }
@@ -987,6 +1003,10 @@ public final class FakeHostLink: HostLink {
     var following: Set<String> = []
     /// The device's size for each terminal attached fitted, taken on its first keystroke.
     var fitted: [String: TerminalSize] = [:]
+    /// The images the device handed this channel and the computer still holds, by reference.
+    var images: [String: FakeImage] = [:]
+    /// When each image came and how large it was, for the per-minute limits.
+    var imageTimes: [(at: Date, bytes: Int)] = []
 
     public nonisolated init(request: HostLinkRequest, host: FakeHost) {
         self.request = request

@@ -14,6 +14,11 @@ public struct PendingPrompt: Sendable, Hashable, Identifiable {
 
     public let id: UUID
     public let text: String
+    /// The images sent with it, in order, pasted before its words: their thumbnails only (the bytes stay with the
+    /// `say` that sends them).
+    public let images: [OutgoingImage]
+    /// How many of them the computer has so far: they go one at a time before the prompt is typed.
+    public internal(set) var uploaded = 0
     public internal(set) var state: State
     /// A slash command: Claude may answer with a screen of its own rather than a reply.
     public let isCommand: Bool
@@ -21,14 +26,17 @@ public struct PendingPrompt: Sendable, Hashable, Identifiable {
     public let saidAt: Double
     /// Claude wasn't working when it was said: this prompt starts its work.
     public let startsWork: Bool
+    /// Its `say` is on its way (its images went first): only then can an entry be its.
+    var posted = false
     /// The last entry `n` shown when it was said (0: none): only a prompt entry after it can be this prompt's. Nil
     /// for one still on its way when another conversation replaced the one shown: only its own words confirm it.
     var after: Int?
 
-    init(text: String, isCommand: Bool, after: Int?, saidAt: Double = Date().timeIntervalSince1970 * 1000,
-         startsWork: Bool = false) {
+    init(text: String, images: [OutgoingImage] = [], isCommand: Bool, after: Int?,
+         saidAt: Double = Date().timeIntervalSince1970 * 1000, startsWork: Bool = false) {
         self.id = UUID()
         self.text = text
+        self.images = images
         self.state = .sending
         self.isCommand = isCommand
         self.saidAt = saidAt
@@ -52,6 +60,14 @@ public enum SayError: Error, Equatable, Sendable {
     case refused(String)
     /// The text waits unsent in Claude's prompt on the computer, with the computer's words about why.
     case leftInClaudesPrompt(String)
+    /// More images than a message carries (`ImagePreparation.perMessage`).
+    case tooManyImages
+    /// An image didn't reach the computer, with what to say about it: nothing was typed, and the text and the images
+    /// stay with the user.
+    case imagesNotSent(String)
+    /// The computer no longer has images whose last prompt went unanswered (timed out, the link lost): that prompt
+    /// went, so this one isn't typed again.
+    case mayHaveReached
 }
 
 /// One Claude session's conversation as this device follows it (protocol §6.6): the newest page, older pages on
@@ -104,6 +120,12 @@ public final class ConversationStream: Identifiable {
     public private(set) var leftOnComputer: String?
     /// Entries that already confirmed a pending prompt: a change to one of them confirms no other.
     @ObservationIgnored private var confirming: Set<Int> = []
+    /// The prompts said here whose `say` isn't on its way yet, in the order they were sent: each goes once the one
+    /// before it has (images upload side by side; the prompts are typed in order).
+    @ObservationIgnored private var sayQueue: [UUID] = []
+    @ObservationIgnored private var turnWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+    /// Images whose last prompt went unanswered (timed out, the link lost): it may have been typed.
+    @ObservationIgnored private(set) var unsureImages: Set<UUID> = []
 
     static let leftMeanwhile = "Claude asked something meanwhile. Check the terminal."
 
@@ -151,21 +173,59 @@ public final class ConversationStream: Identifiable {
         connection?.followIfPossible(self)
     }
 
-    /// Sends a prompt. It shows at once as pending and is confirmed by its entry in the transcript.
-    public func say(_ text: String) async throws {
+    /// Sends a prompt, with `images` pasted before its words (they alone make a prompt too). It shows at once as
+    /// pending and is confirmed by its entry in the transcript. The images go to the computer first, one at a time;
+    /// one that doesn't get there stops the prompt before anything is typed.
+    public func say(_ text: String, images: [OutgoingImage] = []) async throws {
         let text = DeviceMessage.sayText(text)
-        guard !text.isEmpty else { throw SayError.empty }
+        guard !text.isEmpty || !images.isEmpty else { throw SayError.empty }
         guard text.utf8.count <= DeviceMessage.sayLimitBytes else { throw SayError.tooLong }
+        guard images.count <= ImagePreparation.perMessage else { throw SayError.tooManyImages }
         guard let connection else { throw RequestError.notConnected }
         leftOnComputer = nil
-        let pending = PendingPrompt(text: text, isCommand: text.hasPrefix("/"), after: entries.last?.n ?? 0,
-                                    startsWork: !claudeWorks)
+        // Pasted images come first: Claude Code reads no slash command after them.
+        let pending = PendingPrompt(text: text, images: images.map(\.thumbnailOnly),
+                                    isCommand: images.isEmpty && text.hasPrefix("/"),
+                                    after: entries.last?.n ?? 0, startsWork: !claudeWorks)
         pendingPrompts.append(pending)
+        sayQueue.append(pending.id)
+        defer { leaveTurn(pending.id) }
+        // A prompt with images keeps its turn until it is answered: it may have to send them again first.
+        let posted = { [weak self] () -> Void in self?.posted(pending.id, leavesTurn: images.isEmpty) }
         do {
-            try await connection.say(id, text: text)
+            do {
+                let references = try await upload(images, for: pending.id, on: connection)
+                await takeTurn(pending.id)
+                try await connection.say(id, text: text, images: references, posted: posted)
+            } catch RequestError.host(.invalid, let message) where !images.isEmpty && message == Self.imageGone {
+                if images.contains(where: { unsureImages.contains($0.id) }) {
+                    // The prompt that last named them went unanswered, and the computer has used them up since: it
+                    // was typed. Not again without the person seeing it; a Send after this uploads them afresh.
+                    connection.releaseImages(images, in: id)
+                    images.forEach { unsureImages.remove($0.id) }
+                    throw SayError.mayHaveReached
+                }
+                // The computer let them go (their ten minutes passed, it started again): sent again once, quietly. Not
+                // on its way meanwhile: no entry is this prompt's yet.
+                connection.releaseImages(images, in: id)
+                setPosted(false, pending.id)
+                let references = try await upload(images, for: pending.id, on: connection)
+                try await connection.say(id, text: text, images: references, posted: posted)
+            }
+            // A prompt that went uses its images up.
+            connection.releaseImages(images, in: id)
+            images.forEach { unsureImages.remove($0.id) }
+        } catch let error as SayError {
+            pendingPrompts.removeAll { $0.id == pending.id }
+            throw error
         } catch let error as RequestError {
             pendingPrompts.removeAll { $0.id == pending.id }
-            if case .host(let code, let message) = error, code == .busy || code == .failed {
+            // Unanswered on a link still up: its references live on, and the computer's word on them tells. A link
+            // lost takes them along, and the composer's line says the prompt may have gone.
+            if error == .timedOut { unsureImages.formUnion(images.map(\.id)) }
+            // With images, a reference the computer no longer has is the prompt's to say too.
+            if case .host(let code, let message) = error,
+               code == .busy || code == .failed || (code == .invalid && !images.isEmpty) {
                 if message == Self.leftMeanwhile {
                     leftOnComputer = message
                     dialog.askedMeanwhile()
@@ -182,6 +242,52 @@ public final class ConversationStream: Identifiable {
         }
         // A slash command may open a screen of its own (a menu) rather than get a reply.
         if pending.isCommand { dialog.commandSent() }
+    }
+
+    static let imageGone = "The image isn't on the computer any more. Send it again."
+
+    /// Waits until every prompt sent before this one has its `say` on its way.
+    private func takeTurn(_ pending: UUID) async {
+        while let first = sayQueue.first, first != pending {
+            await withCheckedContinuation { turnWaiters[pending] = $0 }
+        }
+    }
+
+    /// This prompt's `say` is on its way, or it won't be: the next one may go. On the main actor the next resumes
+    /// only once this one suspends, after its message was posted.
+    private func leaveTurn(_ pending: UUID) {
+        guard let index = sayQueue.firstIndex(of: pending) else { return }
+        sayQueue.remove(at: index)
+        if let next = sayQueue.first, let waiter = turnWaiters.removeValue(forKey: next) { waiter.resume() }
+    }
+
+    private func posted(_ pending: UUID, leavesTurn: Bool) {
+        setPosted(true, pending)
+        if leavesTurn { leaveTurn(pending) }
+    }
+
+    private func setPosted(_ posted: Bool, _ pending: UUID) {
+        if let index = pendingPrompts.firstIndex(where: { $0.id == pending }) { pendingPrompts[index].posted = posted }
+    }
+
+    /// A prompt's images to the computer, one at a time, its bubble counting them; one that doesn't get there stops
+    /// the prompt before anything is typed. References this channel has already, unused, are taken again.
+    private func upload(_ images: [OutgoingImage], for pending: UUID, on connection: ComputerConnection) async throws
+        -> [String] {
+        setUploaded(0, of: pending)
+        do {
+            return try await connection.uploadImages(images, for: id) { [weak self] count in
+                self?.setUploaded(count, of: pending)
+            }
+        } catch {
+            throw SayError.imagesNotSent(ImageUpload.problem(error))
+        }
+    }
+
+    private func setUploaded(_ count: Int, of pending: UUID) {
+        guard let index = pendingPrompts.firstIndex(where: { $0.id == pending }),
+              pendingPrompts[index].uploaded != count else { return }
+        pendingPrompts[index].uploaded = count
     }
 
     /// Interrupts Claude while it works.
@@ -342,11 +448,14 @@ public final class ConversationStream: Identifiable {
         missingCheck?.cancel()
         missingCheck = nil
         if phase == .loading || phase == .live { phase = .waiting }
+        // The channel's references are gone with it.
+        unsureImages = []
         dialog.connectionLost()
     }
 
     func closed() {
         connection = nil
+        unsureImages = []
         hearsChats = false
         loadingOlder = false
         missingCheck?.cancel()
@@ -416,22 +525,28 @@ public final class ConversationStream: Identifiable {
     }
 
     /// A prompt entry newer than the last entry shown when a prompt was said is that prompt's: the one with its words
-    /// first (one Claude finished without too, its entry late); else the oldest still on its way, whatever its words
-    /// (the computer redacted a secret, or cut a long prompt short), with every other whose words are in the entry
-    /// (Claude Code joined prompts queued while it worked).
+    /// and as many images (Claude Code's `[Image #N]` markers, left out of the words) first (one Claude finished
+    /// without too, its entry late); else the oldest still on its way, whatever its words (the computer redacted a
+    /// secret, or cut a long prompt short), with every other whose words are in the entry (Claude Code joined prompts
+    /// queued while it worked; never one with images, which the computer sends on its own).
     private func confirmPending(by incoming: [Entry]) {
         guard !pendingPrompts.isEmpty else { return }
         for entry in incoming {
             guard case .prompt(let text) = entry.body, !confirming.contains(entry.n) else { continue }
-            let words = Self.normalized(text)
+            let (words, images) = PromptText.withoutImages(text)
+            // A prompt whose `say` hasn't gone (its images still uploading) has no entry yet.
             if let index = pendingPrompts.firstIndex(where: {
-                Self.normalized($0.text) == words && $0.precedes(entry.n, anyWords: false)
+                $0.posted && Self.normalized($0.text) == words && $0.images.count == images
+                    && $0.precedes(entry.n, anyWords: false)
             }) {
                 pendingPrompts.remove(at: index)
             } else {
-                let waiting = pendingPrompts.filter { $0.state != .missing && $0.precedes(entry.n, anyWords: true) }
+                let waiting = pendingPrompts.filter {
+                    $0.posted && $0.state != .missing && $0.precedes(entry.n, anyWords: true)
+                }
                 guard let oldest = waiting.first else { continue }
-                let joined = waiting.dropFirst().filter { words.contains(Self.normalized($0.text)) }.map(\.id)
+                let joined = waiting.dropFirst()
+                    .filter { $0.images.isEmpty && words.contains(Self.normalized($0.text)) }.map(\.id)
                 pendingPrompts.removeAll { $0.id == oldest.id || joined.contains($0.id) }
             }
             confirming.insert(entry.n)

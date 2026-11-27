@@ -83,6 +83,8 @@ struct ConversationScreen: View {
     @Binding var draft: String
     /// Why the last send or Stop didn't go.
     @Binding var refusal: Composer.Refusal?
+    /// The images the composer holds for the next prompt.
+    let images: ComposerImages
     /// The screen's height, its bars included: a card at the bottom takes at most 60 % of it.
     @State private var screenHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -90,7 +92,8 @@ struct ConversationScreen: View {
     @AppStorage private var style: ConversationStyle
 
     init(connection: ComputerConnection, stream: ConversationStream, session: Session, defaults: UserDefaults,
-         viewState: ConversationViewState, draft: Binding<String>, refusal: Binding<Composer.Refusal?>) {
+         viewState: ConversationViewState, draft: Binding<String>, refusal: Binding<Composer.Refusal?>,
+         images: ComposerImages) {
         self.connection = connection
         self.stream = stream
         self.session = session
@@ -98,6 +101,7 @@ struct ConversationScreen: View {
         self.viewState = viewState
         _draft = draft
         _refusal = refusal
+        self.images = images
         _style = ConversationStyle.storage(in: defaults)
     }
 
@@ -277,34 +281,41 @@ struct ConversationScreen: View {
 
     private var composer: some View {
         let field = stream.dialog.field
-        return Composer(text: $draft,
+        return Composer(text: $draft, images: images,
                         placeholder: Composer.placeholder(computer: connection.computer.name, online: online,
                                                           listed: listed, field: field),
                         field: field, working: listed && session.state == .running, enabled: online && listed,
-                        problem: Composer.problem(text: draft, answering: field != nil, refusal: refusal),
+                        problem: Composer.problem(text: draft, answering: field != nil, refusal: refusal,
+                                                  images: images.ids, imagesProblem: images.problem),
                         send: send, stop: stopClaude, cancelField: { stream.dialog.disarm() })
     }
 
-    /// Sends the composer's text: to the option armed from the card, else as a prompt. The field clears at once and
-    /// the list goes down to it; what didn't go comes back, unless it waits in Claude's prompt on the computer.
+    /// Sends the composer's text: to the option armed from the card, else as a prompt with the composer's images. The
+    /// composer clears at once and the list goes down to the prompt, its images uploading in its bubble; what didn't
+    /// go comes back, unless it waits in Claude's prompt on the computer.
     private func send() {
         let text = draft
         let answering = stream.dialog.field != nil
-        guard Composer.canSend(text, answering: answering, enabled: online && listed) else { return }
+        guard Composer.canSend(text, answering: answering, enabled: online && listed,
+                               images: answering ? 0 : images.items.count,
+                               preparing: !answering && images.preparing) else { return }
         draft = ""
+        let sent = answering ? [] : images.take()
         refusal = nil
         stream.dismissLeftOnComputer()
         scrollRequest += 1
         Task {
             do {
-                if answering { try await stream.dialog.send(text) } else { try await stream.say(text) }
+                if answering { try await stream.dialog.send(text) } else { try await stream.say(text, images: sent) }
             } catch {
                 // A refusal of the answer is said once: on the card, when it says it.
                 let outcome = Composer.outcome(error, answering: answering, cardSays: stream.dialog.problem != nil)
                 guard case .giveBack(let problem) = outcome else { return }
                 // What was typed meanwhile stays, after the text given back.
                 draft = draft.isEmpty ? text : text + "\n" + draft
-                refusal = problem.map { Composer.Refusal(message: $0, text: draft) }
+                images.giveBack(sent)
+                let held = answering ? [] : images.ids
+                refusal = problem.map { Composer.Refusal(message: $0, text: draft, images: held) }
             }
         }
     }

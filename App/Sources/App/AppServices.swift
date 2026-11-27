@@ -25,6 +25,12 @@ import UIKit
 ///   -FakeHostActivitiesOff YES  the fake computer has Activities inside workspaces off
 ///   -FakeHostOldAtelier YES     the fake computer's Atelier predates conversations: Claude sessions open as their
 ///                               terminal, with a line saying so
+///   -FakeHostPredatesImages YES   the fake computer's Atelier predates images from the phone: it refuses `image` and
+///                               `paste` as messages it doesn't understand
+///   -FakeClipboardImages <n>    a paste finds that many fixture images and no text, in place of the system
+///                               pasteboard (UI tests never touch the real one, which a simulator can share with the Mac)
+///   -FakePhotoPicks <n>         the composer's "+" adds that many fixture images instead of opening the Photos picker
+///                               (it runs out of the app's process)
 ///   -FakeHostProbe YES          what the fake host received, by message type, as the label of `fake-host-probe`
 ///                               (a nearly transparent point over the app)
 ///   -FakeHostClaudeLag <ms>     how long the fake Claude works on a prompt, in milliseconds, instead of 900
@@ -100,6 +106,11 @@ struct LaunchOptions {
     /// never is. The UI tests pass it whenever a computer's look may ask for blinking.
     var steadyCaret = false
     var fakeHostOldAtelier = false
+    var fakeHostPredatesImages = false
+    /// The fixture images a paste finds instead of the system pasteboard's; nil reads the pasteboard.
+    var fakeClipboardImages: Int?
+    /// The fixture images "+" adds instead of opening the Photos picker; nil opens it.
+    var fakePhotoPicks: Int?
     var fakeHostProbe = false
     var fakeHostClaudeLag: Duration?
     var fakeHostPromptSignal: String?
@@ -168,6 +179,9 @@ struct LaunchOptions {
         options.fakeHostTerminalsDark = defaults.bool(forKey: "FakeHostTerminalsDark")
         options.steadyCaret = defaults.bool(forKey: "SteadyCaret")
         options.fakeHostOldAtelier = defaults.bool(forKey: "FakeHostOldAtelier")
+        options.fakeHostPredatesImages = defaults.bool(forKey: "FakeHostPredatesImages")
+        options.fakeClipboardImages = defaults.string(forKey: "FakeClipboardImages").flatMap(Int.init)
+        options.fakePhotoPicks = defaults.string(forKey: "FakePhotoPicks").flatMap(Int.init)
         options.fakeHostProbe = defaults.bool(forKey: "FakeHostProbe")
         if let milliseconds = defaults.string(forKey: "FakeHostClaudeLag").flatMap(Double.init) {
             options.fakeHostClaudeLag = .milliseconds(milliseconds)
@@ -316,6 +330,7 @@ enum AppServices {
         if let delay = options.fakeHostScriptDelay { hostOptions.scriptDelay = .milliseconds(delay) }
         hostOptions.scriptSignal = options.fakeHostScriptSignal
         hostOptions.conversations = !options.fakeHostOldAtelier
+        hostOptions.images = !options.fakeHostPredatesImages
         if let lag = options.fakeHostClaudeLag { hostOptions.claudeLag = lag }
         hostOptions.promptSignal = options.fakeHostPromptSignal
         hostOptions.dropOnOlderPage = options.fakeHostDropOnOlderPage

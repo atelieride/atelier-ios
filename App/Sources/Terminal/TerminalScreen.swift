@@ -1,5 +1,6 @@
 import AtelierCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// A session's terminal: SwiftTerm, the session's state and what it's doing above it, the keys an iPhone lacks, and
 /// "Fit to iPhone" while an Atelier window owns the size. On a phone the keys stay at the bottom, the keyboard's own
@@ -144,6 +145,7 @@ struct TerminalScreen: View {
                             .id(ObjectIdentifier(stream))
                         overlays(stream)
                     }
+                    .overlay(alignment: .top) { ImagePastePill(paste: controller.imagePaste) }
                     .enterRise(step: terminalStep, lead: lead, if: partsRise)
                 }
             }
@@ -389,9 +391,10 @@ private struct TerminalRail: View {
                 }
                 if !controller.keyboardShown {
                     GridRow {
-                        PasteButton(payloadType: String.self) { strings in
-                            let text = strings.joined(separator: "\n")
-                            Task { @MainActor in controller.paste(text) }
+                        // Text, or images, as the terminal's own Paste key takes them.
+                        PasteButton(supportedContentTypes: [.plainText, .text, .image]) { providers in
+                            nonisolated(unsafe) let providers = providers
+                            Task { @MainActor in controller.paste(providers: providers) }
                         }
                         .labelStyle(.iconOnly)
                         .buttonBorderShape(.circle)
@@ -744,6 +747,65 @@ private struct FitBar: View {
             guard !Task.isCancelled else { return }
             withAnimation(Aurora.medium) { asks = false }
         }
+    }
+}
+
+/// While an image pasted into the terminal goes to the computer, a pill over the terminal's top says so; one that
+/// didn't go says why, for a few seconds (and VoiceOver says it).
+private struct ImagePastePill: View {
+    let paste: TerminalController.ImagePaste?
+    @Environment(\.motionReduced) private var reduced
+
+    var body: some View {
+        ZStack {
+            if let paste {
+                pill(paste)
+                    .transition(reduced ? .opacity : .move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .padding(.top, 10)
+        .padding(.horizontal, 16)
+        .animation(reduced ? Motion.standard(120) : Aurora.medium, value: paste)
+        .onChange(of: paste) { _, now in
+            switch now {
+            case .failed(let message), .notice(let message):
+                UIAccessibility.post(notification: .announcement, argument: message)
+            case .sending, nil:
+                break
+            }
+        }
+    }
+
+    private func pill(_ paste: TerminalController.ImagePaste) -> some View {
+        HStack(spacing: 8) {
+            switch paste {
+            case .sending:
+                BrandSpinner(size: 13, lineWidth: 1.5)
+                Text("Pasting the image…")
+                    .foregroundStyle(Aurora.text)
+            case .failed(let message):
+                Image(systemName: "exclamationmark.circle.fill")
+                    .foregroundStyle(Aurora.error)
+                Text(message)
+                    .foregroundStyle(Aurora.textError)
+                    .fixedSize(horizontal: false, vertical: true)
+            case .notice(let message):
+                Image(systemName: "info.circle.fill")
+                    .foregroundStyle(Aurora.violetLight)
+                Text(message)
+                    .foregroundStyle(Aurora.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .font(AuroraFont.ui(13.5, .medium, relativeTo: .footnote))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(Capsule().fill(Aurora.bgFloat))
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(Aurora.lineStrong, lineWidth: 1))
+        .shadow(color: Aurora.shade(0.4), radius: 14, y: 6)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("terminal-image-paste")
     }
 }
 

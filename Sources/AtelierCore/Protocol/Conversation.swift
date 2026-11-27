@@ -377,23 +377,28 @@ extension DeviceMessage {
     /// The most the text of a `choose` carries, in UTF-8 bytes.
     public static let fieldLimitBytes = 4 * 1024
 
-    /// A prompt as the host takes it: trimmed, line endings as `\n`, control characters other than newline and tab
-    /// dropped.
+    /// A prompt as the host takes it: trimmed (a byte order mark too, as JavaScript's `trim` does), line endings and
+    /// the line and paragraph separators as `\n`, control characters other than newline and tab dropped. Atelier's
+    /// schema refuses the rest, and a refused message reads on the phone as one Atelier doesn't understand.
     public static func sayText(_ text: String) -> String {
         let normalized = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+            .replacingOccurrences(of: "\u{2028}", with: "\n").replacingOccurrences(of: "\u{2029}", with: "\n")
         let kept = String(String.UnicodeScalarView(normalized.unicodeScalars.filter {
             $0 == "\n" || $0 == "\t" || $0.properties.generalCategory != .control
         }))
-        return kept.trimmingCharacters(in: .whitespacesAndNewlines)
+        return kept.trimmingCharacters(in: trimmed)
     }
+
+    /// What JavaScript's `trim` takes off both ends: whitespace, line ends and the byte order mark.
+    private static let trimmed = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}"))
 
     /// The text of a `choose` as the host takes it: one line (newlines and tabs become spaces, other control
     /// characters are dropped), trimmed.
     public static func fieldText(_ text: String) -> String {
         let spaced = String(String.UnicodeScalarView(text.unicodeScalars.compactMap { scalar in
-            if scalar == "\n" || scalar == "\r" || scalar == "\t" { return " " }
+            if ["\n", "\r", "\t", "\u{2028}", "\u{2029}"].contains(scalar) { return " " }
             return scalar.properties.generalCategory == .control ? nil : scalar
         }))
-        return spaced.trimmingCharacters(in: .whitespacesAndNewlines)
+        return spaced.trimmingCharacters(in: trimmed)
     }
 }

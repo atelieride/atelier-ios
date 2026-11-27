@@ -1,11 +1,15 @@
 import AtelierCore
+import PhotosUI
 import SwiftUI
 
-/// The bottom of a Claude session's conversation: a field that grows with the text, Send, and Stop while Claude works.
-/// An option of the card that takes text (a field, or feedback with Tab to amend) arms it: a chip names the option, the
-/// placeholder says what to write, and Send answers that option with the text.
+/// The bottom of a Claude session's conversation: a field that grows with the text, Send, and Stop while Claude works;
+/// "+" for photos and the images pasted or picked as thumbnails above the field, which go with the text. An option of
+/// the card that takes text (a field, or feedback with Tab to amend) arms it: a chip names the option, the placeholder
+/// says what to write, and Send answers that option with the text alone (no "+", no images).
 struct Composer: View {
     @Binding var text: String
+    /// The images for the next prompt, kept by the session's screen.
+    let images: ComposerImages
     let placeholder: String
     /// The option the text answers, armed from the card; nil: Send types a prompt.
     let field: SessionDialog.Field?
@@ -18,17 +22,25 @@ struct Composer: View {
     let send: () -> Void
     let stop: () -> Void
     let cancelField: () -> Void
-    @FocusState private var focused: Bool
+    @State private var focused = false
+    /// The Photos picker is up, and what it picked.
+    @State private var picking = false
+    @State private var picked: [PhotosPickerItem] = []
     /// The field's least height and the round buttons' size, growing with the text size.
     @ScaledMetric(relativeTo: .body) private var control: CGFloat = 42
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.motionReduced) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     static let message = "Message Claude"
 
     var body: some View {
         let answering = field != nil
-        let buttons = Self.buttons(working: working, hasText: !Self.words(text, answering: answering).isEmpty)
-        let canSend = Self.canSend(text, answering: answering, enabled: enabled)
+        // Images go with prompts only.
+        let imageCount = answering ? 0 : images.items.count
+        let hasContent = !Self.words(text, answering: answering).isEmpty || imageCount > 0
+        let buttons = Self.buttons(working: working, hasText: hasContent)
+        let canSend = Self.canSend(text, answering: answering, enabled: enabled, images: imageCount,
+                                   preparing: !answering && images.preparing)
         VStack(alignment: .leading, spacing: 8) {
             if let problem {
                 problemLine(problem)
@@ -38,7 +50,21 @@ struct Composer: View {
                 chip(field)
                     .transition(.opacity)
             }
+            // At accessibility sizes "+" has a row of its own, with the thumbnails: beside the field and Send it would
+            // leave the field too narrow for a word.
+            let addAbove = !answering && typeSize.isAccessibilitySize
+            if imageCount > 0 || addAbove {
+                HStack(alignment: .center, spacing: 10) {
+                    if addAbove { addButton(side: min(control, 56)) }
+                    if imageCount > 0 { ComposerThumbnails(images: images) }
+                }
+                .transition(.opacity)
+            }
             HStack(alignment: .bottom, spacing: 8) {
+                if !answering, !addAbove {
+                    addButton(side: control)
+                        .transition(.opacity)
+                }
                 textField(answering: answering)
                 if buttons.stop {
                     stopButton
@@ -61,6 +87,15 @@ struct Composer: View {
         .animation(reduceMotion ? nil : Aurora.fast, value: buttons)
         .animation(reduceMotion ? nil : Aurora.fast, value: field)
         .animation(reduceMotion ? nil : Aurora.fast, value: problem)
+        // Reduced, the thumbnails' row only fades.
+        .animation(reduceMotion ? Motion.standard(120) : Aurora.medium, value: imageCount > 0)
+        .photosPicker(isPresented: $picking, selection: $picked, maxSelectionCount: max(images.remaining, 1),
+                      matching: .images, preferredItemEncoding: .current)
+        .onChange(of: picked) { _, chosen in
+            guard !chosen.isEmpty else { return }
+            images.add(chosen)
+            picked = []
+        }
         // An option armed from the card puts the cursor here, also when the composer comes back for it in the card's
         // place.
         .onChange(of: field) { _, armed in
@@ -74,14 +109,10 @@ struct Composer: View {
     }
 
     private func textField(answering: Bool) -> some View {
-        TextField(Self.message, text: $text, prompt: Text(placeholder).foregroundStyle(Aurora.text3), axis: .vertical)
-            .font(AuroraFont.ui(15.5, relativeTo: .body))
-            .foregroundStyle(Aurora.text)
-            .tint(Aurora.violetLight)
-            // An answer is one line on the computer.
-            .lineLimit(answering ? 1...1 : 1...6)
-            .focused($focused)
-            .disabled(!enabled)
+        // An answer is one line on the computer.
+        ComposerField(text: $text, focused: $focused, placeholder: placeholder, label: Self.message,
+                      answering: answering, enabled: enabled, pasteImages: { images.add($0) },
+                      palette: LiveLook.shared.look.palette)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: control, alignment: .leading)
@@ -101,7 +132,34 @@ struct Composer: View {
                         .onTapGesture { focused = true }
                 }
             }
-            .accessibilityIdentifier("composer-field")
+    }
+
+    /// "+": the Photos picker, for as many images as there is room for.
+    private func addButton(side: CGFloat) -> some View {
+        Button(action: addPhotos) {
+            Image(systemName: "plus")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Aurora.text2)
+                .frame(width: side, height: side)
+                .background(Circle().fill(Aurora.bg3))
+                .overlay(Circle().strokeBorder(Aurora.lineStrong, lineWidth: 1))
+                .contentShape(Circle())
+        }
+        .buttonStyle(RoundButtonStyle())
+        .disabled(!enabled || images.remaining == 0)
+        .accessibilityLabel("Add photos")
+        .accessibilityIdentifier("composer-add-image")
+    }
+
+    private func addPhotos() {
+        #if DEBUG
+        // UI tests: fixture images stand in for the picker, which runs out of the app's process.
+        if let count = PhotoPicks.fixtures {
+            images.add((0..<count).map { offset -> ComposerImages.Load in { FixtureImages.png(offset + 2) } })
+            return
+        }
+        #endif
+        picking = true
     }
 
     private func sendButton(_ canSend: Bool) -> some View {
@@ -250,10 +308,12 @@ extension Composer {
         case leftOnComputer
     }
 
-    /// Why a send or Stop didn't go, shown while the field still holds the text it was about.
+    /// Why a send or Stop didn't go, shown while the field still holds the text (and a prompt the images) it was
+    /// about.
     struct Refusal: Equatable {
         let message: String
         let text: String
+        var images: [UUID] = []
     }
 
     static let requestChanged = "The request changed. Look at it again before answering."
@@ -282,15 +342,21 @@ extension Composer {
         "Too long to send from here (\(answering ? 4 : 16) KB at most)."
     }
 
-    static func canSend(_ text: String, answering: Bool, enabled: Bool) -> Bool {
-        enabled && !words(text, answering: answering).isEmpty && !isTooLong(text, answering: answering)
+    /// `images`: how many go with a prompt; `preparing`: one of them isn't ready yet. An answer takes text alone.
+    static func canSend(_ text: String, answering: Bool, enabled: Bool, images: Int = 0, preparing: Bool = false)
+        -> Bool {
+        guard enabled, !isTooLong(text, answering: answering) else { return false }
+        if answering { return !words(text, answering: true).isEmpty }
+        return !preparing && (!words(text, answering: false).isEmpty || images > 0)
     }
 
-    /// The text past the limit says so; else a refusal, while the field holds what it gave back.
-    static func problem(text: String, answering: Bool, refusal: Refusal?) -> String? {
+    /// The text past the limit says so; else a refusal, while the composer holds what it gave back (a prompt's
+    /// images too); else, for a prompt, why an image didn't come in.
+    static func problem(text: String, answering: Bool, refusal: Refusal?, images: [UUID] = [],
+                        imagesProblem: String? = nil) -> String? {
         if isTooLong(text, answering: answering) { return tooLong(answering: answering) }
-        guard let refusal, refusal.text == text else { return nil }
-        return refusal.message
+        if let refusal, refusal.text == text, answering || refusal.images == images { return refusal.message }
+        return answering ? nil : imagesProblem
     }
 
     /// `computer`: its name. `listed`: the computer still lists the session.
@@ -311,8 +377,12 @@ extension Composer {
             return .giveBack(problem: nil)
         case SayError.tooLong:
             return .giveBack(problem: tooLong(answering: answering))
-        case SayError.refused(let message):
+        case SayError.refused(let message), SayError.imagesNotSent(let message):
             return .giveBack(problem: message)
+        case SayError.tooManyImages:
+            return .giveBack(problem: ComposerImages.tooMany)
+        case SayError.mayHaveReached:
+            return .giveBack(problem: mayHaveReached)
         case SessionDialog.SendError.notArmed:
             // The card changed before the text went: nothing took it.
             return .giveBack(problem: requestChanged)

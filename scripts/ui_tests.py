@@ -41,6 +41,7 @@ TERMINAL_TESTS = (
     "MotionUITests/Terminal|BarsDot|SwitchingSessions|Split",
     "LookUITests/Terminals|CustomizeOnThisPhone",
     "WidgetLinkUITests/OpensTheTerminal|LinkAtLaunch",
+    "ImageUITests/Terminal",
 )
 # A Claude session's conversation: its rows, cards and composer in both styles, the older Atelier that opens the
 # terminal instead, and the new sessions that open on their conversation.
@@ -48,6 +49,8 @@ CONVERSATION_TESTS = (
     "AtelierUITests/Conversation|OlderAtelier|ToolRow|OlderPages|StatusBarTap|Prompt|StopWhile|NewMessages|TextLeft|"
     "Permission|Question|Card|RefusedRead|NewSession|TerminalStyle",
     "WidgetLinkUITests/Conversation",
+    "ImageUITests",
+    "ComposerUITests",
 )
 
 # Each area: the files it owns (path prefixes) and the UI tests that show it, as "Class" or "Class/pattern" (a regular
@@ -55,6 +58,9 @@ CONVERSATION_TESTS = (
 # owns selects every UI test, so a missing line costs time, never a test. A file belongs to the first area whose
 # prefix it starts with: a file an area claims inside another's folder comes before that folder's area.
 AREAS = [
+    # Images from the phone: the pasteboard, the Photos picker's stand-ins and their preparation, for the composer and
+    # the live terminal alike.
+    ("images", ("App/Sources/Images/", "Sources/AtelierCore/Images/"), CONVERSATION_TESTS + TERMINAL_TESTS),
     ("terminal", ("App/Sources/Terminal/", "Sources/AtelierCore/Terminal/"), TERMINAL_TESTS),
     # The screen every session opens on: a Claude session's conversation, else its terminal.
     ("session screen", ("App/Sources/Conversation/SessionScreen.swift",), TERMINAL_TESTS + CONVERSATION_TESTS),

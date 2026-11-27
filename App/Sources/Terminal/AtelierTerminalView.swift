@@ -4,8 +4,9 @@ import UIKit
 import UniformTypeIdentifiers
 
 /// SwiftTerm's terminal in the look the app wears (`apply`: its theme's terminal colors, font, size, line height and
-/// cursor), pasting through `UIPasteControl` (no paste prompt), scrolling a program that tracks the mouse as a list
-/// scrolls (`ProgramScroll`), and reading its visible text to VoiceOver.
+/// cursor), pasting text or images through `UIPasteControl` and the edit menu (no paste prompt; an image goes to the
+/// computer, which types its file's path, as Atelier's own Paste does), scrolling a program that tracks the mouse as a
+/// list scrolls (`ProgramScroll`), and reading its visible text to VoiceOver.
 final class AtelierTerminalView: TerminalView {
     /// Set before SwiftTerm's own setup, which adds its recognizers through `addGestureRecognizer`.
     private let programScroll = ProgramScroll()
@@ -13,13 +14,17 @@ final class AtelierTerminalView: TerminalView {
     private(set) var applied: EffectiveLook?
     /// Debug's `-SteadyCaret YES`: XCTest waits for the app to go idle, which a blinking caret never lets it do.
     nonisolated(unsafe) static var steadyCaret = false
+    /// A paste's images (it held no text), for the screen to send.
+    var onPasteImages: (([NSItemProvider]) -> Void)?
 
     init() {
         let look = TerminalLook.phone
         super.init(frame: .zero, font: Self.font(.regular, look),
                    options: TerminalOptions(cols: 80, rows: 25, cursorStyle: Self.cursorStyle(look)))
+        // The Paste key (`UIPasteControl`) follows this: text, and images too.
         pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: [
             UTType.utf8PlainText.identifier, UTType.plainText.identifier, UTType.text.identifier,
+            UTType.image.identifier,
         ])
         accessibilityIdentifier = "terminal"
         accessibilityLabel = "Terminal"
@@ -142,12 +147,30 @@ final class AtelierTerminalView: TerminalView {
 
     // MARK: Paste
 
+    /// The Paste key's: text first, as before; images when there is no text.
     override func paste(itemProviders: [NSItemProvider]) {
-        guard let provider = itemProviders.first(where: { $0.canLoadObject(ofClass: String.self) }) else { return }
+        guard let provider = itemProviders.first(where: { $0.canLoadObject(ofClass: String.self) }) else {
+            let images = ImageIntake.images(in: itemProviders)
+            if !images.isEmpty { onPasteImages?(images) }
+            return
+        }
         _ = provider.loadObject(ofClass: String.self) { [weak self] string, _ in
             guard let string else { return }
             Task { @MainActor in self?.pasteText(string) }
         }
+    }
+
+    /// The edit menu's and the keyboard's: SwiftTerm reads only text, so a clipboard of images alone would paste
+    /// nothing. With the Debug clipboard standing in, the system pasteboard is never read.
+    override func paste(_ sender: Any?) {
+        if ImageClipboard.pastesImages {
+            // The images alone: a link copied with a picture isn't one.
+            let images = ImageIntake.images(in: ImageClipboard.itemProviders())
+            if !images.isEmpty { onPasteImages?(images) }
+            return
+        }
+        guard !ImageClipboard.standsIn else { return }
+        super.paste(sender)
     }
 
     // MARK: Accessibility

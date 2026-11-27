@@ -129,11 +129,29 @@ public final class ComputerConnection: Identifiable {
     @ObservationIgnored private var supportLearnedFrom: String?
     /// What `bye` or `denied` said before the channel closed.
     @ObservationIgnored private var announcedProblem: Problem?
+    /// Paces the images sent to this computer within the relay's budget (protocol §6.4).
+    @ObservationIgnored private var pacer = UploadPacer()
+    /// An image is on its way: the next waits its turn (`imageQueue`).
+    @ObservationIgnored private var sendingImage = false
+    @ObservationIgnored private var imageQueue: [CheckedContinuation<Void, Never>] = []
+    /// The references this channel got for images, by image and terminal, and when (ms): a send refused keeps them
+    /// for its retry, a send that went uses them up (`releaseImages`), and a new channel starts with none.
+    @ObservationIgnored private var imageReferences: [ImageKey: (reference: String, at: Double)] = [:]
+
+    private struct ImageKey: Hashable {
+        let image: UUID
+        let terminal: String
+    }
+
+    /// How long a reference is reused: a minute short of the computer's ten (protocol §6.2 `image`).
+    static let referenceLife: Double = 9 * 60 * 1000
 
     enum Reply: Sendable {
         case ok
         case created(String)
         case dialog(DialogScreen)
+        /// An `ok` naming the image the computer keeps.
+        case image(String)
     }
 
     public init(record: VaultRecord, factory: any HostLinkFactory, deviceHello: DeviceHello,
@@ -319,11 +337,11 @@ public final class ComputerConnection: Identifiable {
             terminals[id]?.receiveSize(TerminalSize(cols: cols, rows: rows))
         case .exit(let id):
             terminals[id]?.receiveExit()
-        case .ok(let rid):
+        case .ok(let rid, let image):
             if let terminal = pendingAttach.removeValue(forKey: rid) {
                 terminals[terminal]?.attached()
             } else {
-                resolve(rid, with: .success(.ok))
+                resolve(rid, with: .success(image.map(Reply.image) ?? .ok))
             }
         case .created(let rid, let id):
             resolve(rid, with: .success(.created(id)))
@@ -419,14 +437,18 @@ public final class ComputerConnection: Identifiable {
         outbound?.yield(message)
     }
 
-    private func request(_ build: (Int) -> DeviceMessage) async throws -> Reply {
+    /// `timeout`: how long the answer may take, the connection's own when nil. `posted` runs as soon as the message is
+    /// on its way, before its answer.
+    private func request(timeout: Duration? = nil, posted: (() -> Void)? = nil,
+                         _ build: (Int) -> DeviceMessage) async throws -> Reply {
         guard status == .online, outbound != nil else { throw RequestError.notConnected }
         let rid = nextRequestID
         nextRequestID += 1
-        let timeout = requestTimeout
+        let timeout = timeout ?? requestTimeout
         return try await withCheckedThrowingContinuation { continuation in
             pending[rid] = continuation
             post(build(rid))
+            posted?()
             Task { [weak self] in
                 try? await Task.sleep(for: timeout)
                 self?.resolve(rid, with: .failure(RequestError.timedOut))
@@ -447,6 +469,8 @@ public final class ComputerConnection: Identifiable {
         // The streams these were for hear of the lost link through `connectionLost()`, as every stream does.
         pendingFollow = [:]
         supportAsks = [:]
+        // The channel's references end with it.
+        imageReferences = [:]
     }
 
     /// Starts a Claude session or a terminal in a listed project, as Atelier's own New Session would; returns its id.
@@ -467,9 +491,93 @@ public final class ComputerConnection: Identifiable {
         try await expectOK { .answer(rid: $0, id: session.id, wait: wait, choice: choice) }
     }
 
-    /// Types a prompt into the session's Claude, as the computer's own Return would send it.
-    public func say(_ id: String, text: String) async throws {
-        try await expectOK { .say(rid: $0, id: id, text: text) }
+    /// Types a prompt into the session's Claude, as the computer's own Return would send it; `images` (references
+    /// from `uploadImage`) are pasted before the text. The computer may take a while typing images (each path, then
+    /// waiting for Claude Code to show it): such a prompt waits three times as long for its answer. `posted` runs once
+    /// the message is on its way.
+    public func say(_ id: String, text: String, images: [String] = [], posted: (() -> Void)? = nil) async throws {
+        try await expectOK(timeout: images.isEmpty ? nil : requestTimeout * 3, posted: posted) {
+            .say(rid: $0, id: id, text: text, images: images)
+        }
+    }
+
+    // MARK: Images
+
+    /// Hands the computer an image for a terminal (a Claude session's, or one attached) and returns the reference
+    /// that names it in a `say` or `paste` of that terminal on this channel; one this channel has already, unused,
+    /// comes back without sending anything. One image at a time, each waiting while the one before would put the
+    /// relay's budget at risk; given longer than other requests to come through.
+    public func uploadImage(_ image: OutgoingImage, for id: String) async throws -> String {
+        let references = try await uploadImages([image], for: id)
+        guard let reference = references.first else { throw RequestError.unexpectedReply }
+        return reference
+    }
+
+    /// A prompt's images, in one turn: another prompt's (or a paste's) wait for all of them, so neither waits twice
+    /// as long nor do the two hold more than the computer keeps. `progress` hears how many are on the computer.
+    public func uploadImages(_ images: [OutgoingImage], for id: String,
+                             progress: (Int) -> Void = { _ in }) async throws -> [String] {
+        // References this channel has already, unused, need no turn.
+        let kept = images.compactMap { keptReference($0, for: id) }
+        if kept.count == images.count {
+            progress(kept.count)
+            return kept
+        }
+        await takeImageTurn()
+        defer { endImageTurn() }
+        var references: [String] = []
+        for image in images {
+            references.append(try await sendImage(image, for: id))
+            progress(references.count)
+        }
+        return references
+    }
+
+    private func keptReference(_ image: OutgoingImage, for id: String) -> String? {
+        guard let kept = imageReferences[ImageKey(image: image.id, terminal: id)],
+              now() - kept.at < Self.referenceLife else { return nil }
+        return kept.reference
+    }
+
+    /// One image to the computer, paced, during the caller's turn.
+    private func sendImage(_ image: OutgoingImage, for id: String) async throws -> String {
+        if let kept = keptReference(image, for: id) { return kept }
+        let key = ImageKey(image: image.id, terminal: id)
+        // Megabytes of base64: spelled away from the main thread.
+        let data = await Task.detached(priority: .userInitiated) { image.wireData }.value
+        guard status == .online, outbound != nil else { throw RequestError.notConnected }
+        let wait = pacer.reserve(data.utf8.count, decoded: image.data.count, now: now())
+        if wait > 0 { try? await Task.sleep(for: .milliseconds(wait)) }
+        let reply = try await request(timeout: requestTimeout * 3) {
+            .image(rid: $0, id: id, kind: image.kind, data: data)
+        }
+        pacer.delivered(at: now())
+        guard case .image(let reference) = reply else { throw RequestError.unexpectedReply }
+        imageReferences[key] = (reference, now())
+        return reference
+    }
+
+    /// The images' references are used up (their `say` or `paste` went) or gone from the computer: the next send
+    /// uploads them again.
+    public func releaseImages(_ images: [OutgoingImage], in id: String) {
+        for image in images { imageReferences[ImageKey(image: image.id, terminal: id)] = nil }
+    }
+
+    /// Pastes an image the computer keeps into an attached terminal, as Atelier's own Paste does.
+    public func paste(_ image: String, into id: String) async throws {
+        try await expectOK { .paste(rid: $0, id: id, image: image) }
+    }
+
+    private func takeImageTurn() async {
+        guard sendingImage else {
+            sendingImage = true
+            return
+        }
+        await withCheckedContinuation { imageQueue.append($0) }
+    }
+
+    private func endImageTurn() {
+        if imageQueue.isEmpty { sendingImage = false } else { imageQueue.removeFirst().resume() }
     }
 
     /// Interrupts Claude (Esc) while it works. The wire message is `stop`; the name differs from `stop()`, which
@@ -571,8 +679,12 @@ public final class ComputerConnection: Identifiable {
         try await expectOK { .closeWindow(rid: $0, project: project, sessions: sessions) }
     }
 
-    private func expectOK(_ build: (Int) -> DeviceMessage) async throws {
-        guard case .ok = try await request(build) else { throw RequestError.unexpectedReply }
+    private func expectOK(timeout: Duration? = nil, posted: (() -> Void)? = nil,
+                          _ build: (Int) -> DeviceMessage) async throws {
+        switch try await request(timeout: timeout, posted: posted, build) {
+        case .ok, .image: return
+        case .created, .dialog: throw RequestError.unexpectedReply
+        }
     }
 
     // MARK: Arrangement

@@ -16,7 +16,7 @@ struct ConversationPromptTests {
     /// The `say` messages sent so far.
     static func says(_ link: ScriptedLink) -> [(rid: Int, text: String)] {
         link.sent.compactMap { message in
-            guard case .say(let rid, "t1", let text) = message else { return nil }
+            guard case .say(let rid, "t1", let text, _) = message else { return nil }
             return (rid: rid, text: text)
         }
     }
@@ -184,6 +184,8 @@ struct ConversationPromptTests {
         let after = Date().timeIntervalSince1970 * 1000
         let since = try #require(stream.workingSince)
         #expect(since >= before && since <= after, "\(since) not between \(before) and \(after)")
+        // The connection must have taken in "running" first, or the next prompt counts as the one that started it.
+        try await ConversationStreamTests.settle(shown.connection, link)
         // A prompt said while Claude works waits its turn: the line still counts from the one that started it.
         try await Self.said(shown, "Then commit", number: 2)
         #expect(stream.workingSince == since)

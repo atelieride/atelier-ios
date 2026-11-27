@@ -25,6 +25,22 @@ final class TerminalController {
     /// and whether one is under way: the screen says what would scroll it.
     private(set) var lookingDrags = 0
     private(set) var lookingDragUnderWay = false
+    /// An image pasted is on its way, or (for a while) why it didn't go, or what was left out.
+    private(set) var imagePaste: ImagePaste?
+    @ObservationIgnored private var imagePasteClear: Task<Void, Never>?
+    /// Images pasted and not gone yet, in the order they came: a paste during another waits its turn.
+    @ObservationIgnored private var queuedImages: [NSItemProvider] = []
+    /// A paste held more images than go at a time: the pill says so once the others went.
+    @ObservationIgnored private var leftOut = false
+
+    enum ImagePaste: Equatable {
+        case sending
+        case failed(String)
+        case notice(String)
+    }
+
+    static let fiveAtATime = "Up to \(perPaste) images at a time: the first \(perPaste) went."
+    private static let perPaste = ImagePreparation.perMessage
     @ObservationIgnored private var resetObserver: NSObjectProtocol?
 
     /// Follows SwiftTerm's own reset of Ctrl after the next key.
@@ -63,6 +79,51 @@ final class TerminalController {
 
     func paste(_ text: String) {
         terminalView?.pasteText(text)
+    }
+
+    /// A paste's contents (the rail's Paste): as the terminal's own Paste key takes them.
+    func paste(providers: [NSItemProvider]) {
+        terminalView?.paste(itemProviders: providers)
+    }
+
+    /// Images pasted into the terminal go one after another: each made ready, sent, then pasted (its path typed). A
+    /// paste during another waits for it; at most five go from one paste, the pill saying so. One that doesn't go
+    /// stops those waiting, and the pill says why for a few seconds.
+    func pasteImages(_ providers: [NSItemProvider], into stream: TerminalStream) {
+        let taken = providers.prefix(ImagePreparation.perMessage)
+        if providers.count > taken.count { leftOut = true }
+        queuedImages += taken
+        guard imagePaste != .sending, !queuedImages.isEmpty else { return }
+        imagePasteClear?.cancel()
+        imagePaste = .sending
+        // What is typed meanwhile follows the last image's path, not the first's.
+        stream.holdTyping()
+        Task {
+            defer { stream.releaseTyping() }
+            do {
+                while !queuedImages.isEmpty {
+                    let provider = queuedImages.removeFirst()
+                    guard let data = await ImageIntake.data(provider) else { throw ImagePreparation.Failure.unreadable }
+                    let image = try await ImageIntake.prepare(data)
+                    try await stream.pasteImage(image)
+                }
+                if leftOut { show(.notice(Self.fiveAtATime)) } else { imagePaste = nil }
+            } catch {
+                queuedImages = []
+                show(.failed(ImageUpload.problem(error)))
+            }
+            leftOut = false
+        }
+    }
+
+    /// Says something on the pill for a few seconds.
+    private func show(_ paste: ImagePaste) {
+        imagePaste = paste
+        imagePasteClear = Task {
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled, imagePaste == paste else { return }
+            imagePaste = nil
+        }
     }
 
     func toggleKeyboard() {
@@ -160,6 +221,10 @@ struct TerminalHost: UIViewRepresentable {
             container.onNaturalSize = { [weak self] size in self?.naturalSizeChanged(size) }
             container.terminalView.onLookingDrag = { [weak controller] started in
                 controller?.lookingDrag(started: started)
+            }
+            container.terminalView.onPasteImages = { [weak self] providers in
+                guard let self else { return }
+                self.controller.pasteImages(providers, into: self.stream)
             }
             controller.observeControlReset()
             let accessory = TerminalAccessoryBar(terminal: container.terminalView, place: .aboveKeyboard)

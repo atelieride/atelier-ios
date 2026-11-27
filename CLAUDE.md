@@ -311,3 +311,28 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
   the app, with nothing the app can observe: a UI test repeats a tap only when its effect didn't show
   (`AppIconUITests.tap(_:until:)`). The fake host leaves the icon alone unless `-AppIconFollows YES`; the icon tests
   put Aurora's back (shared simulators).
+- Images from the phone: UI tests never touch the real pasteboard (a simulator can share the Mac's) nor the Photos
+  picker (out of the app's process). Debug-only switches (`LaunchOptions`): `-FakeClipboardImages <n>` (a paste finds
+  n fixture images and no text; the system pasteboard is then never asked), `-FakePhotoPicks <n>` ("+" adds n
+  fixtures), `-FakeHostPredatesImages YES` (an Atelier older than `image` and `paste`). The edit menu's Paste is
+  `app.menuItems["Paste"]` (English in the app, whatever the simulator's language).
+- The composer's field is a `UITextView` (`ComposerField`): SwiftUI's `TextField` offers Paste for text only, and its
+  `canPerformAction` can't be reached. `@FocusState` doesn't drive a `UIViewRepresentable`: focus goes through a
+  `Binding<Bool>` both ways, written on the next turn (a resign `updateUIView` asks for calls the delegate inside the
+  update). A `UITextView` has no placeholder of its own: an `@objc var accessibilityPlaceholderValue` on the subclass
+  is what VoiceOver and XCUITest's `placeholderValue` read. Its placeholder label is seen by tests only through the
+  probe `composer-placeholder` (`-ExposeMotion YES`).
+- A hidden UIKit view that keeps an `accessibilityIdentifier` is still found by XCUITest: a probe on a UIKit view is
+  named only while it is drawn.
+- The test simulators differ in their keyboard: some show the software keyboard when a field takes the focus, some
+  don't (a hardware keyboard), so a test can pass alone and fail in a shard. At the largest text sizes the software
+  keyboard squeezes the composer: a layout check there must hold both ways (the field's placeholder wraps in the room
+  it gets, cut short with "…" when squeezed).
+- A `UIViewRepresentable`'s element leaves accessibility as soon as SwiftUI removes it (no removal transition holds
+  it): a UI test reads such a field in one look (`try? field.snapshot()`), or a card taking the composer's place makes
+  the next read fail.
+- Atelier answers a message its strict schema refuses "This message is not one Atelier understands.", which the
+  phone reads as an older Atelier: the fake host refuses `say`, `image` and `paste` the same way
+  (`FakeHost.schemaProblem`), and what the phone sends is cleaned first (`DeviceMessage.sayText`).
+- Swift 6 makes a `@MainActor` function type `@Sendable`: a closure that captures an `NSItemProvider` (not Sendable)
+  takes it through a `nonisolated(unsafe) let` first.
