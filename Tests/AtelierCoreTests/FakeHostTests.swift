@@ -790,6 +790,33 @@ struct FakeHostTests {
         #expect(stream.awaitingTranscript)
     }
 
+    /// A terminal answers its program by itself (a focus report as it is drawn, a colour report when asked): that is
+    /// nobody's input, so it neither answers the folder trust question nor types into the prompt.
+    @Test("the terminal's own answers leave the trust question asked and type nothing")
+    func answersLeaveTheTrustQuestion() async throws {
+        let (host, connection) = try await Self.conversing()
+        let id = try await connection.create(project: "p-notes", kind: .claude)
+        let stream = await Self.live(connection, id)
+        #expect(await eventually { stream.dialog.card == .terminal(.trust) })
+        let terminal = connection.openTerminal(id)
+        var output = ""
+        terminal.sink = { event in if case .output(let data) = event { output += data } }
+        terminal.setViewSize(TerminalSize(cols: 44, rows: 30))
+        #expect(await eventually { terminal.phase == .live })
+
+        terminal.send("\u{1b}[I")
+        terminal.send("\u{1b}]11;rgb:0808/0808/0f0f\u{1b}\\")
+        // Asked after the answers, on the same link: they reached the host first. Its refusal says the question is
+        // still there.
+        await #expect(throws: RequestError.host(code: .invalid, message: "Answer in the terminal")) {
+            try await connection.closeMenu(id)
+        }
+        #expect(host.log.counts["answer"] == 2)
+        #expect(Self.session(connection, id)?.starting == true)
+        #expect(stream.dialog.card == .terminal(.trust))
+        #expect(output.isEmpty, "the answers typed into the prompt: \(output.debugDescription)")
+    }
+
     @Test("a prompt or Stop while Claude waits is refused")
     func sayWhileWaitingIsRefused() async throws {
         let (_, connection) = try await Self.conversing()

@@ -400,6 +400,8 @@ public final class FakeHost {
                 link.deliver(Self.json(["t": "error", "code": "invalid", "message": "Not attached."]))
                 return
             }
+            // Answers go to the program, which takes them in silence: they type nothing and answer no dialog.
+            if answers { return }
             // After a fitted attach, the device's input takes the size as Atelier's does: only when it types something.
             if Self.typesSomething(text), let size = link.fitted.removeValue(forKey: id) {
                 terminal.size = size
