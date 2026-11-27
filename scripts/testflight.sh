@@ -88,13 +88,22 @@ check_archive() {
       || problems+=("$(basename "$extension")'s version isn't the app's ($version, $value)")
   done
 
-  # The DEV icon: named by the Info.plist and present in the compiled asset catalog, where the other sets aren't.
+  # The DEV icons: Aurora's as the primary icon, every other theme's as an alternate (scripts/theme_icons.py), named
+  # by the Info.plist and alone in the compiled asset catalog: no LOCAL or plain icon goes up.
+  local alternates
+  alternates=$(python3 -I -c 'import sys; sys.path.insert(0, "scripts"); import theme_icons
+print(" ".join(sorted(f"{sys.argv[1]}-{t}" for t, _, _ in theme_icons.THEMES if t != "aurora")))' "$ICON_SET")
   value=$(plist "$app" CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName)
   [[ "$value" == "$ICON_SET" ]] || problems+=("icon set is \"$value\", not $ICON_SET")
+  value=$(plutil -extract CFBundleIcons.CFBundleAlternateIcons xml1 -o - "$app/Info.plist" 2>/dev/null \
+    | python3 -I -c 'import plistlib, sys; print(" ".join(sorted(plistlib.loads(sys.stdin.buffer.read()))))' \
+    || true)
+  [[ "$value" == "$alternates" ]] || problems+=("the alternate icons are \"$value\", not $alternates")
   value=$(xcrun --sdk iphoneos assetutil --info "$app/Assets.car" 2>/dev/null \
     | python3 -I -c 'import json, sys; print(" ".join(sorted({e["Name"] for e in json.load(sys.stdin)[1:] if e.get("AssetType") in ("Icon Image", "MultiSized Image")})))' \
     || true)
-  [[ "$value" == "$ICON_SET" ]] || problems+=("the asset catalog's app icons are \"$value\", not only $ICON_SET")
+  [[ "$value" == "$ICON_SET $alternates" ]] \
+    || problems+=("the asset catalog's app icons are \"$value\", not only $ICON_SET and its alternates")
 
   # Debug-only: the ATS exception for local networking, the local network prompt, the in-app fake host (its types,
   # compiled only in Debug) and the launch arguments that turn it on.
