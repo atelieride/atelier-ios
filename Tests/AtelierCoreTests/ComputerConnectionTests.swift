@@ -227,6 +227,18 @@ struct ComputerConnectionTests {
         #expect(connection.arrangement(for: Self.projects[0]).groups[0].sections.first?.kind == .needs)
     }
 
+    @Test("a session's account is the one it names, else the default one, and none while the named one isn't listed")
+    func sessionAccount() async throws {
+        let (connection, link) = try await Self.online()
+        #expect(connection.account(nil) == nil)
+        link.host(.usage(accounts: [Account(id: "work", name: "Work"),
+                                    Account(id: "me", name: "Personal", isDefault: true)]))
+        #expect(await eventually { !connection.accounts.isEmpty })
+        #expect(connection.account(nil)?.id == "me")
+        #expect(connection.account("work")?.id == "work")
+        #expect(connection.account("gone") == nil)
+    }
+
     @Test("keeps Atelier's switches from the state and offers New Workspace and New Activity by them")
     func features() async throws {
         let (connection, link) = try await Self.online()

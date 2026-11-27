@@ -571,3 +571,18 @@ sent together with the text; and the same paste in the live terminal (protocol �
   wraps whole at large text sizes, the field growing for it; when the keyboard leaves the composer too little room,
   the field takes the room it is given and the placeholder's lines are cut short with "…". At accessibility text sizes "+" has a row of its own
   above the field (with the thumbnails): beside the field and Send it left the field too narrow for a word.
+
+## v1.8: a session's context and usage in its conversation
+
+Asked by the product owner: inside a conversation nothing said how much context the session used, nor how much of its
+account's limits were gone (spec: `docs/superpowers/specs/2026-11-27-session-usage-design.md`).
+
+### Decisions
+
+- Only what the computer already sends: the session's `contextPct`, `model`, `account` and `cost`, and `usage`. No
+  protocol change. What fills the context (Atelier's Context Usage sheet) was left for later: it needs the computer to
+  analyse the session each time.
+- A ring beside ··· in the conversation's bar, the session's context (amber from 80%, empty while unknown). A tap opens
+  "Context and usage": the context with the model, the limits of the account the session runs as (the one it names,
+  else the default one; none while the computer hasn't listed it, never another account's), and its lines and cost,
+  at API prices, as Atelier's session panel shows them.

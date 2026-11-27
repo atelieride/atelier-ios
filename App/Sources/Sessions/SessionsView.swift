@@ -62,6 +62,10 @@ struct SessionsStack: View {
                     if let connection = model.selectedConnection {
                         AccountsUsageSheet(accounts: connection.accounts, current: current)
                     }
+                case .sessionUsage(let session):
+                    if let connection = model.selectedConnection {
+                        SessionUsageSheet(connection: connection, shown: session)
+                    }
                 case .answer(let request):
                     if let connection = model.connections[request.computer] {
                         AnswerSheet(request: request, connection: connection) {

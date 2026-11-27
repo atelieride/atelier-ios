@@ -867,6 +867,57 @@ final class AtelierUITests: AtelierUITestCase {
         shot("59-older-atelier")
     }
 
+    /// The ring beside ··· is the session's context; a tap shows it with the limits of the account the session runs
+    /// as (the default one when it names none), and its lines and cost when the computer sent them.
+    func testConversationRingShowsContextAndUsage() {
+        openSessions()
+        openConversationTitle("s-polish")
+        let ring = element("conversation-usage")
+        waitFor(ring)
+        XCTAssertEqual(ring.value as? String, "12 percent of context used")
+        shot("57c-conversation-ring")
+        ring.tap()
+        waitFor(element("session-usage-sheet"))
+        XCTAssertEqual(element("session-usage-context").label, "Context, 12 percent used, Opus 5.5")
+        let account = element("session-usage-account")
+        XCTAssertTrue(account.label.contains("Personal") && account.label.contains("5 hours"), account.label)
+        XCTAssertFalse(element("session-usage-totals").exists, "totals shown without any")
+        shot("57d-session-usage")
+        element("session-usage-done").tap()
+        waitUntil({ !self.element("session-usage-sheet").exists }, "the sheet stayed up")
+
+        // Another account's session, nearly full: its own limits, and its lines and cost.
+        back()
+        openConversationTitle("s-limits")
+        waitUntil({ (self.element("conversation-usage").value as? String) == "81 percent of context used" },
+                  "the ring kept the last session's context")
+        shot("57e-conversation-ring-nearly-full")
+        element("conversation-usage").tap()
+        waitFor(element("session-usage-sheet"))
+        XCTAssertTrue(element("session-usage-account").label.contains("Work"), element("session-usage-account").label)
+        let totals = element("session-usage-totals")
+        XCTAssertTrue(totals.label.contains("35 removed") && totals.label.contains("Cost: $3.40"),
+                      totals.label)
+        shot("57f-session-usage-other-account")
+    }
+
+    /// The largest text: the sheet's cards stack their parts, the ring's percentage stays whole.
+    func testConversationUsageAtLargeText() {
+        openSessions(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        openConversationTitle("s-limits")
+        let ring = element("conversation-usage")
+        waitFor(ring)
+        ring.tap()
+        let sheet = element("session-usage-sheet")
+        waitFor(sheet)
+        shot("57g-session-usage-large-text")
+        let totals = element("session-usage-totals")
+        for _ in 0..<3 where !isOnScreen(totals) { sheet.swipeUp() }
+        waitUntil({ self.isOnScreen(totals) }, "the totals never came into view")
+        XCTAssertLessThanOrEqual(totals.frame.maxX, app.frame.maxX, "the totals run off the screen")
+        shot("57h-session-usage-large-text-totals")
+    }
+
     /// A Claude session opens its conversation, followed and never attached. ··· › Open Terminal attaches fitted: the
     /// Mac window keeps its size (Fit to iPhone shows) and nothing resizes it; back, the conversation was followed all
     /// along underneath, never asked for again.

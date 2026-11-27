@@ -708,9 +708,10 @@ public final class ComputerConnection: Identifiable {
                                    resumables: resumables, entered: sectionEntries, features: features)
     }
 
-    /// The account a session or resumable runs as: its own when named and known, else the default one.
+    /// The account a session or resumable runs as: the one it names, else the default one. Nil while the computer
+    /// hasn't listed it: a named account is never stood in for by another's limits.
     public func account(_ id: String?) -> Account? {
-        if let id, let account = accounts.first(where: { $0.id == id }) { return account }
+        if let id { return accounts.first { $0.id == id } }
         return accounts.first(where: \.isDefault)
     }
 

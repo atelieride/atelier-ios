@@ -143,6 +143,10 @@ struct ConversationScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) { header }
+            // The context's ring beside ···: a tap shows the context and the account's limits.
+            ToolbarItem(placement: .topBarTrailing) {
+                SessionUsageButton(session: session) { router.sheet = .sessionUsage(session) }
+            }
             ToolbarItem(placement: .topBarTrailing) { more }
         }
         .toolbarBackground(Aurora.bg1, for: .navigationBar)

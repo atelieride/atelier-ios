@@ -248,6 +248,8 @@ final class Router {
         case settings
         /// Every account's limits; the account the screen shows is marked.
         case usage(String?)
+        /// One session's context and its account's limits (the ring beside ··· in its conversation), as it was shown.
+        case sessionUsage(Session)
         /// A widget's Allow or Deny: that very request, confirmed with Face ID before it goes.
         case answer(AnswerRequest)
 
@@ -256,6 +258,7 @@ final class Router {
             case .newSession: "new-session"
             case .settings: "settings"
             case .usage: "usage"
+            case .sessionUsage(let session): "session-usage-\(session.id)"
             case .answer(let request): "answer-\(request.id)"
             }
         }

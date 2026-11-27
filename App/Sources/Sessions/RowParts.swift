@@ -245,11 +245,13 @@ struct ProgressRing: View {
 
     var body: some View {
         ZStack {
-            Circle().stroke(Aurora.lineStrong, lineWidth: lineWidth)
+            // One-color gradients, not plain colors: in an iOS 26 toolbar (the conversation's) a plain Color is drawn
+            // lighter.
+            Circle().stroke(Self.exact(Aurora.lineStrong), lineWidth: lineWidth)
             if pct > 0 {
                 Circle()
                     .trim(from: 0, to: min(pct, 100) / 100)
-                    .stroke(tint, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    .stroke(Self.exact(tint), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .shadow(color: tint.opacity(0.45), radius: 2)
             }
@@ -257,6 +259,10 @@ struct ProgressRing: View {
         .frame(width: size, height: size)
         .animation(Aurora.slow, value: pct)
         .accessibilityHidden(true)
+    }
+
+    private static func exact(_ color: Color) -> LinearGradient {
+        LinearGradient(colors: [color, color], startPoint: .top, endPoint: .bottom)
     }
 }
 

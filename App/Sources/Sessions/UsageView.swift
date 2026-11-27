@@ -122,7 +122,8 @@ struct UsageBars: View {
     }
 }
 
-private extension Account {
+extension Account {
+    /// When each of its windows resets: the moments a usage timeline redraws at.
     var resets: [Date] {
         [fiveHour, sevenDay].compactMap { $0.map { Date(timeIntervalSince1970: $0.resetsAt / 1000) } }
     }
@@ -193,7 +194,8 @@ struct AccountsUsageSheet: View {
     }
 }
 
-private struct AccountUsageCard: View {
+/// One account's limits: its name, a bar per window and when it resets (the usage sheets).
+struct AccountUsageCard: View {
     let account: Account
     let current: Bool
     let now: Double
