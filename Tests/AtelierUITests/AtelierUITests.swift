@@ -137,6 +137,9 @@ final class AtelierUITests: AtelierUITestCase {
         let target = element(id)
         let n = Int(id.dropFirst("entry-".count).prefix { $0.isNumber }) ?? 0
         var drags = 0
+        // A list still moving (a card making way, the composer coming in) has rows XCUITest can't hit-test: it fails
+        // the test instead of answering "not hittable". Asked only once it stands still.
+        settleConversation()
         while !isOnScreen(target), drags < 40 {
             dragConversation(older: !(visibleEntries().max().map { n > $0 } ?? false))
             settleConversation()
