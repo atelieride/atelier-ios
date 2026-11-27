@@ -35,7 +35,10 @@ copy of the relay's: change it there first, then here and in Atelier. Why things
   at a closed port, so nothing reaches `relay.useatelier.dev` by accident; only `try-local.sh --relay` lifts it.
 - **Builds and their names:** Debug installs as "Atelier Local" (`AppIconLocal`), Release as "Atelier Dev"
   (`AppIconDev`), the TestFlight app; `AppIcon` waits for the App Store app, a separate app later. Same bundle id: on a
-  phone one replaces the other. `scripts/icon-badge.py` draws the variants.
+  phone one replaces the other. `scripts/icon-badge.py` draws the variants. Each build's primary icon is Aurora's;
+  the other seven themes' icons ship as alternates `<primary>-<theme id>`
+  (`ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES`), drawn by `scripts/theme_icons.py`; `testflight.sh` checks
+  Release ships exactly those.
 - **Uploads only when the owner asks:** `scripts/testflight.sh` uploads to App Store Connect. With the team's API key
   (`~/.appstoreconnect/`, README "TestFlight", since 2026-11-24) Claude runs it itself; without the key it needs the
   owner's Apple Account session in Xcode, so the owner runs it (`! scripts/testflight.sh` in the session).
@@ -71,6 +74,8 @@ scripts/ui_tests.py           # which UI tests a change affects and how they are
 scripts/screenshots.sh        # the UI tests' screenshots into .scratch/screens/
 scripts/fake-look.sh          # Sources/AtelierCore/Fake/FakeLook.swift from Tests/Fixtures/remote-look-vectors.json
                               # (copied from Atelier's tests/fixtures), the look the fake host sends
+python3 scripts/theme_icons.py   # every theme's app icon (plain, DEV, LOCAL, the Settings previews) from one template;
+                              # needs Pillow and rsvg-convert
 scripts/push-check.sh         # a sealed push on a simulator, then a tap opens its session
 scripts/live-e2e.sh           # real relay + real hidden Atelier + this app, end to end (--link, --no-build)
 scripts/try-local.sh          # the same pieces to try by hand, Atelier visible, Claude sessions on your real
@@ -296,3 +301,8 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
   blinking caret, which XCTest never sees idle: the live tests pass it too).
 - Signpost intervals of one name share one ID: a moment begun again ends the interval before first
   (`interval?.end()`, then `MotionSignposts.interval`), or Instruments pairs the wrong ends.
+- iOS confirms each alternate icon change with a notice SpringBoard shows (its OK is in `springboard.alerts`, never
+  `app.alerts`), leaving the app inactive meanwhile. For a moment after its OK its fade-out still takes taps meant for
+  the app, with nothing the app can observe: a UI test repeats a tap only when its effect didn't show
+  (`AppIconUITests.tap(_:until:)`). The fake host leaves the icon alone unless `-AppIconFollows YES`; the icon tests
+  put Aurora's back (shared simulators).

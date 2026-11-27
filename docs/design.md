@@ -470,3 +470,32 @@ Only a real iPhone can confirm this. Unchecked until the product owner ticks it 
 
 - [ ] A long session (hundreds of entries) scrolls at 120 Hz, flicked and dragged, with no hitches in Instruments'
       Hitches template.
+
+## v1.6: the app icon follows the theme
+
+Asked by the product owner: the Home Screen icon should take the colours of the theme the phone wears. On the Mac
+only Docsy's themes change Atelier's icon; the owner chose an icon for every theme on the phone (spec:
+`docs/superpowers/specs/2026-11-27-theme-app-icon-design.md`).
+
+### Goals
+
+- **Aurora's icon until another is picked** in Settings › Appearance › App icon (always there): any of the eight, or
+  "Match theme", which follows the theme the phone wears (the computer's, or its own while customized): a theme
+  changed there, or another computer shown, changes it the next time the app is in front.
+- **While Settings is open a theme's change waits**, so themes tried there make one change as Settings closes; an
+  icon picked there changes at once.
+
+### Decisions
+
+- One icon per theme, drawn by `scripts/theme_icons.py` from the iOS icon's layout: the tile in the theme's two main
+  colours, the Λ in its accent, light themes light. Aurora's is each build's primary icon; the other seven ship as
+  alternate icons `<primary>-<theme id>`, each build its own family (`AppIconDev-*` for TestFlight, `AppIconLocal-*`
+  for Debug). A theme the build has no icon for shows Aurora's.
+- Aurora's by default, each change asked for, and Aurora always one tap away: App Review's guideline 4.6 on alternate
+  icons.
+- iOS confirms each change with a notice of its own; no public API avoids it. So `AppIconFeed` sets the icon only while
+  the app is truly in front (not under Face ID or the notice itself), once the wish has held still for a second (a
+  look still settling asks once), one change at a time, never to the icon already shown, and tries again after a
+  refusal only when the app next comes to the front.
+- With the fake host the icon stays put unless a test passes `-AppIconFollows YES`: the notice would cover other
+  tests. The icon's own tests put Aurora's back, since the simulators are shared.
