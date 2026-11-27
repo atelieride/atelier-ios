@@ -551,9 +551,10 @@ private struct SessionBar: View {
     /// Each step breathes the state dot twice (where the avatar isn't shown).
     @State private var dotBreaths = 0
 
-    /// The chips past the first line: the account, mode, subagents, ports, pull request.
+    /// The chips past the first line: the account, mode, background work and wake-ups, ports, pull request.
     private static func hasExtras(_ session: Session, account: Account?) -> Bool {
-        account != nil || session.mode != nil || session.agents != nil || session.pr != nil || !session.ports.isEmpty
+        account != nil || session.mode != nil || RowLook.showsBackground(session) || session.pr != nil
+            || !session.ports.isEmpty
     }
 
     private static func asks(_ session: Session, feedback: AnswerFeedback?) -> Bool {
@@ -608,7 +609,9 @@ private struct SessionBar: View {
                     HStack(spacing: 5) {
                         if let account { AccountChip(account: account) }
                         if let mode = session.mode { ModeBadge(mode: mode) }
-                        if let agents = session.agents { AgentsChip(count: agents) }
+                        if RowLook.showsBackground(session) {
+                            BackgroundChips(session: session, id: "terminal-background")
+                        }
                         ForEach(session.ports, id: \.port) { PortChip(port: $0) }
                         if let pr = session.pr { PRChip(pr: pr) }
                     }

@@ -18,6 +18,29 @@ public enum RowLook {
         return parts.filter { $0.0 > 0 }.map { "\($0.0) \($0.0 == 1 ? $0.1 : $0.2)" }.joined(separator: " · ")
     }
 
+    /// Something runs in the session's background, or a wake-up is set: the conversation's background pill shows.
+    public static func showsBackground(_ session: Session) -> Bool {
+        work(session) != nil || session.scheduled != nil
+    }
+
+    /// The background pill in words, for VoiceOver: "In background: 2 agents, 1 shell. Wakes up at 18:30". Items past
+    /// their cap still run but no longer count as work (the chip's grey dot), which the words say too.
+    public static func backgroundWords(_ session: Session, now: Date, calendar: Calendar = .current) -> String {
+        var sentences: [String] = []
+        if let work = work(session) {
+            let kinds = workFull(work).replacingOccurrences(of: " · ", with: ", ")
+            sentences.append(work.idle ? "Still running, no longer counted as work: \(kinds)" : "In background: \(kinds)")
+        }
+        if let scheduled = session.scheduled {
+            if let time = wakeTime(session, now: now, calendar: calendar) {
+                sentences.append("Wakes up at \(time)")
+            } else {
+                sentences.append(scheduled == 1 ? "A wake-up is set" : "\(scheduled) wake-ups are set")
+            }
+        }
+        return sentences.joined(separator: ". ")
+    }
+
     /// The next wake-up's time on a 24-hour clock ("23:30"); nil when none has a time or it has already passed.
     public static func wakeTime(_ session: Session, now: Date, calendar: Calendar = .current) -> String? {
         guard let wakeAt = session.wakeAt else { return nil }

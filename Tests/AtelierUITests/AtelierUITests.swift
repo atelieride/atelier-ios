@@ -1332,9 +1332,10 @@ final class AtelierUITests: AtelierUITestCase {
         let first = element("entry-1")
         waitFor(first)
         settleConversation()
-        let window = app.windows.firstMatch.frame
-        XCTAssertGreaterThan(first.frame.minY, window.midY, "the conversation hangs from the top")
-        XCTAssertGreaterThan(working.frame.maxY, window.maxY - 120, "the working line isn't at the bottom")
+        // The list ends above the composer and the background pill this session has.
+        let list = conversationList.frame
+        XCTAssertGreaterThan(first.frame.minY, list.midY, "the conversation hangs from the top")
+        XCTAssertGreaterThan(working.frame.maxY, list.maxY - 24, "the working line isn't at the bottom")
         XCTAssertNotNil(working.label.wholeMatch(of: /Edit SidebarRow\.test\.tsx, \d+ minutes?( \d+ seconds?)?/),
                         working.label)
         shot("50e-short-conversation")
@@ -1374,6 +1375,41 @@ final class AtelierUITests: AtelierUITestCase {
     func testAConversationOfLongRepliesOpensAtItsVeryBottomInSmallText() {
         longRepliesOpenAtTheVeryBottom(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXS"],
                                        shot: "50h-long-replies-bottom-small-text")
+    }
+
+    /// What runs in a session's background shows in its conversation, in a pill of its own right above the composer,
+    /// and in the live terminal's bar: the work chip's counts and the next wake-up, read in words.
+    func testConversationShowsWhatRunsInTheBackground() {
+        openSessions()
+        openConversation("s-tests")
+        let pill = element("conversation-background")
+        waitFor(pill, timeout: 10)
+        XCTAssertTrue(pill.label.hasPrefix("In background: 2 agents, 1 shell. Wakes up at "), pill.label)
+        let field = element("composer-field")
+        waitFor(field)
+        XCTAssertLessThanOrEqual(pill.frame.maxY, field.frame.minY + 1, "the pill isn't above the composer")
+        XCTAssertGreaterThanOrEqual(pill.frame.minY, conversationList.frame.maxY - 1, "the pill covers the conversation")
+        shot("91-conversation-background")
+        let words = pill.label
+        openLiveTerminalFromConversation()
+        let chips = element("terminal-background")
+        waitFor(chips, timeout: 10)
+        XCTAssertEqual(chips.label, words)
+        shot("92-terminal-background")
+    }
+
+    /// The pill follows the computer: once the session's work ends only its wake-up is left in it.
+    func testConversationBackgroundPillFollowsTheWork() {
+        // The work ends only once the test has seen it: XCTest's launch can take over 15 s, so a script timed from the
+        // app's start could end it first.
+        let signal = "dev.useatelier.ios.ui-tests.script.\(UUID().uuidString)"
+        openSessions(extra: ["-FakeHostScript", "states", "-FakeHostScriptDelay", "500", "-FakeHostScriptSignal", signal])
+        openConversation("s-tests")
+        let pill = element("conversation-background")
+        waitFor(pill, timeout: 10)
+        XCTAssertTrue(pill.label.hasPrefix("In background: "), pill.label)
+        notify_post(signal)
+        waitUntil(timeout: 10, { pill.label.hasPrefix("Wakes up at ") }, "the work stayed in the pill: \(pill.label)")
     }
 
     /// The largest text: the conversation still opens at its newest entry.

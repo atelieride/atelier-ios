@@ -342,18 +342,6 @@ struct ModeBadge: View {
     }
 }
 
-struct AgentsChip: View {
-    let count: Int
-
-    var body: some View {
-        Chip(tint: Aurora.working) {
-            Image(systemName: "point.3.filled.connected.trianglepath.dotted").font(.system(size: 10, weight: .semibold))
-            Text(count == 1 ? "1 agent" : "\(count) agents")
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
 /// A listening port, with its live dot.
 struct PortChip: View {
     let port: ListeningPort

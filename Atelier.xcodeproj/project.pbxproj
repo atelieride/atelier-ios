@@ -99,6 +99,7 @@
 		51446A80C2CA5B793BDD8523 /* LookFeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74842163CD83D453679FC807 /* LookFeed.swift */; };
 		51D256C9AAC9F363211CDC31 /* AppModelPushTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37B667F3EC9FD348F66A4B66 /* AppModelPushTests.swift */; };
 		531D562C3493D1E332E5F36C /* TerminalHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7B68681FD6EFE9C4C53897B /* TerminalHost.swift */; };
+		5559EB97FDBC72A441856835 /* BackgroundPill.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF482E72FB96932E87DB8208 /* BackgroundPill.swift */; };
 		5597CF7CF45765D20F99F1A3 /* FakeHostImageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 876D831F0D1DED894E946194 /* FakeHostImageTests.swift */; };
 		5620EA9A553E7C727C34D92B /* InteropVectorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F6560A2789EEF274132F501 /* InteropVectorTests.swift */; };
 		56CE0A0529CD5571A814DC96 /* SessionUsage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89A1C28F3B1A4606785DCFC2 /* SessionUsage.swift */; };
@@ -562,6 +563,7 @@
 		DE9FB5E427365B29B37B02B4 /* ComputerLook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComputerLook.swift; sourceTree = "<group>"; };
 		DEA96AE5787E14F5BE91A062 /* LaunchOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchOverlay.swift; sourceTree = "<group>"; };
 		DF149864909C75CE773B8F6C /* ImagePromptTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImagePromptTests.swift; sourceTree = "<group>"; };
+		DF482E72FB96932E87DB8208 /* BackgroundPill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundPill.swift; sourceTree = "<group>"; };
 		E0665ED49279992BE4EE8695 /* FakeHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FakeHost.swift; sourceTree = "<group>"; };
 		E0B4359C21AEC2A6C9F86DED /* JetBrainsMono-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "JetBrainsMono-OFL.txt"; sourceTree = "<group>"; };
 		E138C6B1238922742522887C /* EntryLabelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryLabelTests.swift; sourceTree = "<group>"; };
@@ -675,6 +677,7 @@
 		1C6E910E6B0E7DE11BBF3AF5 /* Conversation */ = {
 			isa = PBXGroup;
 			children = (
+				DF482E72FB96932E87DB8208 /* BackgroundPill.swift */,
 				8D405C18102B7006009EE9DC /* CardContent.swift */,
 				DD085600942F21656282EF90 /* Composer.swift */,
 				BC407A98E65891F06E0F312D /* ComposerField.swift */,
@@ -1499,6 +1502,7 @@
 				2858080C75E7A2DA5122418E /* AtelierShortcuts.swift in Sources */,
 				109F2F3CFCD899C64610251D /* AtelierTerminalView.swift in Sources */,
 				665AE7EE55A910A0DDB577A3 /* Aurora.swift in Sources */,
+				5559EB97FDBC72A441856835 /* BackgroundPill.swift in Sources */,
 				A6DC01A1E0C10D3709735691 /* CardContent.swift in Sources */,
 				5E175F739D17D8EFC0AACEC8 /* CodeTextField.swift in Sources */,
 				8619DC66D5BB430E1B18A774 /* Components.swift in Sources */,

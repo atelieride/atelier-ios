@@ -226,7 +226,8 @@ struct ConversationScreen: View {
     /// The composer, but while Claude Code asks something (the card, at the end of the conversation) unless an option
     /// of it takes the text; while there is no conversation to scroll, the card itself in the composer's place (its
     /// title row above the composer while an option of it takes the text). Above them what became of a prompt that
-    /// never came into the conversation, or found Claude asking something.
+    /// never came into the conversation, or found Claude asking something; right above the composer (or the card) what
+    /// runs in the session's background.
     private var bottom: some View {
         let dialog = stream.dialog
         // The list has the card as its last row.
@@ -241,6 +242,10 @@ struct ConversationScreen: View {
             if stream.leftOnComputer != nil {
                 LeftOnComputerNotice(openTerminal: { router.openLiveTerminal() },
                                      dismiss: { stream.dismissLeftOnComputer() })
+                    .transition(notices)
+            }
+            if showsBackground {
+                BackgroundPill(session: session)
                     .transition(notices)
             }
             switch dialog.card {
@@ -278,7 +283,12 @@ struct ConversationScreen: View {
         .animation(reduceMotion ? nil : Aurora.medium, value: stream.missingPrompts)
         .animation(reduceMotion ? nil : Aurora.medium, value: dialog.card)
         .animation(reduceMotion ? nil : Aurora.medium, value: dialog.field)
+        .animation(reduceMotion ? nil : Aurora.medium, value: showsBackground)
     }
+
+    /// The background pill shows while the computer, reachable, lists background work or a wake-up for the session:
+    /// offline its counts could be stale.
+    private var showsBackground: Bool { online && listed && RowLook.showsBackground(session) }
 
     /// A card at the bottom takes at most 60 % of the screen.
     private var cardLimit: CGFloat { screenHeight > 0 ? screenHeight * 0.6 : .infinity }
