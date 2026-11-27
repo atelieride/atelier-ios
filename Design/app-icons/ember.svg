@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <!-- Drawn by scripts/theme_icons.py: edit the script, not this file. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1024" y2="1024" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#DC6228"/><stop offset="0.55" stop-color="#E25453"/><stop offset="1" stop-color="#E8457E"/></linearGradient>
+    <radialGradient id="sheen" cx="310.7" cy="0" r="695.9" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.18"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></radialGradient>
+    <radialGradient id="depth" cx="512" cy="1118.4" r="695.9" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#4A1606" stop-opacity="0.35"/><stop offset="1" stop-color="#4A1606" stop-opacity="0"/></radialGradient>
+    <filter id="shadow" x="124" y="124" width="776" height="776" filterUnits="userSpaceOnUse"><feDropShadow dx="0" dy="22.4" stdDeviation="19.9" flood-color="#4A1606" flood-opacity="0.35"/></filter>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <rect width="1024" height="1024" fill="url(#sheen)"/>
+  <rect width="1024" height="1024" fill="url(#depth)"/>
+  <path d="M325.6 743.1 L512 280.9 L698.4 743.1" stroke="#FFFFFF" stroke-width="99.4" stroke-linecap="round" stroke-linejoin="round" filter="url(#shadow)"/>
+</svg>
