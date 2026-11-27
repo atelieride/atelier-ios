@@ -373,7 +373,7 @@ read and to answer on a small screen.
   Atelier is older than conversations (one quiet line says "The conversation needs a newer Atelier on the computer.";
   the connection remembers per Atelier version). Open Terminal swaps the conversation for the terminal on that same
   screen (the stream keeps following, what was typed stays), so the back arrow and the edge swipe leave the session;
-  ··· › Back to Conversation swaps back. It opens fitted: it shows the computer's size and leaves it alone until the
+  ··· › Back to Chat swaps back. It opens fitted: it shows the computer's size and leaves it alone until the
   person presses a key there (types, or an arrow, Esc or Tab from the keys) or taps Fit to iPhone. Until then it is only
   looked at: taps and drags stay on the phone (a tap brings the keyboard), as a click or a wheel notch reaching
   full-screen Claude Code would be input, and input takes the size. A drag over its screen, of which the phone holds

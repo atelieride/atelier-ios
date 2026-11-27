@@ -888,30 +888,30 @@ final class AtelierUITests: AtelierUITestCase {
         XCTAssertEqual(probe()["resize"], 0, "the Mac window was resized: \(probeLabel)")
         shot("58-open-terminal-fitted")
         element("terminal-more").tap()
-        let backToConversation = app.buttons["Back to Conversation"]
-        waitFor(backToConversation)
-        backToConversation.tap()
+        let backToChat = app.buttons["Back to Chat"]
+        waitFor(backToChat)
+        backToChat.tap()
         waitFor(title)
         XCTAssertTrue(title.label.contains("Refactor the sidebar"), title.label)
         XCTAssertEqual(probe()["follow"], 1, "the conversation was followed again: \(probeLabel)")
         XCTAssertEqual(probe()["resize"], 0, "the Mac window was resized: \(probeLabel)")
     }
 
-    /// The live terminal opened from a conversation: its ··· says "Back to Conversation", which returns to that same
+    /// The live terminal opened from a conversation: its ··· says "Back to Chat", which returns to that same
     /// conversation, and its back arrow leaves the session for the list in one step.
     func testLiveTerminalBackLeavesTheSessionAndMoreGoesBackToTheConversation() {
         openSessions(extra: ["-FakeHostProbe", "YES"])
         let title = openConversationTitle("s-refactor")
         openLiveTerminalFromConversation()
-        // ··· › Back to Conversation: the conversation under it, still followed.
+        // ··· › Back to Chat: the conversation under it, still followed.
         let more = element("terminal-more")
         XCTAssertEqual(more.label, "More")
         more.tap()
-        let backToConversation = app.buttons["Back to Conversation"]
-        waitFor(backToConversation)
-        XCTAssertLessThan(backToConversation.frame.height, 60, "the item wraps: \(backToConversation.frame)")
+        let backToChat = app.buttons["Back to Chat"]
+        waitFor(backToChat)
+        XCTAssertLessThan(backToChat.frame.height, 60, "the item wraps: \(backToChat.frame)")
         shot("58c-terminal-more")
-        backToConversation.tap()
+        backToChat.tap()
         waitFor(title)
         XCTAssertTrue(title.label.contains("Refactor the sidebar"), title.label)
         XCTAssertEqual(probe()["follow"], 1, "the conversation was followed again: \(probeLabel)")
@@ -938,7 +938,7 @@ final class AtelierUITests: AtelierUITestCase {
         field.typeText("a half-written thought")
         openLiveTerminalFromConversation()
         element("terminal-more").tap()
-        app.buttons["Back to Conversation"].tap()
+        app.buttons["Back to Chat"].tap()
         waitFor(field, timeout: 10)
         XCTAssertTrue((field.value as? String)?.contains("a half-written thought") == true,
                       "the draft was lost: \(String(describing: field.value))")
@@ -955,20 +955,20 @@ final class AtelierUITests: AtelierUITestCase {
         assertAtTheVeryBottom(last)
         openLiveTerminalFromConversation()
         element("terminal-more").tap()
-        app.buttons["Back to Conversation"].tap()
+        app.buttons["Back to Chat"].tap()
         waitFor(last, timeout: 10)
         settleConversation()
         shot("50i-back-from-the-terminal-small-text")
         assertAtTheVeryBottom(last)
     }
 
-    /// Beside the list, ··· › Back to Conversation swaps the column back to the conversation.
+    /// Beside the list, ··· › Back to Chat swaps the column back to the conversation.
     func testLiveTerminalBesideTheListGoesBackToTheConversation() {
         openSessions(extra: ["-ForceSplit", "YES"])
         let title = openConversationTitle("s-refactor")
         openLiveTerminalFromConversation()
         element("terminal-more").tap()
-        app.buttons["Back to Conversation"].tap()
+        app.buttons["Back to Chat"].tap()
         waitFor(title, timeout: 10)
         XCTAssertFalse(element("terminal").exists, "the terminal stayed")
     }
@@ -980,7 +980,7 @@ final class AtelierUITests: AtelierUITestCase {
         _ = openConversationTitle("s-refactor")
         openLiveTerminalFromConversation()
         element("terminal-more").tap()
-        let item = app.buttons["Back to Conversation"]
+        let item = app.buttons["Back to Chat"]
         waitFor(item)
         XCTAssertLessThan(item.frame.height, 60, "the item wraps: \(item.frame)")
         shot("58d-terminal-more-xs")

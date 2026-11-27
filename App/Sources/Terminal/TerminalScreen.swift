@@ -169,7 +169,7 @@ struct TerminalScreen: View {
 
     private var more: some View {
         MoreMenu(id: "terminal-more") {
-            Button("Back to Conversation", systemImage: "bubble.left.and.text.bubble.right") {
+            Button("Back to Chat", systemImage: "bubble.left.and.text.bubble.right") {
                 router.backToConversation()
             }
         }
@@ -461,8 +461,7 @@ private struct RailMore: View {
 
     var body: some View {
         Menu {
-            Button("Back to Conversation", systemImage: "bubble.left.and.text.bubble.right",
-                   action: backToConversation)
+            Button("Back to Chat", systemImage: "bubble.left.and.text.bubble.right", action: backToConversation)
         } label: {
             Image(systemName: "ellipsis")
                 .font(.system(size: 13.5, weight: .semibold))
