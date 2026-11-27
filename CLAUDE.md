@@ -216,14 +216,19 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
   `scrollTo` swipes the wrong list); entries are `entry-<n>`, a tool row's detail `entry-<n>-detail`, a code block
   `entry-<n>-code-<i>` with a Debug-only `…-end` marker at the end of its widest line.
 - XCUITest's `swipeUp/Down` on a list that runs under the navigation bar can start on the bar, which takes the touch:
-  once something tall sits below the list (a dialog card), its swipes do nothing. Drag or flick from coordinates below
-  the bar (`dragConversation`, `flickConversationDown`), and count a row as visible only below the bar: `isHittable`
-  of a row under it fails the test.
+  once the list is short, its swipes do nothing. Drag or flick from coordinates below the bar (`dragConversation`,
+  `flickConversationDown`), and count a row as visible only below the bar: `isHittable` of a row under it fails the
+  test.
+- The dialog card is the conversation list's last row (`CardCell`): a UI test reaches its options by dragging the
+  conversation (`reachInCard`). Only over a state view (no conversation yet, a new session's folder trust) does it
+  stand at the bottom, scrolling inside itself (`dialog-card-scroll`).
 - An older conversation page is asked 600 pt before the top (`olderReach`), so it usually arrives before the reader
   reaches the oldest row: a test of the reader's place across a prepend watches the whole scroll, not only a frame
   noted at the end.
 - Conversation cells (`UIHostingConfiguration`): `.margins(.all, 0)` and `.minSize(width: 0, height: 0)` (rows set
   their own spacing), and `.id(rowID)` on the root view so a reused cell never carries another row's SwiftUI state.
+  What a row must keep across reuse (unfolded, a card's plan shown whole) lives in `ConversationViewState`, read in
+  the view's body: a `Binding(get:set:)` over it, handed through the environment into the cell, didn't redraw it.
 - A cache of styled text (`Text`/`AttributedString` with colours, e.g. `MarkdownCache`) keeps the theme it was made
   in: check it against the palette worn (`LiveLook.shared.look.palette`). SwiftUI cells in a `UIHostingConfiguration`
   follow `LiveLook` by themselves.
