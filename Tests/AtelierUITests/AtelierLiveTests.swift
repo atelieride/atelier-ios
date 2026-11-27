@@ -211,8 +211,11 @@ final class AtelierLiveTests: XCTestCase {
         shot("phone-15-terminal-fitted")
         mark("phone-terminal")
         waitForMac("terminal")
-        // Back through the conversation to the list.
-        back()
+        // Back to the conversation from the terminal's ···, then to the list.
+        element("terminal-more").tap()
+        let backToConversation = app.buttons["Back to Conversation"]
+        waitFor(backToConversation)
+        backToConversation.tap()
         waitUntil(timeout: 10, { !fit.exists && conversation.exists }, "the terminal didn't go back to the conversation")
         backToList()
 

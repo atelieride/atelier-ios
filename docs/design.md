@@ -371,8 +371,9 @@ read and to answer on a small screen.
   place by anchoring the first visible row; older pages load within 600 pt of the top.
 - **Navigation:** a Claude session opens a screen that picks the conversation, or the terminal when the computer's
   Atelier is older than conversations (one quiet line says "The conversation needs a newer Atelier on the computer.";
-  the connection remembers per Atelier version). Open Terminal pushes the terminal over the conversation, which keeps
-  following underneath. It opens fitted: it shows the computer's size and leaves it alone until the person types
+  the connection remembers per Atelier version). Open Terminal swaps the conversation for the terminal on that same screen (the stream keeps
+  following, what was typed stays), so the back arrow and the edge swipe leave the session; ··· › Back to Conversation
+  swaps back. It opens fitted: it shows the computer's size and leaves it alone until the person types
   there or taps Fit to iPhone. Until then it is only looked at: taps and drags stay on the phone (a tap brings the
   keyboard), as a click or a wheel notch reaching full-screen Claude Code would be input, and input takes the size.
   While the phone has the size (the person typed there or tapped Fit to iPhone), taps and drags reach the program as

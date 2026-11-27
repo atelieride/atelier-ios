@@ -13,6 +13,9 @@ struct TerminalScreen: View {
     var fit = false
     /// Why the terminal shows instead of the conversation: one quiet line under the session bar.
     var notice: String?
+    /// Open Terminal's live terminal, drawn in place of the session's conversation: its ··· goes back to the
+    /// conversation. Otherwise the terminal is the session itself.
+    var overConversation = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.actionRail) private var actionRail
     @Environment(\.isSplit) private var isSplit
@@ -36,6 +39,9 @@ struct TerminalScreen: View {
     /// On a phone the bar's parts rise one after another, then the terminal; beside the list the column rises as
     /// one block instead (its parent's).
     private var partsRise: Bool { !isSplit }
+
+    /// Nothing is pushed when the terminal takes the conversation's place: its parts rise at once, as in the column.
+    private var lead: Double { overConversation ? EnterTiming.columnLead : EnterTiming.pushLead }
 
     /// The terminal's turn: after the bar's parts.
     private var terminalStep: Int {
@@ -76,7 +82,8 @@ struct TerminalScreen: View {
         .background(Aurora.bg0.ignoresSafeArea())
         .overlay(alignment: .topTrailing) {
             if actionRail {
-                TerminalRail(controller: controller, back: leave)
+                TerminalRail(controller: controller, back: leave,
+                             backToConversation: overConversation ? { router.backToConversation() } : nil)
             }
         }
         .navigationBarTitleDisplayMode(.inline)
@@ -108,7 +115,7 @@ struct TerminalScreen: View {
         VStack(spacing: 0) {
             if let session {
                 SessionBar(session: session, project: project, account: chipAccount(session.account),
-                           showsTitle: actionRail, feedback: answer, rises: partsRise,
+                           showsTitle: actionRail, feedback: answer, rises: partsRise, lead: lead,
                            inSight: inSight) { choice in
                     respond(session, choice)
                 }
@@ -137,7 +144,7 @@ struct TerminalScreen: View {
                             .id(ObjectIdentifier(stream))
                         overlays(stream)
                     }
-                    .enterRise(step: terminalStep, if: partsRise)
+                    .enterRise(step: terminalStep, lead: lead, if: partsRise)
                 }
             }
             .motionProbe("enter", active: entering)
@@ -154,6 +161,17 @@ struct TerminalScreen: View {
         // On a phone the keyboard's key is the last of the keys at the bottom instead.
         if !docksKeys {
             ToolbarItem(placement: .topBarTrailing) { keyboardButton }
+        }
+        if overConversation {
+            ToolbarItem(placement: .topBarTrailing) { more }
+        }
+    }
+
+    private var more: some View {
+        MoreMenu(id: "terminal-more") {
+            Button("Back to Conversation", systemImage: "bubble.left.and.text.bubble.right") {
+                router.backToConversation()
+            }
         }
     }
 
@@ -288,7 +306,7 @@ struct TerminalScreen: View {
     private func enter() async {
         guard entering else { return }
         let interval = MotionSignposts.interval(.enter)
-        let end = partsRise ? EnterTiming.end(terminalStep) : EnterTiming.end(0, lead: EnterTiming.columnLead)
+        let end = partsRise ? EnterTiming.end(terminalStep, lead: lead) : EnterTiming.end(0, lead: EnterTiming.columnLead)
         try? await Task.sleep(for: .seconds(Motion.seconds(end)))
         interval.end()
         entering = false
@@ -302,6 +320,8 @@ struct TerminalScreen: View {
 private struct TerminalRail: View {
     let controller: TerminalController
     let back: () -> Void
+    /// Over a conversation: the way back to it, in a ··· key under the keys.
+    var backToConversation: (() -> Void)?
     /// The column's width: the window's trailing safe area.
     @Environment(\.railWidth) private var width
     /// The system's clock and status occupy the column's top; its own rail items start below them, as do ours.
@@ -313,6 +333,25 @@ private struct TerminalRail: View {
     static let edgeMargin: CGFloat = 10
 
     var body: some View {
+        VStack(spacing: 10) {
+            keys
+            if let backToConversation {
+                // Navigation, not a key: outside the keys' accessibility container, and below them so none moves.
+                RailMore(backToConversation: backToConversation)
+            }
+        }
+        // Centred in the column, short of its outer edge.
+        .padding(.trailing, Self.edgeMargin)
+        .frame(width: width)
+        .padding(.top, Self.top)
+        // Laid over the screen's trailing edge: moved into the safe area beyond it.
+        .offset(x: width)
+        .animation(Aurora.medium, value: controller.keyboardShown)
+        // Keys of a fixed size in a column of a fixed width: their labels don't grow past it.
+        .dynamicTypeSize(...DynamicTypeSize.large)
+    }
+
+    private var keys: some View {
         VStack(spacing: 10) {
             HStack(spacing: Self.gap) {
                 RailKey(symbol: "chevron.left", label: "Back", id: "rail-back", action: back)
@@ -365,15 +404,6 @@ private struct TerminalRail: View {
             .padding(Self.inset)
             .railSurface(RoundedRectangle(cornerRadius: (Self.key + 2 * Self.inset) / 2, style: .continuous))
         }
-        // Centred in the column, short of its outer edge.
-        .padding(.trailing, Self.edgeMargin)
-        .frame(width: width)
-        .padding(.top, Self.top)
-        // Laid over the screen's trailing edge: moved into the safe area beyond it.
-        .offset(x: width)
-        .animation(Aurora.medium, value: controller.keyboardShown)
-        // Keys of a fixed size in a column of a fixed width: their labels don't grow past it.
-        .dynamicTypeSize(...DynamicTypeSize.large)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Terminal keys")
     }
@@ -421,6 +451,29 @@ private struct RailKey: View {
         .accessibilityLabel(label)
         .accessibilityValue(text == "ctrl" ? (armed ? "on" : "off") : "")
         .accessibilityIdentifier(id)
+    }
+}
+
+/// The rail's ··· key over a conversation, shaped like its other keys.
+private struct RailMore: View {
+    let backToConversation: () -> Void
+
+    var body: some View {
+        Menu {
+            Button("Back to Conversation", systemImage: "bubble.left.and.text.bubble.right",
+                   action: backToConversation)
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundStyle(Aurora.violetLight)
+                .frame(width: TerminalRail.key, height: TerminalRail.key)
+                .contentShape(Circle())
+        }
+        .buttonStyle(RailKeyStyle())
+        .padding(TerminalRail.inset)
+        .railSurface(Capsule())
+        .accessibilityLabel("More")
+        .accessibilityIdentifier("rail-more")
     }
 }
 
@@ -486,6 +539,7 @@ private struct SessionBar: View {
     let feedback: AnswerFeedback?
     /// Its parts rise one after another as the screen enters.
     let rises: Bool
+    var lead = EnterTiming.pushLead
     /// No sheet, lock or launch over it: its cues may play.
     let inSight: Bool
     let answer: (PermissionChoice) -> Void
@@ -544,7 +598,7 @@ private struct SessionBar: View {
                         .accessibilityIdentifier("terminal-context")
                 }
             }
-            .enterRise(step: 0, if: rises)
+            .enterRise(step: 0, lead: lead, if: rises)
             let extras = Self.hasExtras(session, account: account)
             if extras {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -557,11 +611,11 @@ private struct SessionBar: View {
                     }
                 }
                 .scrollBounceBehavior(.basedOnSize)
-                .enterRise(step: 1, if: rises)
+                .enterRise(step: 1, lead: lead, if: rises)
             }
             if Self.asks(session, feedback: feedback) {
                 PermissionBar(session: session, feedback: feedback, answer: answer)
-                    .enterRise(step: extras ? 2 : 1, if: rises)
+                    .enterRise(step: extras ? 2 : 1, lead: lead, if: rises)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }

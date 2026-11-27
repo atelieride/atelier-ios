@@ -1,8 +1,8 @@
 import AtelierCore
 import SwiftUI
 
-/// The sessions and their screens. Compact width: a stack, the list then a session (its conversation or its terminal),
-/// then Open Terminal's live terminal. Regular width (an unfolded iPhone Duo, an iPad): the list and the session side
+/// The sessions and their screens. Compact width: a stack, the list then a session (its conversation, which Open
+/// Terminal swaps for the live terminal, or its terminal). Regular width (an unfolded iPhone Duo, an iPad): the list and the session side
 /// by side. Where the window's safe area holds the system's status column on the trailing side (a folded iPhone Duo),
 /// toolbar actions become that column's vertical rail.
 struct SessionsStack: View {
@@ -142,9 +142,8 @@ private struct StackedSessions: View {
                 if let connection = model.selectedConnection {
                     switch route {
                     case .session(let id):
-                        SessionScreen(connection: connection, sessionID: id)
-                    case .terminal(let id):
-                        TerminalScreen(connection: connection, sessionID: id, fit: true)
+                        // Another session opened in place is a new screen: its own stream, the old one closed.
+                        SessionScreen(connection: connection, sessionID: id).id(id)
                     }
                 }
             }
@@ -152,7 +151,7 @@ private struct StackedSessions: View {
     }
 }
 
-/// The list beside the open session; Open Terminal pushes the live terminal over the session, beside the list.
+/// The list beside the open session; Open Terminal swaps the session's conversation for the live terminal in the column.
 private struct SplitSessions: View {
     @Environment(AppModel.self) private var model
     @Environment(Router.self) private var router
@@ -230,10 +229,6 @@ private struct SplitSessions: View {
                 .background(Aurora.bg0.ignoresSafeArea())
                 .id(id)
                 .transition(.asymmetric(insertion: .identity, removal: .opacity))
-                .navigationDestination(isPresented: Binding(get: { router.showsTerminal },
-                                                            set: { router.showsTerminal = $0 })) {
-                    TerminalScreen(connection: connection, sessionID: id, fit: true)
-                }
         } else {
             SplitPlaceholder()
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { placeholderFrame = $0 }

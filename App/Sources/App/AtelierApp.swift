@@ -211,10 +211,9 @@ final class Router {
     }
 
     enum SessionsRoute: Hashable {
-        /// The session's own screen: a Claude session's conversation, or a terminal.
+        /// The session's own screen: a Claude session's conversation (or its live terminal, in place of it), or a
+        /// terminal.
         case session(String)
-        /// Open Terminal: the session's live terminal, over its conversation.
-        case terminal(String)
     }
 
     enum Sheet: Identifiable {
@@ -267,17 +266,11 @@ final class Router {
         didSet {
             guard openSessionID != oldValue else { return }
             showsTerminal = false
-            // Left straight from the live terminal: the conversation that followed under it stops.
-            let covered = coveredConversation
-            coveredConversation = nil
-            covered?.close()
         }
     }
-    /// Open Terminal: the open session's live terminal over its conversation. Another session, or none, takes it away.
+    /// Open Terminal: the open session's screen draws its live terminal in place of its conversation, which keeps
+    /// following meanwhile. Another session, or none, takes it away.
     var showsTerminal = false
-    /// The conversation that keeps following under the live terminal, and how to close it: the session screen under
-    /// the terminal is out of sight, so it can't close it itself when the session is left from the terminal.
-    @ObservationIgnored var coveredConversation: (session: String, close: () -> Void)?
     /// On a phone, the row a tap entered: its card keeps the selection fill through the push and a moment after
     /// the return. The row clears it once the fill has faded; opening any other session clears it at once.
     var lingering: String?
@@ -339,23 +332,11 @@ final class Router {
     /// layout says.
     var folds: [String: Bool] = [:]
 
-    /// The phone's stack: the list, the open session, then its live terminal.
+    /// The phone's stack: the list, then the open session.
     var sessionsPath: [SessionsRoute] {
-        get {
-            guard let id = openSessionID else { return [] }
-            return showsTerminal ? [.session(id), .terminal(id)] : [.session(id)]
-        }
+        get { openSessionID.map { [.session($0)] } ?? [] }
         set {
-            switch newValue.last {
-            case .terminal(let id)?:
-                openSessionID = id
-                showsTerminal = true
-            case .session(let id)?:
-                openSessionID = id
-                showsTerminal = false
-            case nil:
-                openSessionID = nil
-            }
+            if case .session(let id)? = newValue.last { openSessionID = id } else { openSessionID = nil }
         }
     }
 
@@ -452,22 +433,25 @@ final class Router {
         return stayed
     }
 
-    /// Open Terminal, from the conversation on screen: the live terminal over it, which keeps following underneath.
+    /// Open Terminal, from the conversation on screen: its session shows the live terminal in its place.
     func openLiveTerminal() {
         guard openSessionID != nil else { return }
         showsTerminal = true
     }
 
-    /// Back from one of a session's screens: the live terminal goes back to the conversation under it; beside the
-    /// list, the session closes; in the phone's stack, the screen goes.
+    /// Back from one of a session's screens, the live terminal included: beside the list, the session closes; in the
+    /// phone's stack, the screen goes.
     func leave(_ sessionID: String, split: Bool, dismiss: DismissAction) {
-        if showsTerminal, openSessionID == sessionID {
-            showsTerminal = false
-        } else if split {
+        if split {
             openSessionID = nil
         } else {
             dismiss()
         }
+    }
+
+    /// The live terminal shows the session's conversation again.
+    func backToConversation() {
+        showsTerminal = false
     }
 
     /// Shows `toast` over the sessions for a moment, as the list shows its own.

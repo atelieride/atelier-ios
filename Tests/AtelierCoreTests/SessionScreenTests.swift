@@ -4,9 +4,9 @@ import Testing
 @testable import AtelierCore
 
 @MainActor
-@Suite("The session on screen: its conversation, the live terminal over it, and the way back")
+@Suite("The session on screen: its conversation, the live terminal in its place, and the way back")
 struct SessionRouterTests {
-    @Test("a session opens as its own screen; Open Terminal pushes the live terminal over it")
+    @Test("a session opens as its own screen; Open Terminal swaps its conversation for the live terminal in place")
     func paths() {
         let router = Router()
         router.openSession("s-refactor")
@@ -14,14 +14,16 @@ struct SessionRouterTests {
         #expect(!router.showsTerminal)
         router.openLiveTerminal()
         #expect(router.showsTerminal)
-        #expect(router.sessionsPath == [.session("s-refactor"), .terminal("s-refactor")])
-        // Back from the terminal: the session's screen again.
-        router.sessionsPath = [.session("s-refactor")]
-        #expect(router.openSessionID == "s-refactor")
+        // The stack doesn't grow: the system back arrow and the swipe leave the session.
+        #expect(router.sessionsPath == [.session("s-refactor")])
+        router.backToConversation()
         #expect(!router.showsTerminal)
-        // Back to the list.
+        #expect(router.openSessionID == "s-refactor")
+        // Back to the list, from the live terminal.
+        router.openLiveTerminal()
         router.sessionsPath = []
         #expect(router.openSessionID == nil)
+        #expect(!router.showsTerminal)
     }
 
     @Test("Open Terminal needs a session on screen")
@@ -46,27 +48,28 @@ struct SessionRouterTests {
         router.openSessionID = nil
         #expect(!router.showsTerminal)
     }
+}
 
-    @Test("the conversation kept under the live terminal closes when the session is left from there")
-    func coveredConversationClosesWhenLeft() {
-        let router = Router()
-        var closed: [String] = []
-        router.openSession("s-refactor")
-        router.openLiveTerminal()
-        router.coveredConversation = (session: "s-refactor", close: { closed.append("s-refactor") })
-        // Back to the conversation: it is still shown, so nothing closes.
-        router.sessionsPath = [.session("s-refactor")]
-        #expect(closed.isEmpty)
-        // Straight from the terminal to another session.
-        router.openLiveTerminal()
-        router.openSession("s-polish")
-        #expect(closed == ["s-refactor"])
-        #expect(router.coveredConversation == nil)
-        // From the terminal to the list.
-        router.openLiveTerminal()
-        router.coveredConversation = (session: "s-polish", close: { closed.append("s-polish") })
-        router.sessionsPath = []
-        #expect(closed == ["s-refactor", "s-polish"])
+@MainActor
+@Suite("The live terminal takes the conversation's place")
+struct LiveTerminalChoiceTests {
+    @Test("only a conversation is swapped for the live terminal")
+    func onlyAConversationSwaps() {
+        #expect(SessionRoute.conversation.showsLiveTerminal(chosen: true))
+        #expect(!SessionRoute.conversation.showsLiveTerminal(chosen: false))
+        #expect(!SessionRoute.pending.showsLiveTerminal(chosen: true))
+        #expect(!SessionRoute.terminal(fit: true, notice: "n").showsLiveTerminal(chosen: true))
+        #expect(!SessionRoute.terminal(fit: false, notice: nil).showsLiveTerminal(chosen: true))
+    }
+
+    @Test("leaving the session clears the router's choice, but the outgoing screen keeps what it showed")
+    func leavingKeepsTheTerminalOnTheOutgoingScreen() {
+        // While the session is open the screen follows the router.
+        #expect(SessionRoute.chosenTerminal(was: false, routerChose: true, open: "s1", session: "s1"))
+        #expect(!SessionRoute.chosenTerminal(was: true, routerChose: false, open: "s1", session: "s1"))
+        // No session open (left from the terminal), or another one: it keeps its own.
+        #expect(SessionRoute.chosenTerminal(was: true, routerChose: false, open: nil, session: "s1"))
+        #expect(!SessionRoute.chosenTerminal(was: false, routerChose: true, open: "s2", session: "s1"))
     }
 }
 
@@ -125,16 +128,6 @@ struct SessionRouteTests {
                     == .terminal(fit: false, notice: nil))
         }
         #expect(SessionScreen.listingWait == .seconds(3))
-    }
-
-    @Test("under the live terminal only a conversation keeps its screen: one view at a time draws the terminal")
-    func drawsUnderTheLiveTerminal() {
-        #expect(SessionRoute.conversation.draws(covered: true))
-        #expect(!SessionRoute.terminal(fit: true, notice: "The conversation can't be read. Open the terminal.")
-            .draws(covered: true))
-        #expect(!SessionRoute.terminal(fit: false, notice: nil).draws(covered: true))
-        #expect(SessionRoute.terminal(fit: false, notice: nil).draws(covered: false))
-        #expect(SessionRoute.pending.draws(covered: false))
     }
 
     @Test("a session no longer reported as Claude's opens its terminal")

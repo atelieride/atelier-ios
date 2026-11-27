@@ -887,11 +887,114 @@ final class AtelierUITests: AtelierUITestCase {
         XCTAssertEqual(probe()["attach"], 1, probeLabel)
         XCTAssertEqual(probe()["resize"], 0, "the Mac window was resized: \(probeLabel)")
         shot("58-open-terminal-fitted")
-        back()
+        element("terminal-more").tap()
+        let backToConversation = app.buttons["Back to Conversation"]
+        waitFor(backToConversation)
+        backToConversation.tap()
         waitFor(title)
         XCTAssertTrue(title.label.contains("Refactor the sidebar"), title.label)
         XCTAssertEqual(probe()["follow"], 1, "the conversation was followed again: \(probeLabel)")
         XCTAssertEqual(probe()["resize"], 0, "the Mac window was resized: \(probeLabel)")
+    }
+
+    /// The live terminal opened from a conversation: its ··· says "Back to Conversation", which returns to that same
+    /// conversation, and its back arrow leaves the session for the list in one step.
+    func testLiveTerminalBackLeavesTheSessionAndMoreGoesBackToTheConversation() {
+        openSessions(extra: ["-FakeHostProbe", "YES"])
+        let title = openConversationTitle("s-refactor")
+        openLiveTerminalFromConversation()
+        // ··· › Back to conversation: the conversation under it, still followed.
+        let more = element("terminal-more")
+        XCTAssertEqual(more.label, "More")
+        more.tap()
+        let backToConversation = app.buttons["Back to Conversation"]
+        waitFor(backToConversation)
+        XCTAssertLessThan(backToConversation.frame.height, 60, "the item wraps: \(backToConversation.frame)")
+        shot("58c-terminal-more")
+        backToConversation.tap()
+        waitFor(title)
+        XCTAssertTrue(title.label.contains("Refactor the sidebar"), title.label)
+        XCTAssertEqual(probe()["follow"], 1, "the conversation was followed again: \(probeLabel)")
+        // The back arrow: the list, not the conversation.
+        openLiveTerminalFromConversation()
+        back()
+        waitUntil({ !self.element("terminal").exists }, "the terminal stayed after the back arrow")
+        scrollToTop()
+        waitFor(element("connection-status"), timeout: 10)
+        XCTAssertFalse(title.exists, "the conversation showed on the way back")
+        waitUntil({ self.probe()["unfollow"] == 1 }, "the conversation is still followed: \(probeLabel)")
+    }
+
+    /// What was typed in the composer survives a visit to the live terminal.
+    func testTheComposerKeepsItsDraftThroughTheLiveTerminal() {
+        openSessions()
+        _ = openConversationTitle("s-refactor")
+        let answer = element("dialog-option-1")
+        waitFor(answer, timeout: 10)
+        answer.tap()
+        let field = element("composer-field")
+        waitFor(field, timeout: 10)
+        field.tap()
+        field.typeText("a half-written thought")
+        openLiveTerminalFromConversation()
+        element("terminal-more").tap()
+        app.buttons["Back to Conversation"].tap()
+        waitFor(field, timeout: 10)
+        XCTAssertTrue((field.value as? String)?.contains("a half-written thought") == true,
+                      "the draft was lost: \(String(describing: field.value))")
+    }
+
+    /// Beside the list, ··· › Back to Conversation swaps the column back to the conversation.
+    func testLiveTerminalBesideTheListGoesBackToTheConversation() {
+        openSessions(extra: ["-ForceSplit", "YES"])
+        let title = openConversationTitle("s-refactor")
+        openLiveTerminalFromConversation()
+        element("terminal-more").tap()
+        app.buttons["Back to Conversation"].tap()
+        waitFor(title, timeout: 10)
+        XCTAssertFalse(element("terminal").exists, "the terminal stayed")
+    }
+
+    /// The menu's item stays on one line at the smallest and the default text size.
+    func testLiveTerminalMenuItemFitsAtTheSmallestTextSize() {
+        launch(paired: true, extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXS"])
+        waitFor(element("session-s-polish"), timeout: 10)
+        _ = openConversationTitle("s-refactor")
+        openLiveTerminalFromConversation()
+        element("terminal-more").tap()
+        let item = app.buttons["Back to Conversation"]
+        waitFor(item)
+        XCTAssertLessThan(item.frame.height, 60, "the item wraps: \(item.frame)")
+        shot("58d-terminal-more-xs")
+    }
+
+    /// The edge swipe leaves the session from the live terminal, as the arrow does.
+    func testLiveTerminalEdgeSwipeLeavesTheSession() {
+        openSessions(extra: ["-FakeHostProbe", "YES"])
+        let title = openConversationTitle("s-refactor")
+        openLiveTerminalFromConversation()
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 2, dy: 0))
+        edge.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+        waitUntil({ !self.element("terminal").exists }, "the terminal stayed after the edge swipe")
+        scrollToTop()
+        waitFor(element("connection-status"), timeout: 10)
+        XCTAssertFalse(title.exists, "the conversation showed on the way back")
+        waitUntil({ self.probe()["unfollow"] == 1 }, "the conversation is still followed: \(probeLabel)")
+    }
+
+    private func openConversationTitle(_ id: String) -> XCUIElement {
+        scrollTo("session-\(id)").tap()
+        let title = element("conversation-title")
+        waitFor(title, timeout: 10)
+        return title
+    }
+
+    private func openLiveTerminalFromConversation() {
+        element("conversation-more").tap()
+        let openTerminal = app.buttons["Open Terminal"]
+        waitFor(openTerminal)
+        openTerminal.tap()
+        waitFor(element("terminal"), timeout: 10)
     }
 
     /// Over full-screen Claude Code, which tracks the mouse, Open Terminal's terminal at the computer's size takes no

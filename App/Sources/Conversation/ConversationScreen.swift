@@ -37,6 +37,24 @@ enum ConversationState: Equatable {
     }
 }
 
+/// The ··· menu in a session screen's bar, the same on the conversation and on the live terminal.
+struct MoreMenu<Items: View>: View {
+    let id: String
+    @ViewBuilder let items: Items
+
+    var body: some View {
+        Menu {
+            items
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Aurora.violetLight)
+        }
+        .accessibilityLabel("More")
+        .accessibilityIdentifier(id)
+    }
+}
+
 /// A Claude session's conversation (protocol §6.6): the session's name and what it is doing on top, the ··· menu with
 /// Open Terminal, the conversation, or what stands in for it while there is none to show, and the composer at the
 /// bottom. The stream is the session screen's, kept across Open Terminal. It is drawn in the style Settings › Claude
@@ -51,25 +69,30 @@ struct ConversationScreen: View {
     @Environment(Router.self) private var router
     @Environment(\.dismiss) private var dismiss
     @Environment(\.isSplit) private var isSplit
-    @State private var viewState = ConversationViewState()
+    /// The session screen's: what was unfolded, typed and refused outlives this screen's visits to the live terminal.
+    let viewState: ConversationViewState
     @State private var atBottom = true
     @State private var unseen = 0
     @State private var scrollRequest = 0
     /// What the composer holds.
-    @State private var draft = ""
+    @Binding var draft: String
     /// Why the last send or Stop didn't go.
-    @State private var refusal: Composer.Refusal?
+    @Binding var refusal: Composer.Refusal?
     /// The screen's height, its bars included: a card takes at most 60 % of it.
     @State private var screenHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Conversation or Terminal style, as Settings keeps it in `defaults`.
     @AppStorage private var style: ConversationStyle
 
-    init(connection: ComputerConnection, stream: ConversationStream, session: Session, defaults: UserDefaults) {
+    init(connection: ComputerConnection, stream: ConversationStream, session: Session, defaults: UserDefaults,
+         viewState: ConversationViewState, draft: Binding<String>, refusal: Binding<Composer.Refusal?>) {
         self.connection = connection
         self.stream = stream
         self.session = session
         self.defaults = defaults
+        self.viewState = viewState
+        _draft = draft
+        _refusal = refusal
         _style = ConversationStyle.storage(in: defaults)
     }
 
@@ -146,15 +169,9 @@ struct ConversationScreen: View {
     }
 
     private var more: some View {
-        Menu {
+        MoreMenu(id: "conversation-more") {
             Button("Open Terminal", systemImage: "apple.terminal") { router.openLiveTerminal() }
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Aurora.violetLight)
         }
-        .accessibilityLabel("More")
-        .accessibilityIdentifier("conversation-more")
     }
 
     // MARK: The list
