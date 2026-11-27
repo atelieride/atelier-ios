@@ -131,6 +131,10 @@ struct Composer: View {
                 .frame(width: control, height: control)
                 .background(Circle().fill(Aurora.bg3))
                 .overlay(Circle().strokeBorder(Aurora.lineStrong, lineWidth: 1))
+                .overlay {
+                    // Offline, the state is the last one heard: nothing goes round.
+                    if enabled { WorkingRing() }
+                }
                 .contentShape(Circle())
         }
         .buttonStyle(RoundButtonStyle())
@@ -179,6 +183,41 @@ struct Composer: View {
         .padding(.vertical, 2)
         .background(Capsule().fill(Aurora.violet.opacity(0.14)))
         .overlay(Capsule().strokeBorder(Aurora.violet.opacity(0.34), lineWidth: 1))
+    }
+}
+
+/// Around Stop while Claude works: an arc in the working colour goes round the button's rim, its tail fading, so the
+/// composer says Claude is at it even when the conversation's working line is out of view. It sits inside the
+/// button's frame and only rotates: nothing around it moves. Reduce Motion keeps the whole ring still instead.
+private struct WorkingRing: View {
+    @State private var turned = false
+    @Environment(\.motionReduced) private var reduced
+
+    private static let line: CGFloat = 2
+    /// The arc's ends on the circle, as fractions of a turn; the gradient spans exactly them, so the faded tail's
+    /// round cap (before the start angle) takes the transparent end, not the bright one.
+    private static let tail = 0.05
+    private static let head = 0.38
+
+    var body: some View {
+        if reduced {
+            Circle()
+                .strokeBorder(Aurora.working.opacity(0.85), lineWidth: Self.line)
+                .accessibilityHidden(true)
+        } else {
+            Circle()
+                .inset(by: Self.line / 2)
+                .trim(from: Self.tail, to: Self.head)
+                .stroke(AngularGradient(colors: [Aurora.working.opacity(0), Aurora.working], center: .center,
+                                        startAngle: .degrees(Self.tail * 360), endAngle: .degrees(Self.head * 360)),
+                        style: StrokeStyle(lineWidth: Self.line, lineCap: .round))
+                // Only the rotation repeats: the button's own transitions and layout keep their animations.
+                .animation(.linear(duration: Motion.seconds(1100)).repeatForever(autoreverses: false)) { arc in
+                    arc.rotationEffect(.degrees(turned ? 360 : 0))
+                }
+                .onAppear { turned = true }
+                .accessibilityHidden(true)
+        }
     }
 }
 
