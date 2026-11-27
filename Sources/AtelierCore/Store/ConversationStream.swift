@@ -110,7 +110,8 @@ public final class ConversationStream: Identifiable {
     @ObservationIgnored private weak var connection: ComputerConnection?
     /// Whether the computer sent this stream a `chat` on the current link, so it follows the session there.
     @ObservationIgnored private(set) var hearsChats = false
-    /// Claude works on the session (it runs, waits for an answer, or is starting): a prompt sent may still come.
+    /// Claude works on the session (it runs, waits for an answer, is starting or compacts): a prompt sent may still
+    /// come.
     @ObservationIgnored private var claudeWorks = false
     /// The session is listed and Claude doesn't work: done, idle, stopped.
     @ObservationIgnored private var claudeDone = false
@@ -211,7 +212,10 @@ public final class ConversationStream: Identifiable {
     /// session changes: the countdown to missing prompts starts again only when Claude starts or stops working.
     func sessionChanged(_ session: Session?) {
         dialog.sessionChanged(session)
-        claudeWorks = session.map { $0.state == .running || $0.state == .waiting || $0.starting } ?? false
+        // Compacting counts: the session may stay idle meanwhile (a /compact typed while Claude waited), and what was
+        // said here comes into the transcript only once the compaction is over.
+        claudeWorks = session.map { $0.state == .running || $0.state == .waiting || $0.starting || $0.compacting }
+            ?? false
         let done = session != nil && !claudeWorks
         guard done != claudeDone else { return }
         claudeDone = done

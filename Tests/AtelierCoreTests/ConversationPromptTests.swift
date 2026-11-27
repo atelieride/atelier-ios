@@ -149,6 +149,27 @@ struct ConversationPromptTests {
         #expect(await eventually { stream.pendingPrompts.isEmpty })
     }
 
+    @Test("while Claude compacts, a prompt said here stays sent, however long the compaction takes")
+    func aPromptStaysSentWhileClaudeCompacts() async throws {
+        let shown = try await SessionDialogTests.shown()
+        let (link, stream) = (shown.link, shown.stream)
+        link.host(SessionDialogTests.state(Self.session(.idle)))
+        try await ConversationStreamTests.settle(shown.connection, link)
+        // A /compact said while Claude waited: the session stays idle, only its detail says it compacts.
+        try await Self.said(shown, "/compact", number: 1)
+        link.host(SessionDialogTests.state(Self.session(.idle, detail: Session.compactingDetail)))
+        try await Task.sleep(for: SessionDialogTests.timing.missingAfter * 3)
+        #expect(stream.pendingPrompts.map(\.state) == [.sent])
+        // A prompt said during the compaction waits for it too.
+        try await Self.said(shown, "Then run the tests", number: 2)
+        try await Task.sleep(for: SessionDialogTests.timing.missingAfter * 3)
+        #expect(stream.pendingPrompts.map(\.state) == [.sent, .sent])
+        // Done: Claude Code writes the compaction's boundary, then the command, which confirms its prompt.
+        link.host(.chat(ChatUpdate(id: "t1", conversation: "c1",
+                                   entries: [Entry(n: 3, .compact), Entry(n: 4, .prompt("/compact"))])))
+        #expect(await eventually { stream.pendingPrompts.map(\.text) == ["Then run the tests"] })
+    }
+
     @Test("while a prompt said here starts Claude's work, the working line counts from when it was said")
     func theWorkingLineCountsFromThePromptSaidHere() async throws {
         let earlier = Entry(n: 1, at: 1_000, .prompt("Earlier"))
@@ -172,8 +193,8 @@ struct ConversationPromptTests {
         #expect(stream.workingSince == 5_000)
     }
 
-    static func session(_ state: SessionState) -> Session {
-        Session(id: "t1", project: "p1", title: "Refactor", claude: true, state: state, createdAt: 1)
+    static func session(_ state: SessionState, detail: String? = nil) -> Session {
+        Session(id: "t1", project: "p1", title: "Refactor", claude: true, state: state, createdAt: 1, detail: detail)
     }
 
     @Test("a slash command is a prompt too")
