@@ -3,8 +3,9 @@ import Foundation
 import notify
 
 /// What the fake host's Claude sessions hold as conversations (protocol §6.6): their transcripts as entries, and the
-/// dialogs their screens show. s-refactor has a long transcript (160 entries, every kind) to page through; the other
-/// sessions a few entries from their terminal's opening.
+/// dialogs their screens show. s-refactor has a long transcript (160 entries, every kind) to page through, s-flaky a
+/// long one of Markdown replies (47 entries) that opens at its very bottom; the other sessions a few entries from their
+/// terminal's opening.
 enum FakeConversation {
     /// Entries per page: within the contract's 200, and small enough that s-refactor takes four pages.
     static let pageSize = 40
@@ -240,7 +241,8 @@ enum FakeConversation {
         """
     }
 
-    /// A few entries from the session's terminal opening, for the Claude sessions other than s-refactor.
+    /// A few entries from the session's terminal opening, for the Claude sessions other than s-refactor; s-flaky's
+    /// long conversation (`flaky`).
     static func short(for session: Session, now: Double) -> [Entry] {
         let last = session.lastMessageAt ?? now
         var t = Transcript(start: last - 4 * minute, step: minute)

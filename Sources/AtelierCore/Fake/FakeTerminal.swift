@@ -216,7 +216,7 @@ final class FakeTerminal {
                 "\(violet)⏺\(reset) The test waited a fixed 50 ms; the backoff's jitter can exceed it.",
                 "\(dim)  ⎿  Updated tests/reconnect.test.ts\(reset)",
                 "",
-                "\(green)⏺\(reset) Fixed: the test now waits for the reconnect itself. 200 runs, all green.",
+                "\(green)⏺\(reset) The pull request is all green; it only waits for a review now.",
             ]
         case "s-pairing":
             return [
