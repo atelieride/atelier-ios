@@ -182,7 +182,9 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
   it: `.clipped()` keeps it true.
 - Dynamic Type in a UI test: the launch argument `-UIPreferredContentSizeCategoryName
   UICTContentSizeCategoryAccessibilityXXXL`, never the shared simulator's setting.
-- The simulators run in Italian, so system alerts are in Italian.
+- The simulators run in Italian, so system alerts are in Italian, and a number interpolated into a SwiftUI string
+  (`Text`, `accessibilityLabel`) is formatted for Italian: 1240 reads "1.240". UI tests match the words around a
+  number, never a grouped one.
 - A simulator gets a real APNs token, so the live check registers for pushes for real.
 - `Tests/Fixtures/` holds vectors from elsewhere: the Noise test vectors (cacophony, AESGCM) and Atelier's interop
   vectors (`remote-interop-vectors.json`, from Atelier's `src/main/remote/interop-vectors.test.ts`). Never edit them
