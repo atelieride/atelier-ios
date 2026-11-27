@@ -13,6 +13,8 @@ struct ConversationRow: Hashable, Identifiable {
         case entry(Int)
         case pending(UUID)
         case working
+        /// The card of what Claude Code asks, the list's last row.
+        case card
     }
 
     var kind: Kind
@@ -23,6 +25,7 @@ struct ConversationRow: Hashable, Identifiable {
         case .entry(let n): "entry-\(n)"
         case .pending(let id): "pending-\(id)"
         case .working: "working"
+        case .card: "card"
         }
     }
 }
@@ -34,14 +37,16 @@ enum GroupPlace: Hashable {
 
 enum ConversationRows {
     /// The list top to bottom: the top row, the entries (a `/compact` above the divider of the compaction it asked
-    /// for), the prompts still on their way, and the working line.
+    /// for), the prompts still on their way, the working line, and the card of what Claude Code asks (`card`), which
+    /// scrolls with the conversation.
     static func make(entries: [Entry], pending: [PendingPrompt], reachedStart: Bool, loadingOlder: Bool,
-                     startedOver: Bool, working: Bool) -> [ConversationRow] {
+                     startedOver: Bool, working: Bool, card: Bool = false) -> [ConversationRow] {
         let top: ConversationRow.Top = reachedStart ? .start(startedOver: startedOver) : loadingOlder ? .loading : .more
         var rows = [ConversationRow(kind: .top(top))]
         rows += asTyped(entries).map { ConversationRow(kind: .entry($0.n)) }
         rows += pending.map { ConversationRow(kind: .pending($0.id)) }
         if working { rows.append(ConversationRow(kind: .working)) }
+        if card { rows.append(ConversationRow(kind: .card)) }
         return rows
     }
 

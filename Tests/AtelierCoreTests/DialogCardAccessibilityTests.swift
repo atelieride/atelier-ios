@@ -55,7 +55,8 @@ struct DialogCardAccessibilityTests {
     /// The permission card on screen, its terminal counted.
     static func host(_ opened: Opened) async throws -> (UIWindow, SessionDialogTests.Shown) {
         let shown = try await SessionDialogTests.card()
-        let card = DialogCard(content: CardContent.make(SessionDialogTests.bash, entry: nil), dialog: shown.stream.dialog,
+        let card = DialogCard(content: CardContent.make(SessionDialogTests.bash, entry: nil),
+                              screen: SessionDialogTests.bash, dialog: shown.stream.dialog,
                               openTerminal: { opened.count += 1 })
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
@@ -90,7 +91,7 @@ struct DialogCardAccessibilityTests {
             if terminalStyle {
                 TerminalDialogCard(content: content, screen: SessionDialogTests.bash, dialog: dialog, openTerminal: {})
             } else {
-                DialogCard(content: content, dialog: dialog, openTerminal: {})
+                DialogCard(content: content, screen: SessionDialogTests.bash, dialog: dialog, openTerminal: {})
             }
         })
         defer { window.isHidden = true }

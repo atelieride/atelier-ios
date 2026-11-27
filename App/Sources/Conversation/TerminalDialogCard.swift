@@ -1,51 +1,47 @@
 import AtelierCore
 import SwiftUI
 
-/// Claude Code's dialog in the Terminal style, in the composer's place: its rows in monospace, the first in the
-/// waiting colour, and its options as text rows to tap, the first under Claude Code's `❯`. A permission whose option
-/// can carry feedback says Claude Code's keys under them: "Esc to cancel" chooses that option as it is, "Tab to amend"
-/// arms its text in the composer. Same identifiers, labels and answers as the Conversation style's card.
+/// Claude Code's dialog in the Terminal style, the conversation's last row (or the bottom of the screen while there is
+/// no conversation): its rows in monospace, the first in the waiting colour, and its options as text rows to tap, the
+/// first under Claude Code's `❯`. A permission whose option can carry feedback says Claude Code's keys under them:
+/// "Esc to cancel" chooses that option as it is, "Tab to amend" arms its text in the composer. Same identifiers,
+/// labels and answers as the Conversation style's card.
 struct TerminalDialogCard: View {
     let content: CardContent
     let screen: DialogScreen
     let dialog: SessionDialog
     let openTerminal: () -> Void
-    /// The most the card takes of the screen.
-    var maxHeight: CGFloat = .infinity
+    var placement = CardPlacement.list
 
     var body: some View {
         // An option armed: the card steps back to its title row, the composer under it takes the text.
         let armed = dialog.field != nil
         let answered = dialog.isAnswered
         let shape = RoundedRectangle(cornerRadius: Aurora.radius, style: .continuous)
-        UpTo(limit: maxHeight) {
-            ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: 2) {
-                    titleRow(armed: armed)
-                    if !armed { request }
-                    if let problem = dialog.problem {
-                        DialogProblem(message: SessionsView.answerError(problem), mono: true)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .transition(.opacity)
-                    }
-                    if !armed {
-                        options
-                        keys
-                    }
+        CardBody(placement: placement) {
+            VStack(alignment: .leading, spacing: 2) {
+                titleRow(armed: armed)
+                if !armed { request }
+                if let problem = dialog.problem {
+                    DialogProblem(message: SessionsView.answerError(problem), mono: true)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .transition(.opacity)
                 }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                // The page just answered stays shown, quieter, until the next one is read.
-                .opacity(answered ? 0.5 : 1)
+                if !armed {
+                    options
+                    keys
+                }
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .accessibilityIdentifier("dialog-card-scroll")
-            // A new page (the next question, another request) starts afresh at its top, at once.
-            .id(screen.ask ?? screen.id)
-            .transaction(value: screen.ask ?? screen.id) { $0.animation = nil }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // The page just answered stays shown, quieter, until the next one is read.
+            .opacity(answered ? 0.5 : 1)
         }
+        // A new page (the next question, another request) starts afresh (at the bottom, at its top), at once.
+        .id(screen.ask ?? screen.id)
+        .transaction(value: screen.ask ?? screen.id) { $0.animation = nil }
         // Meanwhile it takes no tap: a second one would land on what the dialog shows next.
         .allowsHitTesting(!answered)
         .font(TerminalText.font)
@@ -54,8 +50,9 @@ struct TerminalDialogCard: View {
         .background(shape.fill(Aurora.bg1))
         .clipShape(shape)
         .overlay(shape.strokeBorder(Aurora.waiting.opacity(0.34), lineWidth: 1))
-        .padding(.horizontal, 10)
-        .padding(.bottom, 10)
+        // In the list it lines up with the rows; at the bottom, 10 pt from the screen's sides and bottom.
+        .padding(.horizontal, placement == .list ? 0 : 10)
+        .padding(.bottom, placement == .list ? 0 : 10)
         .accessibilityElement(children: .contain)
     }
 
@@ -77,7 +74,7 @@ struct TerminalDialogCard: View {
                 .accessibilityValue(content.kind)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("dialog-card")
-                // VoiceOver lands here first: the terminal is one action away, as the ··· menu has it.
+                // VoiceOver reads the card from here: the terminal is one action away, as the ··· menu has it.
                 .accessibilityAction(named: "Open the terminal", openTerminal)
             if sending {
                 // The answer typed in the composer is on its way.

@@ -56,9 +56,10 @@ struct MoreMenu<Items: View>: View {
 }
 
 /// A Claude session's conversation (protocol §6.6): the session's name and what it is doing on top, the ··· menu with
-/// Open Terminal, the conversation, or what stands in for it while there is none to show, and the composer at the
-/// bottom. The stream is the session screen's, kept across Open Terminal. It is drawn in the style Settings › Claude
-/// sessions chose, and drawn again at once when it changes there.
+/// Open Terminal, the conversation (the card of what Claude Code asks is its last row, scrolling with it), or what
+/// stands in for it while there is none to show, and the composer at the bottom. The stream is the session screen's,
+/// kept across Open Terminal. It is drawn in the style Settings › Claude sessions chose, and drawn again at once when
+/// it changes there.
 struct ConversationScreen: View {
     let connection: ComputerConnection
     let stream: ConversationStream
@@ -74,11 +75,15 @@ struct ConversationScreen: View {
     @State private var atBottom = true
     @State private var unseen = 0
     @State private var scrollRequest = 0
+    /// A card shows in the list and the reader is scrolled away from it.
+    @State private var cardAway = false
+    /// Bumped to bring the card into view.
+    @State private var cardRequest = 0
     /// What the composer holds.
     @Binding var draft: String
     /// Why the last send or Stop didn't go.
     @Binding var refusal: Composer.Refusal?
-    /// The screen's height, its bars included: a card takes at most 60 % of it.
+    /// The screen's height, its bars included: a card at the bottom takes at most 60 % of it.
     @State private var screenHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Conversation or Terminal style, as Settings keeps it in `defaults`.
@@ -121,7 +126,8 @@ struct ConversationScreen: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .bottom) {
                 // Its own view: the reader's position changing redraws the pill, not the list's rows.
-                NewMessagesPill(atBottom: $atBottom, unseen: $unseen, request: $scrollRequest, hidden: state != nil)
+                ConversationPill(atBottom: $atBottom, unseen: $unseen, cardAway: $cardAway, request: $scrollRequest,
+                                 cardRequest: $cardRequest, dialog: stream.dialog, hidden: state != nil)
             }
             bottom
         }
@@ -180,23 +186,28 @@ struct ConversationScreen: View {
         let entries = stream.entries
         // A prompt Claude finished without leaves the list for a notice above the composer.
         let pending = stream.waitingPrompts
+        let card = CardRow.of(stream.dialog) { stream.entry($0) }
         let rows = ConversationRows.make(entries: entries, pending: pending,
                                          reachedStart: stream.reachedStart, loadingOlder: stream.loadingOlder,
-                                         startedOver: stream.startedOver, working: ConversationRows.works(session))
+                                         startedOver: stream.startedOver, working: ConversationRows.works(session),
+                                         card: card != nil)
         let content = RowContent.make(rows: rows, entries: entries, pending: pending, waitingFor: waitingFor,
                                       detail: session.detail,
-                                      since: ConversationRows.workingSince(session, stream: stream.workingSince))
+                                      since: ConversationRows.workingSince(session, stream: stream.workingSince),
+                                      card: card)
         // Read here, so the list hears the stream come back after a dropped link: nothing it shows changes then.
         let olderReachable = stream.phase == .live && connection.status == .online
         return ConversationList(rows: rows, content: content, style: style, state: viewState,
                                 loadOlder: { [stream] in stream.loadOlder() }, olderReachable: olderReachable,
-                                bottom: $atBottom, unseen: $unseen, scrollRequest: scrollRequest)
+                                bottom: $atBottom, unseen: $unseen, scrollRequest: scrollRequest,
+                                card: CardHost(dialog: stream.dialog, openTerminal: { router.openLiveTerminal() }),
+                                cardAway: $cardAway, cardRequest: cardRequest)
             // Edge to edge, inset by the bars: rows scroll beneath the navigation bar and the home indicator, and the
             // ones just past the screen's edges are laid out.
             .ignoresSafeArea(.container, edges: .vertical)
     }
 
-    /// The entry the card at the bottom is about.
+    /// The entry the card is about.
     private var waitingFor: Int? {
         if case .answer(let screen) = stream.dialog.card { return screen.entry }
         return nil
@@ -204,11 +215,14 @@ struct ConversationScreen: View {
 
     // MARK: The bottom
 
-    /// The composer, or in its place the card of what Claude Code asks (its title row above the composer while an
-    /// option of it takes the text); above them what became of a prompt that never came into the conversation, or
-    /// found Claude asking something.
+    /// The composer, but while Claude Code asks something (the card, at the end of the conversation) unless an option
+    /// of it takes the text; while there is no conversation to scroll, the card itself in the composer's place (its
+    /// title row above the composer while an option of it takes the text). Above them what became of a prompt that
+    /// never came into the conversation, or found Claude asking something.
     private var bottom: some View {
         let dialog = stream.dialog
+        // The list has the card as its last row.
+        let inList = state == nil
         let rises: AnyTransition = reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity)
         let notices: AnyTransition = reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity)
         return VStack(spacing: 0) {
@@ -223,25 +237,30 @@ struct ConversationScreen: View {
             }
             switch dialog.card {
             case .answer(let screen):
-                let content = CardContent.make(screen, entry: screen.entry.flatMap { stream.entry($0) })
-                Group {
-                    if style == .terminal {
-                        TerminalDialogCard(content: content, screen: screen, dialog: dialog,
-                                           openTerminal: { router.openLiveTerminal() }, maxHeight: cardLimit)
-                    } else {
-                        DialogCard(content: content, dialog: dialog, openTerminal: { router.openLiveTerminal() },
-                                   maxHeight: cardLimit)
+                if !inList {
+                    let content = CardContent.make(screen, entry: screen.entry.flatMap { stream.entry($0) })
+                    Group {
+                        if style == .terminal {
+                            TerminalDialogCard(content: content, screen: screen, dialog: dialog,
+                                               openTerminal: { router.openLiveTerminal() },
+                                               placement: .bottom(limit: cardLimit))
+                        } else {
+                            DialogCard(content: content, screen: screen, dialog: dialog,
+                                       openTerminal: { router.openLiveTerminal() }, placement: .bottom(limit: cardLimit))
+                        }
                     }
+                    .transition(rises)
                 }
-                .transition(rises)
                 if dialog.field != nil {
                     composer
                         .transition(.opacity)
                 }
             case .terminal(let reason):
-                TerminalOnlyCard(reason: reason, dialog: dialog, openTerminal: { router.openLiveTerminal() },
-                                 mono: style == .terminal, maxHeight: cardLimit)
-                    .transition(rises)
+                if !inList {
+                    TerminalOnlyCard(reason: reason, dialog: dialog, openTerminal: { router.openLiveTerminal() },
+                                     mono: style == .terminal, placement: .bottom(limit: cardLimit))
+                        .transition(rises)
+                }
             case .none:
                 composer
                     .transition(.opacity)
@@ -253,7 +272,7 @@ struct ConversationScreen: View {
         .animation(reduceMotion ? nil : Aurora.medium, value: dialog.field)
     }
 
-    /// A card takes at most 60 % of the screen.
+    /// A card at the bottom takes at most 60 % of the screen.
     private var cardLimit: CGFloat { screenHeight > 0 ? screenHeight * 0.6 : .infinity }
 
     private var composer: some View {
@@ -354,45 +373,78 @@ struct ConversationScreen: View {
     }
 }
 
-/// Entries came while the reader was further up: a tap brings them down.
-private struct NewMessagesPill: View {
+/// The pill over the conversation's bottom, while the reader is further up: Claude Code asking something (its card
+/// out of view), else entries that came meanwhile. A tap brings the card, or the newest entries, into view.
+private struct ConversationPill: View {
     @Binding var atBottom: Bool
     @Binding var unseen: Int
+    @Binding var cardAway: Bool
     /// Bumped to scroll the list to the bottom.
     @Binding var request: Int
+    /// Bumped to bring the card into view.
+    @Binding var cardRequest: Int
+    let dialog: SessionDialog
     /// A state view stands in for the conversation.
     let hidden: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// How many times "Claude needs you" came up on this screen: a Debug probe's value, for the UI tests.
+    @State private var cardShows = 0
 
-    private var shown: Bool { !hidden && !atBottom && unseen > 0 }
+    static let needsYou = "Claude needs you"
+
+    private enum Shown: Equatable { case card, newMessages }
+
+    private var hasCard: Bool {
+        if case .none = dialog.card { false } else { true }
+    }
+
+    private var shown: Shown? {
+        guard !hidden else { return nil }
+        if hasCard, cardAway { return .card }
+        return !atBottom && unseen > 0 ? .newMessages : nil
+    }
 
     var body: some View {
         ZStack {
-            if shown {
-                Button {
-                    request += 1
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "arrow.down")
-                            .font(AuroraFont.ui(12, .bold, relativeTo: .subheadline))
-                        Text("New messages")
-                            .font(AuroraFont.ui(13.5, .semibold, relativeTo: .subheadline))
-                    }
-                    .foregroundStyle(Aurora.text)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(Capsule().fill(Aurora.bgFloat))
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Aurora.lineStrong, lineWidth: 1))
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("New messages")
-                .accessibilityIdentifier("new-messages")
-                .padding(.bottom, 12)
-                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+            switch shown {
+            case .card:
+                pill(Self.needsYou, id: "card-pill", waiting: true) { cardRequest += 1 }
+            case .newMessages:
+                pill("New messages", id: "new-messages", waiting: false) { request += 1 }
+            case nil:
+                EmptyView()
             }
         }
         .animation(reduceMotion ? nil : Aurora.medium, value: shown)
+        .onChange(of: shown) { _, now in
+            if now == .card { cardShows += 1 }
+        }
+        .cornerProbe("card-pill-shows", active: true, alignment: .bottom, value: "\(cardShows)")
+    }
+
+    /// `waiting`: the arrow and the rim in the waiting colour, as the session's state shows it.
+    private func pill(_ title: String, id: String, waiting: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.down")
+                    .font(AuroraFont.ui(12, .bold, relativeTo: .subheadline))
+                    .foregroundStyle(waiting ? Aurora.waiting : Aurora.text)
+                Text(title)
+                    .font(AuroraFont.ui(13.5, .semibold, relativeTo: .subheadline))
+                    .foregroundStyle(Aurora.text)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(Capsule().fill(Aurora.bgFloat))
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().strokeBorder(waiting ? Aurora.waiting.opacity(0.5) : Aurora.lineStrong, lineWidth: 1))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityHint(waiting ? "Shows what Claude asks" : "Shows the newest messages")
+        .accessibilityIdentifier(id)
+        .padding(.bottom, 12)
+        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
     }
 }

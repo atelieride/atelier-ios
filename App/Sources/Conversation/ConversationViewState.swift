@@ -8,6 +8,12 @@ import Observation
 final class ConversationViewState {
     var unfolded: Set<Int> = []
     var expandedCode: Set<String> = []
+    /// The cards whose plan is shown whole, by the card's page (`CardRow.page`).
+    var expandedPlans: Set<String> = []
+
+    func togglePlan(_ page: String) {
+        if expandedPlans.remove(page) == nil { expandedPlans.insert(page) }
+    }
 
     /// Told the row's id (`entry-<n>`) just before the reader unfolds or folds something in it, so the list keeps
     /// that row where it is rather than the bottom.

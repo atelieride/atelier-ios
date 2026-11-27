@@ -184,7 +184,7 @@ final class AtelierLiveTests: XCTestCase {
         mark("phone-said")
         waitForMac("said")
 
-        // Claude asks for a permission: its card takes the composer's place with Claude Code's own options, and Yes
+        // Claude asks for a permission: its card ends the conversation with Claude Code's own options, and Yes
         // answers it on the computer.
         let card = element("dialog-card")
         waitUntil(timeout: 30, { card.exists && card.value as? String == "permission" },

@@ -42,6 +42,7 @@ private struct CornerProbe: ViewModifier {
     let name: String
     let active: Bool
     let alignment: Alignment
+    let value: String?
     @Environment(\.exposesMotion) private var exposes
 
     func body(content: Content) -> some View {
@@ -50,7 +51,7 @@ private struct CornerProbe: ViewModifier {
                 Color.clear
                     .frame(width: 1, height: 1)
                     .allowsHitTesting(false)
-                    .motionProbe(name, active: active)
+                    .motionProbe(name, active: active, value: value)
             }
         }
     }
@@ -65,8 +66,9 @@ extension View {
     }
 
     /// `motionProbe` on a point in the view's corner (`alignment`), for a view people tap.
-    func cornerProbe(_ name: String, active: Bool, alignment: Alignment = .topLeading) -> some View {
-        modifier(CornerProbe(name: name, active: active, alignment: alignment))
+    func cornerProbe(_ name: String, active: Bool, alignment: Alignment = .topLeading, value: String? = nil)
+        -> some View {
+        modifier(CornerProbe(name: name, active: active, alignment: alignment, value: value))
     }
 }
 

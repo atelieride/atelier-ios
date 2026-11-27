@@ -51,6 +51,9 @@ struct TerminalCell: View {
             TerminalPending(prompt: prompt)
         case .working(let since, let detail):
             TerminalWorking(since: since, detail: detail)
+        case .card:
+            // The list hosts the card itself, with the session's dialog (`CardCell`).
+            EmptyView()
         }
     }
 }

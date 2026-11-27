@@ -412,10 +412,16 @@ read and to answer on a small screen.
   area says until dismissed or the next send.
 - **A prompt whose answer didn't come** (timed out, or the link lost after it went) comes back with "It may have
   reached Claude. Look at the conversation before sending it again.": the computer may have typed it already.
-- **A card takes the composer's place.** A field or an amend arms the composer again with a placeholder (the field's
-  label; for an amend, "<label>, and tell Claude what to do differently") and a chip to cancel. After an answer, while
-  the session still waits, the phone re-reads the dialog every 500 ms, up to 6 times, until the question differs,
-  then shows what it read.
+- **A card is the conversation's last row and takes the composer's place.** It scrolls with the conversation, so what
+  is above it can be read again: it comes into view from its top when it shows while the reader is at the bottom (a
+  new page of it too, while it is in view), all of it when it fits, else its top under the bar (the largest text);
+  a reader further up stays where they are, and a pill, "Claude needs you", brings it back with a tap while it is
+  out of view (in place of "New messages"). While there is no conversation to scroll (a session starting on the
+  folder trust dialog), the card stands at the bottom instead, at most 60 % of the screen, scrolling inside itself.
+  A plan unfolded stays so while its card scrolls away and back. A field or an amend arms the composer again with a
+  placeholder (the field's label; for an amend, "<label>, and tell Claude what to do differently") and a chip to
+  cancel. After an answer, while the session still waits, the phone re-reads the dialog every 500 ms, up to 6 times,
+  until the question differs, then shows what it read.
 - **A refusal shows once, in the card** where the person is looking, not also in the composer.
 - **A permission or a plan answered from a phone stays on its card, dimmed and taking no taps, until the computer says
   "This request was answered already"; then no card shows until the request changes**: a card that came back for

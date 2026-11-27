@@ -2,8 +2,8 @@ import AtelierCore
 import Foundation
 
 /// What an answer card (permission, question, plan) shows, worked out from the dialog and the entry it is about.
-struct CardContent: Equatable {
-    enum Request: Equatable {
+struct CardContent: Hashable {
+    enum Request: Hashable {
         case command(String)
         case edit(file: String?, diff: [DiffLine])
         case tool(name: String, target: String?)
@@ -13,7 +13,7 @@ struct CardContent: Equatable {
         case rows([String])
     }
 
-    struct Choice: Equatable {
+    struct Choice: Hashable {
         var option: DialogScreen.Option
         var description: String?
         /// The lead action: the first option of a permission or a plan, never on a question.

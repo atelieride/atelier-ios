@@ -63,8 +63,8 @@ final class AtelierUITests: AtelierUITestCase {
         return !frame.isEmpty && area.contains(CGPoint(x: frame.midX, y: frame.midY)) && target.isHittable
     }
 
-    /// Where the reader sees the conversation: the list below the navigation bar it runs under, above the composer or
-    /// the card. With a card below, the list is short, and its rows often sit half under the bar.
+    /// Where the reader sees the conversation: the list below the navigation bar it runs under, above the composer.
+    /// Rows often sit half under the bar.
     private var conversationViewport: CGRect {
         let list = conversationList.frame
         let bar = app.navigationBars.firstMatch
@@ -114,8 +114,7 @@ final class AtelierUITests: AtelierUITestCase {
     }
 
     /// Drags the conversation by 40 % of its height, below the navigation bar, and holds before letting go, so it
-    /// doesn't glide on: a card below it can leave the list less than half the screen, where a swipe's glide would
-    /// carry an entry past it. `older`: toward older entries.
+    /// doesn't glide on: a swipe's glide would carry an entry past the screen. `older`: toward older entries.
     private func dragConversation(older: Bool) {
         let (from, to): (CGFloat, CGFloat) = older ? (0.45, 0.85) : (0.85, 0.45)
         let start = conversationList.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: from))
@@ -124,8 +123,7 @@ final class AtelierUITests: AtelierUITestCase {
     }
 
     /// Flicks the conversation toward older entries, from below the navigation bar. The list runs under the bar, and
-    /// XCUITest's own swipe on it can start there, where the bar takes the touch: it does once a card below leaves the
-    /// list short.
+    /// XCUITest's own swipe on it can start there, where the bar takes the touch.
     private func flickConversationDown() {
         let start = conversationList.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
         let end = conversationList.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95))
@@ -1391,7 +1389,17 @@ final class AtelierUITests: AtelierUITestCase {
         waitFor(field, file: file, line: line)
         field.tap()
         field.typeText(text)
-        element("composer-send").tap()
+        // The keyboard's rise carries the composer up: a tap while it moves lands where Send was a moment before.
+        let button = element("composer-send")
+        var last = CGRect.null
+        waitUntil({
+            let now = button.frame
+            defer { last = now }
+            return button.isHittable && now == last
+        }, "Send kept moving", file: file, line: line)
+        button.tap()
+        // The field clears as the text goes.
+        waitUntil({ (field.value as? String) != text }, "Send didn't take the text", file: file, line: line)
     }
 
     /// A name for the fake host's prompt signal, this test's own.
@@ -1584,15 +1592,15 @@ final class AtelierUITests: AtelierUITestCase {
         (field.value(forKey: "hasKeyboardFocus") as? Bool) == true
     }
 
-    /// The card scrolls inside itself when it is taller than most of the screen: swipes it until `id` can be hit.
+    /// The card is the conversation's last row, and a tall one goes past the screen's bottom: drags the conversation
+    /// toward its end until `id` can be hit.
     @discardableResult
     private func reachInCard(_ id: String, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
         let target = element(id)
         waitFor(target, file: file, line: line)
-        let scroll = element("dialog-card-scroll")
         for _ in 0..<10 where !isOnScreen(target) {
-            scroll.swipeUp(velocity: .slow)
-            RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+            dragConversation(older: false)
+            settleConversation()
         }
         XCTAssertTrue(isOnScreen(target), "\(id) can't be reached in the card", file: file, line: line)
         return target
@@ -1622,6 +1630,117 @@ final class AtelierUITests: AtelierUITestCase {
         waitUntil(timeout: 10, { call.label.contains("done") }, "the call didn't run: \(call.label)")
         XCTAssertEqual(probe()["input"], 0, "the answer was typed into the terminal: \(probeLabel)")
         waitFor(element("composer-field"))
+    }
+
+    /// The card is the conversation's last row: dragged toward older entries, it goes down and away with them, so what
+    /// was under it can be read; a pill says Claude needs the reader meanwhile, and its tap brings the card back.
+    func testTheCardScrollsWithTheConversation() {
+        openSessions(extra: ["-ExposeMotion", "YES"])
+        openConversation("s-refactor")
+        let card = element("dialog-card")
+        waitFor(card, timeout: 10)
+        waitUntil({ self.isOnScreen(card) }, "the card isn't in view")
+        settleConversation()
+        let pill = element("card-pill")
+        XCTAssertFalse(pill.exists, "the pill shows with the card in view")
+        let before = card.frame
+        dragConversation(older: true)
+        settleConversation()
+        waitUntil({ !self.isOnScreen(card) || card.frame.minY > before.minY + 100 },
+                  "the card stayed where it was: \(card.frame), before \(before)")
+        // Further up, the card out of view: the pill says Claude needs the reader.
+        for _ in 0..<3 where isOnScreen(card) {
+            dragConversation(older: true)
+            settleConversation()
+        }
+        XCTAssertFalse(isOnScreen(card), "the card stayed in view: \(card.frame)")
+        waitFor(pill)
+        XCTAssertEqual(pill.label, "Claude needs you")
+        // The probe the arrival test reads counts it: once.
+        XCTAssertEqual(element("motion-card-pill-shows").value as? String, "1", "the pill's probe doesn't count it")
+        shot("52c-card-scrolled-away")
+        XCTAssertTrue(pill.exists, "the shot came after the pill went")
+        pill.tap()
+        waitUntil({ self.isOnScreen(card) && self.isOnScreen(self.element("dialog-option-1")) },
+                  "the pill didn't bring the card back")
+        waitUntil({ !pill.exists }, "the pill stayed with the card back in view")
+    }
+
+    /// s-refactor's permission answered, a prompt about steps: the plan's card comes while the reader is further up.
+    /// It doesn't move them: what they read stays where it was, and the pill says Claude needs them; its tap brings
+    /// the card. `signal` holds each step of the fake Claude until the test posts it.
+    func testACardThatComesWhileReadingAboveWaitsForTheReader() {
+        let signal = promptSignal()
+        openSessions(extra: ["-FakeHostPromptSignal", signal, "-SteadyCaret", "YES"])
+        openConversation("s-refactor")
+        let yes = element("dialog-option-1")
+        waitFor(yes, timeout: 10)
+        yes.tap()
+        waitFor(element("composer-field"), timeout: 10)
+        send("Prepare the steps")
+        // The prompt's entry, then the reader goes further up.
+        notify_post(signal)
+        settleConversation()
+        dragConversation(older: true)
+        settleConversation()
+        dragConversation(older: true)
+        settleConversation()
+        let reading = visibleEntries()
+        XCTAssertFalse(reading.isEmpty, "nothing in view to keep")
+        guard let kept = reading.first.map({ "entry-\($0)" }) else { return }
+        let before = element(kept).frame
+        // The plan.
+        notify_post(signal)
+        let pill = element("card-pill")
+        waitFor(pill, timeout: 10)
+        settleConversation()
+        XCTAssertEqual(steady(element(kept).frame), steady(before), "the card moved the reader")
+        XCTAssertFalse(isOnScreen(element("dialog-card")), "the card came into view by itself")
+        pill.tap()
+        let card = element("dialog-card")
+        waitUntil({ self.isOnScreen(card) && card.value as? String == "plan" }, "the pill didn't bring the plan")
+        waitUntil({ !pill.exists }, "the pill stayed with the card in view")
+    }
+
+    /// A card that comes while the reader is at the bottom glides into view, with no pill on the way: the pill's
+    /// probe counts every time it came up.
+    func testACardThatComesAtTheBottomGlidesIn() {
+        openSessions(extra: ["-SteadyCaret", "YES", "-ExposeMotion", "YES"])
+        openConversation("s-polish")
+        waitFor(element("entry-4"), timeout: 10)
+        send("Prepare the steps")
+        let card = element("dialog-card")
+        waitFor(card, timeout: 10)
+        waitUntil({ self.isOnScreen(card) }, "the card didn't come into view")
+        settleConversation()
+        XCTAssertFalse(element("card-pill").exists, "the pill shows with the card in view")
+        let shows = element("motion-card-pill-shows")
+        waitFor(shows)
+        XCTAssertEqual(shows.value as? String, "0", "the pill came up while the card glided in")
+    }
+
+    /// An unfolded plan stays unfolded when its card scrolls far away and back: its cell is reused meanwhile.
+    func testAnUnfoldedPlanStaysUnfoldedAcrossScrolling() {
+        openSessions(extra: ["-SteadyCaret", "YES"])
+        openConversation("s-refactor")
+        let yes = element("dialog-option-1")
+        waitFor(yes, timeout: 10)
+        yes.tap()
+        waitFor(element("composer-field"), timeout: 10)
+        send("Prepare the steps")
+        let plan = element("dialog-plan")
+        waitFor(plan, timeout: 10)
+        reachInCard("plan-expand").tap()
+        waitUntil({ plan.frame.height > 220 }, "the plan didn't unfold: \(plan.frame.height)")
+        for _ in 0..<5 {
+            dragConversation(older: true)
+            settleConversation()
+        }
+        XCTAssertFalse(plan.exists && isOnScreen(plan), "the plan is still in view")
+        element("card-pill").tap()
+        waitFor(plan)
+        settleConversation()
+        XCTAssertGreaterThan(plan.frame.height, 220, "the plan folded again")
     }
 
     /// No can carry what Claude should do instead: its link arms the composer (the option's chip, the amend wording as
@@ -1756,6 +1875,8 @@ final class AtelierUITests: AtelierUITestCase {
         XCTAssertEqual(element("dialog-card").value as? String, "trust")
         XCTAssertFalse(element("dialog-close-menu").exists, "the trust card offers to close it")
         XCTAssertFalse(element("conversation-open-terminal").exists, "the terminal is offered twice")
+        // No conversation yet to scroll: the card stands at the bottom, in the composer's place.
+        XCTAssertTrue(element("dialog-card-scroll").exists, "the trust card isn't at the screen's bottom")
         shot("55b-trust")
         XCTAssertTrue(open.exists && !element("dialog-close-menu").exists, "the shot came after the trust card")
     }
@@ -1773,17 +1894,20 @@ final class AtelierUITests: AtelierUITestCase {
         XCTAssertFalse(element("dialog-close-menu").exists)
     }
 
-    /// The largest text: the card takes at most 60 % of the screen and scrolls inside itself to its last option.
+    /// The largest text: the card, taller than the screen, opens at its top, its title in view; the conversation
+    /// scrolls on to its last option (the card doesn't scroll inside itself).
     func testCardAtLargeText() {
         launch(paired: true,
                extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         waitFor(element("connection-status"), timeout: 10)
         waitUntil({ self.element("connection-status").label.contains("Online") }, "not online")
         openConversation("s-refactor")
-        let scroll = element("dialog-card-scroll")
-        waitFor(scroll, timeout: 10)
-        let window = app.windows.firstMatch.frame
-        XCTAssertLessThanOrEqual(scroll.frame.height, window.height * 0.6 + 1, "the card takes most of the screen")
+        let card = element("dialog-card")
+        waitFor(card, timeout: 10)
+        settleConversation()
+        XCTAssertTrue(isOnScreen(card), "the card didn't open at its top")
+        XCTAssertFalse(isOnScreen(element("dialog-option-4")), "the card fits the screen: nothing to prove here")
+        XCTAssertFalse(element("dialog-card-scroll").exists, "the card scrolls inside itself in the conversation")
         let last = reachInCard("dialog-option-4")
         shot("52b-permission-large-text")
         XCTAssertTrue(last.isHittable, "the shot came after the last option was in reach")
@@ -1807,8 +1931,8 @@ final class AtelierUITests: AtelierUITestCase {
         XCTAssertTrue(progress.label == "2 of 2" && isOnScreen(progress), "the shot came after the second question")
     }
 
-    /// The largest text: a card only the terminal answers takes at most 60 % of the screen too, and scrolls inside
-    /// itself to its button.
+    /// The largest text: a card only the terminal answers is the conversation's last row too, and the conversation
+    /// scrolls to its button.
     func testTerminalOnlyCardAtLargeText() {
         launch(paired: true, extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
                                      "-SteadyCaret", "YES"])
@@ -1817,11 +1941,10 @@ final class AtelierUITests: AtelierUITestCase {
         openConversation("s-polish")
         waitFor(element("entry-4"), timeout: 10)
         send("/agents")
-        let scroll = element("dialog-card-scroll")
-        waitFor(scroll, timeout: 10)
-        XCTAssertEqual(element("dialog-card").value as? String, "menu")
-        let window = app.windows.firstMatch.frame
-        XCTAssertLessThanOrEqual(scroll.frame.height, window.height * 0.6 + 1, "the card takes most of the screen")
+        let card = element("dialog-card")
+        waitFor(card, timeout: 10)
+        XCTAssertEqual(card.value as? String, "menu")
+        XCTAssertFalse(element("dialog-card-scroll").exists, "the card scrolls inside itself in the conversation")
         let open = reachInCard("dialog-open-terminal")
         shot("55c-menu-large-text")
         XCTAssertTrue(open.isHittable, "the shot came after the button was in reach")
@@ -1901,6 +2024,9 @@ final class AtelierUITests: AtelierUITestCase {
         // On its side, the phone shows the list beside the conversation.
         XCUIDevice.shared.orientation = .landscapeLeft
         waitUntil(timeout: 10, { self.element("open-settings").isHittable && composer.exists }, "no split")
+        // The split's column follows the conversation again: its list shows once the page is in (the composer shows
+        // before it, under "Opening the conversation…").
+        waitFor(conversationList, timeout: 10)
         // Claude's task list, a card of its own in the conversation.
         let tasks = scrollToEntry("entry-135")
         let before = tasks.frame
@@ -1953,9 +2079,9 @@ final class AtelierUITests: AtelierUITestCase {
         XCTAssertEqual(steady(words.frame), steady(wordsFrame), "the shot came after the reply moved")
     }
 
-    /// At the largest text in Terminal style, on a phone on its side (the card is short: both questions scroll inside
-    /// it), the next question opens at its top too: its header, "2 of 2" in view, not scrolled to where the answer to
-    /// the one before was.
+    /// At the largest text in Terminal style, on a phone on its side (each question's card taller than the screen),
+    /// the next question opens at its top too: its header, "2 of 2" in view, not scrolled to where the answer to the
+    /// one before was.
     func testTerminalStyleNextQuestionOpensAtItsTop() {
         addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
         launch(paired: true, extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",

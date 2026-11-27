@@ -71,6 +71,9 @@ struct ConversationCell: View {
             PendingBubble(prompt: prompt)
         case .working(let since, let detail):
             WorkingLine(since: since, detail: detail)
+        case .card:
+            // The list hosts the card itself, with the session's dialog (`CardCell`).
+            EmptyView()
         }
     }
 

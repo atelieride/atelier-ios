@@ -35,6 +35,18 @@ struct ConversationRowsTests {
         #expect(top(reached: true, loading: false, over: false) == .top(.start(startedOver: false)))
     }
 
+    @Test("the card is the last row, after the working line, and only while one shows")
+    func cardIsTheLastRow() {
+        let entries = [Entry(n: 1, .prompt("go")), Entry(n: 2, .reply("asking"))]
+        let wait = pending()
+        let rows = ConversationRows.make(entries: entries, pending: [wait], reachedStart: true, loadingOlder: false,
+                                         startedOver: false, working: true, card: true)
+        #expect(rows.map(\.id) == ["top", "entry-1", "entry-2", "pending-\(wait.id)", "working", "card"])
+        let without = ConversationRows.make(entries: entries, pending: [], reachedStart: true, loadingOlder: false,
+                                            startedOver: false, working: false)
+        #expect(!without.contains { $0.kind == .card })
+    }
+
     /// The entries' rows, in the order the list shows them.
     private func entryRows(_ entries: [Entry]) -> [String] {
         ConversationRows.make(entries: entries, pending: [], reachedStart: true, loadingOlder: false,

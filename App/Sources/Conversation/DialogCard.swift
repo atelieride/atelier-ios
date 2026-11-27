@@ -1,58 +1,131 @@
 import AtelierCore
 import SwiftUI
 
-/// The card at the bottom of a Claude session's conversation, in the composer's place: what Claude Code asks (a
-/// permission, a plan, a question) and the dialog's own options, numbered with their keys on the computer. While an
-/// option of it takes the composer's text (a field, or feedback), only its title row shows, above the composer. It
-/// scrolls inside itself when taller than `maxHeight`.
-struct DialogCard: View {
-    let content: CardContent
+/// Where a card sits: the conversation's last row, scrolling with it; or, while there is no conversation to scroll (a
+/// session starting on the folder trust dialog), the bottom of the screen in the composer's place, at most `limit`
+/// high and scrolling inside itself beyond.
+enum CardPlacement: Equatable {
+    case list
+    case bottom(limit: CGFloat)
+}
+
+/// What the card at the end of the conversation shows, as the screen worked it out from the dialog.
+enum CardRow: Hashable {
+    /// A dialog the phone answers. `armed`: an option of it takes the composer's text, and the card steps back to its
+    /// title row.
+    case answer(DialogScreen, CardContent, armed: Bool)
+    /// A dialog only the terminal answers.
+    case terminal(SessionDialog.TerminalOnly)
+
+    /// The page shown: a new one comes into view from its top.
+    var page: String {
+        switch self {
+        case .answer(let screen, _, _): "answer-\(screen.ask ?? screen.id)"
+        case .terminal(let reason): "terminal-\(reason)"
+        }
+    }
+
+    var armed: Bool {
+        if case .answer(_, _, let armed) = self { armed } else { false }
+    }
+
+    /// The card for `dialog` as it is now; nil while it shows none. `entry`: the entry `n` it is about, if loaded.
+    @MainActor
+    static func of(_ dialog: SessionDialog, entry: (Int) -> Entry?) -> CardRow? {
+        switch dialog.card {
+        case .answer(let screen):
+            .answer(screen, CardContent.make(screen, entry: screen.entry.flatMap(entry)), armed: dialog.field != nil)
+        case .terminal(let reason):
+            .terminal(reason)
+        case .none:
+            nil
+        }
+    }
+}
+
+/// What the card in the list acts on: the session's dialog, and the way to its live terminal.
+struct CardHost {
     let dialog: SessionDialog
     let openTerminal: () -> Void
-    /// The most the card takes of the screen.
-    var maxHeight: CGFloat = .infinity
+}
+
+/// The card as the conversation's last row, in the list's style.
+struct CardCell: View {
+    let row: CardRow
+    let style: ConversationStyle
+    let host: CardHost
+
+    var body: some View {
+        Group {
+            switch row {
+            case .answer(let screen, let content, _):
+                if style == .terminal {
+                    TerminalDialogCard(content: content, screen: screen, dialog: host.dialog,
+                                       openTerminal: host.openTerminal)
+                } else {
+                    DialogCard(content: content, screen: screen, dialog: host.dialog,
+                               openTerminal: host.openTerminal)
+                }
+            case .terminal(let reason):
+                TerminalOnlyCard(reason: reason, dialog: host.dialog, openTerminal: host.openTerminal,
+                                 mono: style == .terminal)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, Self.spaceAbove(style))
+    }
+
+    /// A little more room above than between rows: the card is where the conversation waits.
+    static func spaceAbove(_ style: ConversationStyle) -> CGFloat {
+        style == .terminal ? TerminalText.spacing + 4 : 18
+    }
+}
+
+/// What Claude Code asks (a permission, a plan, a question) and the dialog's own options, numbered with their keys on
+/// the computer: the conversation's last row, or the bottom of the screen while there is no conversation. While an
+/// option of it takes the composer's text (a field, or feedback), only its title row shows, above the composer.
+struct DialogCard: View {
+    let content: CardContent
+    /// The page drawn: a new one starts afresh.
+    let screen: DialogScreen
+    let dialog: SessionDialog
+    let openTerminal: () -> Void
+    var placement = CardPlacement.list
 
     var body: some View {
         // An option armed: the card steps back to its title row, the composer under it takes the text.
         let armed = dialog.field != nil
         let answered = dialog.isAnswered
-        UpTo(limit: maxHeight) {
-            ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: 12) {
-                    titleRow(armed: armed)
-                    if !armed { request }
-                    if let problem = dialog.problem {
-                        DialogProblem(message: SessionsView.answerError(problem))
-                            .transition(.opacity)
-                    }
-                    if !armed {
-                        options
-                        amendLinks
-                    }
+        CardBody(placement: placement) {
+            VStack(alignment: .leading, spacing: 12) {
+                titleRow(armed: armed)
+                if !armed { request }
+                if let problem = dialog.problem {
+                    DialogProblem(message: SessionsView.answerError(problem))
+                        .transition(.opacity)
                 }
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                // The page just answered stays shown, quieter, until the next one is read.
-                .opacity(answered ? 0.5 : 1)
+                if !armed {
+                    options
+                    amendLinks
+                }
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .accessibilityIdentifier("dialog-card-scroll")
-            // A new page (the next question, another request) starts afresh: at its top, its plan folded, rather
-            // than scrolled to where the answer to the page before was. It replaces the old one at once.
-            .id(page)
-            .transaction(value: page) { $0.animation = nil }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // The page just answered stays shown, quieter, until the next one is read.
+            .opacity(answered ? 0.5 : 1)
         }
+        // A new page (the next question, another request) starts afresh: its plan folded and, at the bottom, at its
+        // top rather than scrolled to where the answer to the page before was. It replaces the old one at once.
+        .id(page)
+        .transaction(value: page) { $0.animation = nil }
         // Meanwhile it takes no tap: a second one would land on what the dialog shows next.
         .allowsHitTesting(!answered)
-        .dialogSurface(rim: Aurora.waiting.opacity(0.3))
+        .dialogSurface(rim: Aurora.waiting.opacity(0.3), placement: placement)
         .accessibilityElement(children: .contain)
     }
 
-    /// The page shown, by its `ask`.
-    private var page: String? {
-        guard case .answer(let screen) = dialog.card else { return nil }
-        return screen.ask ?? screen.id
-    }
+    /// The page drawn, by its `ask`: the screen the card was given, which may lag the dialog while the list moves.
+    private var page: String { screen.ask ?? screen.id }
 
     // MARK: Title
 
@@ -74,7 +147,7 @@ struct DialogCard: View {
                     .accessibilityValue(content.kind)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("dialog-card")
-                    // VoiceOver lands here first: the terminal is one action away, as the ··· menu has it.
+                    // VoiceOver reads the card from here: the terminal is one action away, as the ··· menu has it.
                     .accessibilityAction(named: "Open the terminal", openTerminal)
             } else {
                 HStack(spacing: 8) {
@@ -362,18 +435,27 @@ struct PlanBox: View {
     let markdown: String
     /// The Conversation style's text, or the Terminal style's monospace.
     var look: MarkdownLook = .conversation
-    /// Shown whole rather than folded.
-    @State private var shown = false
+    /// Shown whole rather than folded, when nothing outside keeps it (`planKeeper`).
+    @State private var ownShown = false
+    /// Keeps whether it is shown whole in the conversation's view state (a card in the list, whose cell is reused).
+    @Environment(\.planKeeper) private var keeper
     /// The plan's own height, unfolded.
     @State private var natural: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.cardWillChange) private var willChange
 
     static let folded: CGFloat = 196
+
+    private var shown: Bool {
+        guard let keeper else { return ownShown }
+        return keeper.state.expandedPlans.contains(keeper.page)
+    }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Aurora.radiusCard, style: .continuous)
         let folds = natural > Self.folded
-        let folded = folds && !shown
+        // Folded until measured too: a long plan never shows whole for a pass first (its row would jump).
+        let folded = !shown && (natural == 0 || folds)
         VStack(alignment: .leading, spacing: 6) {
             MarkdownView(blocks: MarkdownCache.blocks(markdown), look: look)
                 .padding(.horizontal, 14)
@@ -383,7 +465,7 @@ struct PlanBox: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { natural = $0 }
                 .frame(maxHeight: folded ? Self.folded : nil, alignment: .top)
                 .overlay(alignment: .bottom) {
-                    if folded {
+                    if folds && !shown {
                         LinearGradient(colors: [Aurora.bg0.opacity(0), Aurora.bg0], startPoint: .top,
                                        endPoint: .bottom)
                             .frame(height: 56)
@@ -403,7 +485,8 @@ struct PlanBox: View {
                 .overlay(shape.strokeBorder(Aurora.lineSoft, lineWidth: 1))
             if folds {
                 Button {
-                    shown.toggle()
+                    willChange?()
+                    if let keeper { keeper.state.togglePlan(keeper.page) } else { ownShown.toggle() }
                 } label: {
                     HStack(spacing: 6) {
                         Text(shown ? "Show less" : "Read the whole plan")
@@ -446,15 +529,13 @@ struct DialogProblem: View {
 
 /// What a card can't answer: a menu a slash command opened, the folder trust dialog, a question with several choices,
 /// a dialog the computer can't read. One tap opens the terminal (fitted: the computer keeps its size); a menu can
-/// also be closed from here. `mono`: in the Terminal style's monospace. It scrolls inside itself when taller than
-/// `maxHeight`.
+/// also be closed from here. `mono`: in the Terminal style's monospace.
 struct TerminalOnlyCard: View {
     let reason: SessionDialog.TerminalOnly
     let dialog: SessionDialog
     let openTerminal: () -> Void
     var mono = false
-    /// The most the card takes of the screen.
-    var maxHeight: CGFloat = .infinity
+    var placement = CardPlacement.list
 
     static let keepsItsSize = "Answer it in the terminal. The computer keeps its size until you type there."
 
@@ -463,16 +544,12 @@ struct TerminalOnlyCard: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        UpTo(limit: maxHeight) {
-            ScrollView(.vertical) {
-                content
-                    .padding(14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .accessibilityIdentifier("dialog-card-scroll")
+        CardBody(placement: placement) {
+            content
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .dialogSurface(rim: Aurora.lineStrong)
+        .dialogSurface(rim: Aurora.lineStrong, placement: placement)
         .accessibilityElement(children: .contain)
     }
 
@@ -601,19 +678,57 @@ private struct CardButtonStyle: ButtonStyle {
 
 // MARK: Layout
 
+extension EnvironmentValues {
+    /// Told just before the reader unfolds or folds something in a card in the list, so the list keeps the card where
+    /// it is rather than the bottom. Nil at the bottom of the screen, where the card scrolls inside itself.
+    @Entry var cardWillChange: (() -> Void)? = nil
+    /// Where a card's plan keeps whether it is shown whole, outside the card (in the list); nil: the plan keeps it.
+    @Entry var planKeeper: PlanKeeper? = nil
+}
+
+/// A card's plan shown whole or folded, kept in the conversation's view state by the card's page.
+struct PlanKeeper {
+    let state: ConversationViewState
+    let page: String
+}
+
 extension View {
-    /// The cards' floating surface, in the composer's place: `bgFloat` over a material, a hairline, a shadow cast
-    /// upward over the conversation, 10 pt from the screen's sides and the bottom.
-    func dialogSurface(rim: Color) -> some View {
+    /// The cards' floating surface: `bgFloat` over a material and a hairline. In the list it lines up with the rows,
+    /// a soft shadow under it; at the bottom, in the composer's place, it is 10 pt from the screen's sides and bottom
+    /// and casts its shadow upward over what stands for the conversation.
+    func dialogSurface(rim: Color, placement: CardPlacement) -> some View {
         let shape = RoundedRectangle(cornerRadius: Aurora.radiusSheet, style: .continuous)
+        let atBottom = placement != .list
         return background {
             shape.fill(Aurora.bgFloat)
-                .shadow(color: Aurora.shade(0.5), radius: 34, y: -10)
+                .shadow(color: Aurora.shade(atBottom ? 0.5 : 0.3), radius: atBottom ? 34 : 18, y: atBottom ? -10 : 6)
         }
         .background(.ultraThinMaterial, in: shape)
         .overlay(shape.strokeBorder(rim, lineWidth: 1))
-        .padding(.horizontal, 10)
-        .padding(.bottom, 10)
+        .padding(.horizontal, atBottom ? 10 : 0)
+        .padding(.bottom, atBottom ? 10 : 0)
+    }
+}
+
+/// A card's content as its placement wants it: in the list as it is (the list scrolls), at the bottom up to the
+/// limit, scrolling inside itself beyond.
+struct CardBody<Content: View>: View {
+    let placement: CardPlacement
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        switch placement {
+        case .list:
+            content
+        case .bottom(let limit):
+            UpTo(limit: limit) {
+                ScrollView(.vertical) {
+                    content
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .accessibilityIdentifier("dialog-card-scroll")
+            }
+        }
     }
 }
 

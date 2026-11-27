@@ -4,17 +4,19 @@ import UIKit
 
 /// What one row of the conversation list draws.
 enum RowContent: Hashable {
-    /// `place`: where a tool entry sits in its run of tool entries. `waiting`: the card at the bottom is about it.
+    /// `place`: where a tool entry sits in its run of tool entries. `waiting`: the card is about it.
     case entry(Entry, place: GroupPlace, waiting: Bool)
     case pending(PendingPrompt)
     case top(ConversationRow.Top)
     /// While Claude works. `since`: when the work began (`ConversationStream.workingSince`), in milliseconds since
     /// 1970; `detail`: what Claude is doing, as the session says it ("Edit README.md").
     case working(since: Double?, detail: String?)
+    /// What Claude Code asks, the list's last row (`CardCell`, hosted with the session's dialog).
+    case card(CardRow)
 
-    /// What each of `rows` draws, by its id. `waitingFor`: the entry the card at the bottom is about.
+    /// What each of `rows` draws, by its id. `waitingFor`: the entry the card is about; `card`: the card.
     static func make(rows: [ConversationRow], entries: [Entry], pending: [PendingPrompt], waitingFor: Int?,
-                     detail: String?, since: Double?) -> [String: RowContent] {
+                     detail: String?, since: Double?, card: CardRow? = nil) -> [String: RowContent] {
         let places = ConversationRows.places(entries)
         var content: [String: RowContent] = [:]
         content.reserveCapacity(rows.count)
@@ -29,6 +31,7 @@ enum RowContent: Hashable {
             switch row.kind {
             case .top(let top): content[row.id] = .top(top)
             case .working: content[row.id] = .working(since: since, detail: detail)
+            case .card: if let card { content[row.id] = .card(card) }
             case .entry, .pending: break
             }
         }
@@ -39,7 +42,9 @@ enum RowContent: Hashable {
 /// The conversation as a native list: UIKit's collection view with SwiftUI cells, so it scrolls with UIKit's own
 /// physics. It opens at the bottom and stays there while entries come if the reader is there; it asks for older
 /// pages near the top and keeps the reader's place when they come in above, or when the style changes and every row
-/// is drawn again; every update waits while the list is dragged or gliding.
+/// is drawn again; every update waits while the list is dragged or gliding. The card of what Claude Code asks is its
+/// last row: it comes into view from its top when it shows while the reader is at the bottom (or a new page of it
+/// while it is in view), and stays out of the way of a reader further up, who hears of it through `cardAway`.
 struct ConversationList: UIViewControllerRepresentable {
     var rows: [ConversationRow]
     var content: [String: RowContent]
@@ -55,6 +60,12 @@ struct ConversationList: UIViewControllerRepresentable {
     @Binding var unseen: Int
     /// A new value scrolls to the bottom.
     var scrollRequest: Int
+    /// What the card acts on.
+    var card: CardHost
+    /// A card shows, and the reader is scrolled away from it.
+    @Binding var cardAway: Bool
+    /// A new value brings the card into view.
+    var cardRequest: Int
 
     func makeUIViewController(context: Context) -> ConversationListController {
         ConversationListController()
@@ -79,6 +90,9 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
     static let stillnessToTop: CFTimeInterval = 2
 
     private static let topID = ConversationRow(kind: .top(.more)).id
+    private static let cardID = ConversationRow(kind: .card).id
+    /// The card counts as in view once this much of it shows (all of it, if smaller).
+    static let cardSeen: CGFloat = 60
 
     /// The list as SwiftUI last gave it.
     private var list: ConversationList?
@@ -102,7 +116,7 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
     private var ownMoves = 0
     /// An animated scroll: the list's own (to the bottom, revealing a detail), UIKit's back into the content after
     /// it shrank under the offset (rows taking their real height), or the status bar's to the top.
-    private enum Glide { case toBottom, reveal, adjust, toTop }
+    private enum Glide { case toBottom, toCard, reveal, adjust, toTop }
     private var gliding: Glide?
     private var glideToken = 0
     /// When the list last moved, by anyone.
@@ -114,6 +128,10 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
     private var reading: (row: String, anchors: [Anchor], token: Int)?
     private var readingToken = 0
     private var scrollRequest: Int?
+    private var cardRequest: Int?
+    private var cardHost: CardHost?
+    /// Where the glide to the card is headed: the list aims again when its height changes on the way.
+    private var cardTarget: CGFloat?
     private var newestEntry: Int?
     private var unseen = 0
     /// Older entries were asked for under the top row shown. Each update from SwiftUI with the top row still `.more`
@@ -121,10 +139,10 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
     private var askedOlder = false
     /// `ConversationList.olderReachable` as last given. It turning true is an update of its own, which asks again.
     private var olderReachable = false
-    private var published: (bottom: Bool, unseen: Int)?
+    private var published: (bottom: Bool, unseen: Int, cardAway: Bool)?
     private var publishing = false
     private var laidOut: (content: CGFloat, bounds: CGFloat) = (0, 0)
-    /// The list changed height with the reader at the bottom (a card in the composer's place, the composer growing):
+    /// The list changed height with the reader at the bottom (the composer going or coming, or growing):
     /// the layout at the new height keeps the bottom in view. UIKit can move the offset inside that layout, before the
     /// list hears of the new height, and such a scroll mustn't decide that the reader left the bottom.
     private var keepsBottom = false
@@ -187,6 +205,22 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         guard let content = shownContent[id] else { return }
         let state = state
         let style = shownStyle
+        if case .card(let row) = content, let host = cardHost {
+            // The plan unfolding keeps the card where the reader has it, as a tool row unfolding does; whether it is
+            // shown whole lives in the screen's view state, so the card scrolled away and back (its cell reused
+            // meanwhile) shows it as it was left.
+            let willChange: () -> Void = { [weak self] in self?.readerChanges(Self.cardID) }
+            let plan = PlanKeeper(state: state, page: row.page)
+            cell.contentConfiguration = UIHostingConfiguration {
+                CardCell(row: row, style: style, host: host)
+                    .environment(\.cardWillChange, willChange)
+                    .environment(\.planKeeper, plan)
+                    .id(id)
+            }
+            .margins(.all, 0)
+            .minSize(width: 0, height: 0)
+            return
+        }
         cell.contentConfiguration = UIHostingConfiguration {
             // A cell another row used before starts afresh.
             switch style {
@@ -206,8 +240,11 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         state = list.state
         state.willChange = { [weak self] row in self?.readerChanges(row) }
         collectionView.accessibilityValue = list.style.rawValue
+        cardHost = list.card
         let askedDown = scrollRequest.map { $0 != list.scrollRequest } ?? false
         scrollRequest = list.scrollRequest
+        let askedCard = cardRequest.map { $0 != list.cardRequest } ?? false
+        cardRequest = list.cardRequest
         olderReachable = list.olderReachable
         if case .top(.more)? = list.content[Self.topID] { askedOlder = false }
         update()
@@ -215,6 +252,7 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
             stuck = true
             scrollToBottom(animated: true)
         }
+        if askedCard, positioned { showCard(animated: true) }
         askForOlderIfNear()
     }
 
@@ -247,6 +285,13 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         }
         let appended = newestEntry.map { newest in entries.filter { $0 > newest }.count } ?? 0
         let anchors = positioned && !stuck ? visibleAnchors() : []
+        // A card that just showed, or shows a new page or steps back to its title row, comes into view if the reader
+        // is at the bottom or has it in view; a reader further up stays where they are.
+        let oldCard = Self.card(in: shownContent)
+        let newCard = Self.card(in: content)
+        let cardChanged = newCard.map { new in oldCard.map { $0.page != new.page || $0.armed != new.armed } ?? true }
+            ?? false
+        let followsCard = cardChanged && positioned && (stuck || (oldCard != nil && cardInView))
         shownIDs = ids
         shownContent = content
         shownStyle = list.style
@@ -264,7 +309,10 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
             positionAtBottom()
             return
         }
-        if stuck {
+        if followsCard {
+            // A card that just came glides in; a page changing or the card stepping back is put in place at once.
+            showCard(animated: oldCard == nil)
+        } else if stuck {
             scrollToBottom(animated: appended > 0)
         } else if restore(anchors) || anchors.isEmpty {
             unseen += appended
@@ -359,6 +407,70 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         bottomOffset - collectionView.contentOffset.y <= Self.bottomSlack
     }
 
+    private static func card(in content: [String: RowContent]) -> CardRow? {
+        if case .card(let row)? = content[cardID] { row } else { nil }
+    }
+
+    /// Where the card shows from its top: the bottom when all of it fits above it, else its top under the list's top
+    /// edge (a card taller than the screen, at the largest text), the entry it is about above it when that is the row
+    /// right above and takes at most a third of the screen. Nil without a card.
+    private var cardOffset: CGFloat? {
+        guard let path = dataSource.indexPath(for: Self.cardID),
+              let frame = collectionView.layoutAttributesForItem(at: path)?.frame else { return nil }
+        let inset = collectionView.adjustedContentInset
+        var top = frame.minY
+        let above = IndexPath(item: path.item - 1, section: path.section)
+        if path.item > 0, let id = dataSource.itemIdentifier(for: above), case .entry(_, _, true)? = shownContent[id],
+           let entry = collectionView.layoutAttributesForItem(at: above)?.frame,
+           frame.minY - entry.minY <= (collectionView.bounds.height - inset.top - inset.bottom) / 3 {
+            top = entry.minY
+        }
+        return max(-inset.top, min(bottomOffset, top - inset.top))
+    }
+
+    /// The card shows enough of itself to be seen (`cardSeen`, or all of it), the room above it in its row aside.
+    /// True without a card.
+    private var cardInView: Bool {
+        guard let path = dataSource.indexPath(for: Self.cardID) else { return true }
+        guard let frame = collectionView.layoutAttributesForItem(at: path)?.frame else { return false }
+        let card = frame.minY + CardCell.spaceAbove(shownStyle)
+        let inset = collectionView.adjustedContentInset
+        let top = collectionView.contentOffset.y + inset.top
+        let bottom = collectionView.contentOffset.y + collectionView.bounds.height - inset.bottom
+        let shown = min(frame.maxY, bottom) - max(card, top)
+        return shown >= min(frame.maxY - card, Self.cardSeen) - 0.5
+    }
+
+    /// A card shows and the reader is scrolled away from it.
+    private var cardAway: Bool {
+        dataSource.indexPath(for: Self.cardID) != nil && !cardInView
+    }
+
+    /// Brings the card into view from its top (`cardOffset`); the list keeps to the bottom if that is where it went.
+    private func showCard(animated: Bool) {
+        itself { collectionView.layoutIfNeeded() }
+        guard let target = cardOffset else { return }
+        stuck = bottomOffset - target <= Self.bottomSlack
+        if animated, !UIAccessibility.isReduceMotionEnabled {
+            guard abs(collectionView.contentOffset.y - target) > 0.5 else { return }
+            cardTarget = target
+            glide(.toCard, to: target)
+        } else {
+            placeAtCard()
+        }
+    }
+
+    /// Puts the card in place at once, again while the rows laid out there take their real height and move it.
+    private func placeAtCard() {
+        for _ in 0..<3 {
+            guard let target = cardOffset else { return }
+            stuck = bottomOffset - target <= Self.bottomSlack
+            if abs(collectionView.contentOffset.y - target) < 0.5 { return }
+            setOffset(target)
+            itself { collectionView.layoutIfNeeded() }
+        }
+    }
+
     private func scrollToBottom(animated: Bool) {
         itself { collectionView.layoutIfNeeded() }
         let target = bottomOffset
@@ -424,6 +536,8 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
             if abs(collectionView.contentOffset.y - target) < 0.5 { break }
             setOffset(target)
         }
+        // A card taller than the screen opens at its top, not scrolled to its last option.
+        if let target = cardOffset, bottomOffset - target > Self.bottomSlack { placeAtCard() }
         positioned = true
         collectionView.placed = true
         collectionView.alpha = 1
@@ -447,6 +561,13 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
             return
         }
         fitShortContent()
+        // The glide to the card was aimed before the list took its new height (the composer giving way to the card)
+        // or before the rows on the way took theirs: it aims again.
+        if gliding == .toCard, let aimed = cardTarget, let target = cardOffset, abs(target - aimed) > 0.5 {
+            cardTarget = target
+            stuck = bottomOffset - target <= Self.bottomSlack
+            glide(.toCard, to: target)
+        }
         if keepsBottom {
             keepsBottom = false
             if !moving { stuck = true }
@@ -471,19 +592,28 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         askForOlderIfNear()
     }
 
-    /// Tells SwiftUI whether the reader is at the bottom and how many entries came meanwhile, after this pass.
+    /// Tells SwiftUI whether the reader is at the bottom, how many entries came meanwhile, and whether they are away
+    /// from the card, after this pass.
     private func reportPosition() {
         let bottom = atBottom
         if bottom { unseen = 0 }
-        guard !publishing, published.map({ $0.bottom != bottom || $0.unseen != unseen }) ?? true else { return }
+        // On the list's own way to the card, the card isn't away: no pill comes up for the moment it is still below.
+        let away = positioned && gliding != .toCard && cardAway
+        guard !publishing,
+              published.map({ $0.bottom != bottom || $0.unseen != unseen || $0.cardAway != away }) ?? true else {
+            return
+        }
         publishing = true
         Task { @MainActor [weak self] in
             guard let self, let list = self.list else { return }
             self.publishing = false
-            let now = (bottom: self.positioned ? self.atBottom : true, unseen: self.unseen)
+            let placed = self.positioned
+            let away = placed && self.gliding != .toCard && self.cardAway
+            let now = (bottom: placed ? self.atBottom : true, unseen: self.unseen, cardAway: away)
             self.published = now
             if list.bottom != now.bottom { list.bottom = now.bottom }
             if list.unseen != now.unseen { list.unseen = now.unseen }
+            if list.cardAway != now.cardAway { list.cardAway = now.cardAway }
         }
     }
 
@@ -575,6 +705,10 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         case .toBottom, .adjust:
             // Rows laid out on the way may have grown the list.
             if stuck { scrollToBottom(animated: false) }
+        case .toCard:
+            // Rows laid out on the way may have moved the card.
+            cardTarget = nil
+            placeAtCard()
         case .reveal, .toTop, nil:
             stuck = atBottom
         }
