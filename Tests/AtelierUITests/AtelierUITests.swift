@@ -1096,6 +1096,33 @@ final class AtelierUITests: AtelierUITestCase {
         shot("58c-open-terminal-key-takes-the-size")
     }
 
+    /// While the phone only looks at full-screen Claude Code, a drag scrolls nothing: Claude keeps its transcript
+    /// itself, and a wheel notch would be input, which takes the size. The drag is answered all the same: the fit bar
+    /// says what would let it scroll, then goes back to its words, and nothing reaches the computer.
+    func testOpenTerminalDragWhileOnlyLookingSaysHowToScroll() {
+        openSessions(extra: ["-FakeHostProbe", "YES", "-FakeHostFullScreenClaude", "YES", "-SteadyCaret", "YES"])
+        openConversation("s-refactor")
+        openLiveTerminalFromConversation()
+        let fit = element("fit-to-device")
+        waitFor(fit, timeout: 10)
+        let terminal = element("terminal")
+        waitUntil({ (terminal.value as? String)?.contains("#400") == true }, "full-screen Claude isn't on screen")
+        let words = element("fit-bar-words")
+        XCTAssertTrue(words.label.hasPrefix("Sized for the computer"), words.label)
+
+        let start = terminal.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -160)),
+                    withVelocity: XCUIGestureVelocity(300), thenHoldForDuration: 0.1)
+        waitUntil({ words.label.hasPrefix("Fit to iPhone to scroll") }, "the drag went unanswered: \(words.label)")
+        shot("58e-open-terminal-drag-says-fit")
+        XCTAssertEqual(probe()["input"], 0, "the drag reached the computer: \(probeLabel)")
+        XCTAssertEqual(probe()["answer"], 0, "the terminal's answers reached the computer: \(probeLabel)")
+        XCTAssertEqual(probe()["resize"], 0, "the Mac window was resized: \(probeLabel)")
+        XCTAssertTrue(fit.exists, "the drag took the size")
+        waitUntil({ words.label.hasPrefix("Sized for the computer") }, "the bar kept asking: \(words.label)")
+        XCTAssertEqual(probe()["input"], 0, "something reached the computer: \(probeLabel)")
+    }
+
     /// The conversation opens at its newest entry, and one flick glides it far up as a list does, while the
     /// computer's terminal is never attached, typed into or resized.
     func testConversationOpensAtTheBottomAndFlickScrolls() {

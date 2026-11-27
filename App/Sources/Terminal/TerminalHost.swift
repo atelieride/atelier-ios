@@ -21,6 +21,10 @@ final class TerminalController {
     }
     /// The terminal view is there: the keys at the bottom can type into it.
     private(set) var attached = false
+    /// Drags that scrolled nothing because the phone only looks at a program's own screen, counted as each starts,
+    /// and whether one is under way: the screen says what would scroll it.
+    private(set) var lookingDrags = 0
+    private(set) var lookingDragUnderWay = false
     @ObservationIgnored private var resetObserver: NSObjectProtocol?
 
     /// Follows SwiftTerm's own reset of Ctrl after the next key.
@@ -82,6 +86,12 @@ final class TerminalController {
 
     func markContent() {
         if !hasContent { hasContent = true }
+    }
+
+    /// Such a drag starts (true) or ends.
+    func lookingDrag(started: Bool) {
+        if started { lookingDrags += 1 }
+        lookingDragUnderWay = started
     }
 }
 
@@ -148,6 +158,9 @@ struct TerminalHost: UIViewRepresentable {
             container.terminalView.terminalDelegate = self
             controller.terminalView = container.terminalView
             container.onNaturalSize = { [weak self] size in self?.naturalSizeChanged(size) }
+            container.terminalView.onLookingDrag = { [weak controller] started in
+                controller?.lookingDrag(started: started)
+            }
             controller.observeControlReset()
             let accessory = TerminalAccessoryBar(terminal: container.terminalView, place: .aboveKeyboard)
             accessory.toggleKeyboard = { [weak self] in self?.controller.toggleKeyboard() }

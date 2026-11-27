@@ -290,7 +290,8 @@ struct TerminalScreen: View {
             .transition(.move(edge: .bottom).combined(with: .opacity))
         case .live:
             if !stream.ownsSize {
-                FitBar(size: stream.hostSize) {
+                FitBar(size: stream.hostSize, drags: controller.lookingDrags,
+                       dragging: controller.lookingDragUnderWay) {
                     withAnimation(Aurora.slow) { stream.takeSize() }
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -647,10 +648,29 @@ private struct SessionBar: View {
     }
 }
 
-/// Shown while another view owns the terminal's size.
+/// Shown while another view owns the terminal's size. A drag that can't scroll while the phone only looks
+/// (`TerminalController.lookingDrags`) is answered here: the bar lifts once and settles, with a light tap, and its
+/// first line says how to scroll until a while after the finger lifts; VoiceOver hears the same words. Under Reduce
+/// Motion only its colours change.
 private struct FitBar: View {
     let size: TerminalSize?
+    /// The drags answered so far, and whether one is under way.
+    let drags: Int
+    let dragging: Bool
     let fit: () -> Void
+    @Environment(\.motionReduced) private var reduced
+    /// The first line says how to scroll.
+    @State private var asks = false
+    /// The lift's peak, on its way up.
+    @State private var lifted = false
+    @State private var settle: Task<Void, Never>?
+
+    /// How long the words stay after the finger lifts: long enough to read them.
+    static let hold: Duration = .seconds(2)
+    /// How much the bar grows at the lift's peak.
+    static let lift: CGFloat = 1.03
+
+    private var fitLabel: String { "Fit to \(UIDevice.current.model)" }
 
     var body: some View {
         VStack {
@@ -659,18 +679,21 @@ private struct FitBar: View {
                 Image(systemName: "macwindow")
                     .foregroundStyle(Aurora.violetLight)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Sized for the computer")
+                    Text(asks ? "\(fitLabel) to scroll" : "Sized for the computer")
                         .font(AuroraFont.ui(14, .medium, relativeTo: .footnote))
-                        .foregroundStyle(Aurora.text2)
+                        .foregroundStyle(asks ? Aurora.violetLight : Aurora.text2)
+                        .contentTransition(.opacity)
                     if let size {
                         Text("\(size.cols) × \(size.rows)")
                             .font(AuroraFont.mono(12, relativeTo: .caption))
                             .foregroundStyle(Aurora.text4)
                     }
                 }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("fit-bar-words")
                 Spacer(minLength: 8)
                 Button(action: fit) {
-                    Text("Fit to \(UIDevice.current.model)")
+                    Text(fitLabel)
                         .font(AuroraFont.ui(14, .semibold, relativeTo: .footnote))
                         .foregroundStyle(Aurora.onBrand)
                         .padding(.horizontal, 14)
@@ -686,10 +709,41 @@ private struct FitBar: View {
             .background(RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous).fill(Aurora.bgFloat))
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous)
-                .strokeBorder(Aurora.violetSoft.opacity(0.3), lineWidth: 1))
+                .strokeBorder(asks ? Aurora.violetLight : Aurora.violetSoft.opacity(0.3), lineWidth: 1))
             .shadow(color: Aurora.shade(0.5), radius: 20, y: 10)
+            .scaleEffect(lifted ? Self.lift : 1)
             .padding(.horizontal, 12)
             .padding(.bottom, 12)
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: drags)
+        .onChange(of: drags) { answerDrag() }
+        .onChange(of: dragging) { _, now in if !now { settleLater() } }
+        .onDisappear { settle?.cancel() }
+    }
+
+    /// A drag that scrolled nothing: the words, the lift, and what VoiceOver says.
+    private func answerDrag() {
+        settle?.cancel()
+        withAnimation(Aurora.medium) { asks = true }
+        UIAccessibility.post(notification: .announcement, argument: "\(fitLabel) to scroll")
+        if !reduced {
+            withAnimation(Aurora.medium) {
+                lifted = true
+            } completion: {
+                withAnimation(Aurora.medium) { lifted = false }
+            }
+        }
+        // VoiceOver's scroll starts and ends at once.
+        if !dragging { settleLater() }
+    }
+
+    /// The words go back once the finger has been up a while.
+    private func settleLater() {
+        settle?.cancel()
+        settle = Task {
+            try? await Task.sleep(for: Self.hold)
+            guard !Task.isCancelled else { return }
+            withAnimation(Aurora.medium) { asks = false }
         }
     }
 }

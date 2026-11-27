@@ -124,6 +124,22 @@ final class AtelierTerminalView: TerminalView {
         if window == nil { programScroll.stopGlide() }
     }
 
+    /// A drag that scrolls nothing because the phone only looks at a program's own screen starts (true) or ends.
+    var onLookingDrag: ((Bool) -> Void)? {
+        get { programScroll.onLookingDrag }
+        set { programScroll.onLookingDrag = newValue }
+    }
+
+    /// VoiceOver's scroll up or down over that same screen is answered as such a drag is.
+    override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
+        guard direction == .up || direction == .down, programScroll.onlyLooksAtProgramScreen, let onLookingDrag else {
+            return super.accessibilityScroll(direction)
+        }
+        onLookingDrag(true)
+        onLookingDrag(false)
+        return true
+    }
+
     // MARK: Paste
 
     override func paste(itemProviders: [NSItemProvider]) {

@@ -10,11 +10,19 @@ import UIKit
 /// SwiftTerm's own one-finger wheel stops dead with the finger. It waits for this one and still handles what this
 /// leaves: an alternate screen that doesn't track the mouse (cursor keys). Two fingers still scroll the local
 /// scrollback.
+///
+/// While the terminal reports no mouse (the phone only looks), a drag over a program's own screen scrolls nothing:
+/// the phone holds none of its lines, and nothing may reach the program. That drag is still noticed, beside every
+/// other gesture and taking none, so the screen can say what would scroll it (`onLookingDrag`).
 @MainActor
 final class ProgramScroll: NSObject, UIGestureRecognizerDelegate {
     private let pan = UIPanGestureRecognizer()
     /// Takes the tap that stopped a glide, so the terminal doesn't get it too (a click, the keyboard).
     private let stopTap = UITapGestureRecognizer()
+    /// A vertical drag over a program's own screen while the terminal reports no mouse.
+    private let lookingDrag = UIPanGestureRecognizer()
+    /// Such a drag starts (true) or ends (false).
+    var onLookingDrag: ((Bool) -> Void)?
     private weak var view: AtelierTerminalView?
     private var lines = WheelLines()
     /// Where the finger went down, in the view's visible area: the cell the notches name.
@@ -38,15 +46,20 @@ final class ProgramScroll: NSObject, UIGestureRecognizerDelegate {
         pan.delegate = self
         stopTap.addTarget(self, action: #selector(stopTapped))
         stopTap.delegate = self
+        lookingDrag.addTarget(self, action: #selector(lookedDragging(_:)))
+        lookingDrag.delegate = self
+        // It only notices: the touches still reach the terminal as if it weren't there.
+        lookingDrag.cancelsTouchesInView = false
         view.addGestureRecognizer(pan)
         view.addGestureRecognizer(stopTap)
+        view.addGestureRecognizer(lookingDrag)
         view.gestureRecognizers?.forEach(adopt)
     }
 
     /// SwiftTerm's recognizers wait for these: its one-finger wheel (the only pan it limits to one touch) for the
     /// drag, its taps for the tap that stops a glide.
     func adopt(_ recognizer: UIGestureRecognizer) {
-        guard let view, recognizer !== pan, recognizer !== stopTap else { return }
+        guard let view, recognizer !== pan, recognizer !== stopTap, recognizer !== lookingDrag else { return }
         if let other = recognizer as? UIPanGestureRecognizer {
             if other !== view.panGestureRecognizer, other.maximumNumberOfTouches == 1 { other.require(toFail: pan) }
         } else if recognizer is UITapGestureRecognizer {
@@ -154,10 +167,32 @@ final class ProgramScroll: NSObject, UIGestureRecognizerDelegate {
         if !send(delta) || elapsed >= glideEnd { stopGlide() }
     }
 
+    // MARK: Looking
+
+    /// The terminal reports no mouse and shows a program's own screen (the alternate one, which keeps no lines above
+    /// it): a drag has nothing to scroll here.
+    var onlyLooksAtProgramScreen: Bool {
+        guard let view, !view.allowMouseReporting, let state = view.terminalInputStateSnapshot() else { return false }
+        return state.isAlternateBuffer
+    }
+
+    @objc private func lookedDragging(_ drag: UIPanGestureRecognizer) {
+        switch drag.state {
+        case .began: onLookingDrag?(true)
+        case .ended, .cancelled, .failed: onLookingDrag?(false)
+        default: break
+        }
+    }
+
     // MARK: UIGestureRecognizerDelegate
 
     func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
         if recognizer === pan { return programTracksMouse }
+        if recognizer === lookingDrag {
+            guard let view, onlyLooksAtProgramScreen else { return false }
+            let velocity = lookingDrag.velocity(in: view)
+            return abs(velocity.y) > abs(velocity.x)
+        }
         if recognizer === stopTap {
             // Only the tap whose touch stopped a glide, and only once.
             guard let at = stoppedGlideAt, CACurrentMediaTime() - at < 0.6 else { return false }
@@ -165,6 +200,12 @@ final class ProgramScroll: NSObject, UIGestureRecognizerDelegate {
             return true
         }
         return true
+    }
+
+    /// The looking drag goes along with every other gesture, SwiftTerm's included: it takes nothing from them.
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        recognizer === lookingDrag || other === lookingDrag
     }
 
     @objc private func stopTapped() {}
