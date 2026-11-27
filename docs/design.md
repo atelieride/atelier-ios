@@ -350,7 +350,7 @@ read and to answer on a small screen.
 - **Claude Code's own dialogs become cards**: a permission, a plan, one or several questions, a menu, the folder trust.
   Each is answered from the phone, or left for the terminal when it can't be read.
 - **The computer's terminal never moves or resizes** because the phone looks at a conversation. ··· › Open Terminal
-  keeps today's mirror, opened fitted to the iPhone.
+  keeps today's mirror, opened at the computer's size and scaled to fit the iPhone.
 - **Conversation or Terminal style**, a Settings choice ("Claude sessions", Conversation by default): the same list
   and stream, drawn either as cards and bubbles or as Claude Code's own lines.
 - Smooth on a 120 Hz screen, readable at large text sizes, with VoiceOver labels.
@@ -392,7 +392,9 @@ read and to answer on a small screen.
   sends to ask (and stops again). A plain attach would resize the computer's window.
 - **The header's second line is the session's detail**, as the session bar says it; the list's last row says "Working"
   (or the detail when there is one) with the time since the prompt that started the work: one sent from the phone
-  counts from when it was said, until its entry is in.
+  counts from when it was said, until its entry is in. While Claude Code compacts, the row says "Compacting…", with
+  the time only when the compaction is part of Claude's work (outside it, the phone knows no start to count from); a
+  `/compact` prompt shows above the divider of the compaction it asked for (Claude Code writes it after).
 - **Tool rows** of consecutive tool entries draw as one card, folded by default, a tap unfolds the detail. Code blocks
   longer than 30 lines fold to 30 with "Show all N lines"; code and tables scroll sideways.
 - **`interrupted`** draws "Interrupted · What should Claude do instead?" under the entry; **`feedback`** draws under the

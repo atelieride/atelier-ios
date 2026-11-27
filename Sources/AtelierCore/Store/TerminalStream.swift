@@ -77,8 +77,8 @@ public final class TerminalStream: Identifiable {
     /// Attached to keep the computer's size, and at that size now: an Atelier window shows the terminal and has it.
     private var onlyLooks: Bool { attachedFit && !ownsSize }
 
-    /// A view starts drawing the terminal and gets its events. Taking over from a view that drew it already (Open
-    /// Terminal's live terminal and the session screen's own, while one replaces the other), it has drawn nothing
+    /// A view starts drawing the terminal and gets its events. Taking over from a view that drew it already (two of
+    /// the session's screens, one coming while the other is still going: their fades overlap), it has drawn nothing
     /// yet: the computer is asked for the screen again.
     public func show(in owner: AnyObject, _ draw: @escaping (TerminalEvent) -> Void) {
         let key = ObjectIdentifier(owner)

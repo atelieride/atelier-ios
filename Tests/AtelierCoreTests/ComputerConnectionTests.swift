@@ -706,7 +706,8 @@ struct TerminalHoldersTests {
         let (connection, link, _) = try await TerminalFitTests.online(follows: true)
         let plain = connection.openTerminal("t1")
         try await Self.live(plain, on: link)
-        // Open Terminal over the session's own terminal: attached again, fitted.
+        // A second holder asks fitted while a plain one holds it (two of the session's screens, one coming as the
+        // other goes): attached again, fitted.
         #expect(connection.openTerminal("t1", fit: true) === plain)
         #expect(await eventually { Self.attaches(link).count == 2 })
         guard case .attach(_, "t1", _, _, true)? = Self.attaches(link).last else {
