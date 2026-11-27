@@ -94,6 +94,8 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
     private var held = false
     /// Placed at the bottom once, before it first shows.
     private var positioned = false
+    /// The list is being placed at the bottom: the layout passes the placing runs don't start it again from inside.
+    private var placing = false
     /// The reader is at the bottom: what comes keeps the list there. Every scroll but the list's own decides it.
     private var stuck = true
     /// The list is moving itself (its own offset writes, inset changes, updates): a scroll then isn't the reader's.
@@ -407,11 +409,14 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
     }
 
     /// The first rows go straight to the bottom, before the list shows: rows laid out there take their real height,
-    /// so it settles in a few passes.
+    /// so it settles in a few passes. The list shows, and counts as placed, only once they are all done.
     private func positionAtBottom() {
-        guard !positioned, !shownIDs.isEmpty, collectionView.window != nil, collectionView.bounds.height > 0 else {
+        guard !positioned, !placing, !shownIDs.isEmpty, collectionView.window != nil,
+              collectionView.bounds.height > 0 else {
             return
         }
+        placing = true
+        defer { placing = false }
         for _ in 0..<6 {
             itself { collectionView.layoutIfNeeded() }
             fitShortContent()
@@ -437,7 +442,8 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
 
     private func listDidLayout() {
         guard positioned else {
-            positionAtBottom()
+            // A pass of the placing itself (its `layoutIfNeeded`) leaves the placing to finish.
+            if !placing { positionAtBottom() }
             return
         }
         fitShortContent()
