@@ -198,7 +198,9 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
   a probe is one point in a corner (`.cornerProbe`).
 - Claude sessions open their conversation: UI tests of a Claude session's terminal (and the motion tests) launch with
   `-FakeHostOldAtelier YES` (a computer older than conversations). Debug-only switches for the conversation's tests:
-  `-FakeHostProbe YES` exposes what the fake host received (`fake-host-probe`: `FakeHostLog.summary`, `· unfollow N`),
+  `-FakeHostProbe YES` exposes what the fake host received (`fake-host-probe`: `FakeHostLog.summary`, `· unfollow N`;
+  `answer N` counts inputs that were only the terminal's own answers; under `-FakeHostFullScreenClaude YES` the
+  snapshot turns focus reporting on, as full-screen Claude Code does),
   `-FakeHostClaudeLag <ms>` slows the fake Claude, `-FakeHostPromptSignal <name>` makes a fake prompt's steps wait for
   that Darwin notification (each post lets the next go: the entry, then the reply), `-FakeHostStartOverSignal <name>`
   replaces s-refactor's followed conversation with another once posted, as `/clear` does, and `-FakeHostScript
@@ -223,9 +225,30 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
 - A custom `Layout` that returns `min(own, proposal.height)` is as flexible as a `List` beside it in a `VStack`, which
   then splits the height between them: a view that must keep its own height (up to a cap) ignores the proposed height.
 - A NavigationStack screen covered by a push gets `onDisappear` (and `onAppear` when uncovered), but a covered screen
-  removed with the whole stack gets nothing: whoever removes it releases what it holds (the router's
-  `coveredConversation`). In a window hosted by the unit tests covered screens never disappear: test that path with a
-  UI test.
+  removed with the whole stack gets nothing: whoever removes it releases what it holds. In a window hosted by the unit
+  tests covered screens never disappear: test that path with a UI test.
+- A NavigationStack path value changed in place (`[.session(a)]` → `[.session(b)]`) reuses the destination view: no
+  `onDisappear`, no fresh `@State`. Give the destination `.id(…)` of the value.
+- Open Terminal pushes nothing: `SessionScreen` draws the live terminal in the conversation's place
+  (`SessionRoute.showsLiveTerminal`), so the back arrow and the edge swipe leave the session and ··· › Back to Chat
+  swaps back. What must outlive the dropped conversation view (its stream, the composer's draft and refusal, the
+  unfolded rows) is `SessionScreen` state; the choice is latched per screen (`SessionRoute.chosenTerminal`), so a
+  screen being popped never flips back to the conversation. Each Open Terminal is a new `TerminalScreen`, so a new
+  fitted attach.
+- SwiftTerm sends the terminal's own answers to its program through the same delegate `send` as typing: a focus report
+  as soon as a screen turns DECSET 1004 on (full-screen Claude Code does, and so do atelierd's snapshots of it) and on
+  every become/resign first responder, plus cursor, device and mode reports. `TerminalReply.only` tells them apart:
+  they never take the size, and stay on the phone while it only looks. Atelier takes the size on `input` only when it
+  types something, so a key that takes the size sends `resize` first (protocol §6.3).
+- Conversation rows that measure smaller than their 64 pt estimate while the list goes to its bottom make UIKit
+  animate the offset back into the content, and that animation outlives the placing (a plain `contentOffset` write
+  doesn't stop it): `ListView` takes animated scrolls without animation until placed. Check a list's bottom with
+  `assertAtTheVeryBottom` (a midpoint check misses it), at `UICTContentSizeCategoryXS` too, where rows come out
+  smallest.
+- A compaction shows only as the session's detail being exactly `Session.compactingDetail` (Atelier's fixed word; the
+  session is often idle): whatever asks whether Claude works (the working row, the missing-prompt countdown) checks
+  `Session.compacting` too. Claude Code writes the compact boundary before its `/compact`; `ConversationRows.asTyped`
+  shows them the other way round, and entry numbers never move.
 - Streams (`TerminalStream`, `ConversationStream`) hold their `ComputerConnection` weakly: a unit test that binds the
   connection to `_` loses it at once and the link's events stop. Keep it in a named local or a struct.
 - A conversation's dialog reads only while its stream is live: a Core test delivers the stream's page before it waits
