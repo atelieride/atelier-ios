@@ -32,7 +32,9 @@ overrides). The archive and its logs stay in `build/TestFlight/<build>-<commit>/
 
 - **Release notes first**: the app shows [CHANGELOG.md](CHANGELOG.md) as "What's new" after an update, so each upload
   carries its own `## <build>` section, written as the last commit (it is the one that brings the count to that
-  number). The check refuses an archive whose newest section isn't its build.
+  number). The check refuses an archive whose newest section isn't its build. After the upload the script waits for
+  Apple's processing (up to 40 minutes) and sets the build's TestFlight "What to Test" from the same section
+  (`swift scripts/testflight-notes.swift <build>` does it alone; `--dry-run` only reads).
 
 - **The check before the upload** reads the archive itself: bundle ids (the app's, the notification extension's and the
   widget extension's, each embedded once), the name "Atelier Dev", the build number (the extension's too), the
