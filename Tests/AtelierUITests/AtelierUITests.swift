@@ -1627,6 +1627,23 @@ final class AtelierUITests: AtelierUITestCase {
         "dev.useatelier.ios.uitests.prompt.\(UUID().uuidString)"
     }
 
+    /// A prompt sent while Claude works, its background work shown above the composer: the keyboard goes as the text
+    /// does, and the app keeps answering (the ··· menu opens). The field gave the keyboard up inside SwiftUI's update,
+    /// which then asked SwiftUI for the next responder in the middle of it: the app froze, every tap unanswered.
+    func testSendWithBackgroundWorkKeepsTheAppAnswering() {
+        openSessions()
+        openConversation("s-tests")
+        waitFor(element("conversation-background"), timeout: 10)
+        waitFor(element("composer-stop"))
+        send("One more check")
+        waitUntil(timeout: 15, { !self.app.keyboards.firstMatch.exists }, "the keyboard stayed after Send")
+        let more = element("conversation-more")
+        waitFor(more, timeout: 15)
+        more.tap()
+        waitFor(app.buttons["Open Terminal"], timeout: 15)
+        shot("51k-sent-with-background-work")
+    }
+
     /// A prompt shows at once as pending, then as its own entry once the transcript has it; while Claude works, the
     /// working line shows above the composer and Stop in it, and both go when the reply comes. Each step of the fake
     /// Claude waits for the test's signal, so each phase holds while the test looks at it.

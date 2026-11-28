@@ -42,16 +42,32 @@ struct CodeTextField: UIViewRepresentable {
         if focused, !field.isFirstResponder, field.window != nil {
             DispatchQueue.main.async { field.becomeFirstResponder() }
         } else if !focused, field.isFirstResponder {
-            field.resignFirstResponder()
+            context.coordinator.resignSoon(field)
         }
     }
 
     @MainActor
     final class Coordinator: NSObject, UITextFieldDelegate {
         var parent: CodeTextField
+        /// A resign waits for the next turn.
+        private var resigning = false
 
         init(_ parent: CodeTextField) {
             self.parent = parent
+        }
+
+        /// Lets the keyboard go on the next turn, never inside SwiftUI's update: a resign asks the hosting view for the
+        /// next responder, which updates SwiftUI's graph again from inside its own update and can loop there for good
+        /// (the composer froze that way). Not if the field is wanted focused again by then.
+        func resignSoon(_ field: UITextField) {
+            guard !resigning else { return }
+            resigning = true
+            DispatchQueue.main.async { [weak self, weak field] in
+                guard let self else { return }
+                self.resigning = false
+                guard let field, field.isFirstResponder, !self.parent.focused else { return }
+                field.resignFirstResponder()
+            }
         }
 
         func textField(_ field: UITextField, shouldChangeCharactersIn range: NSRange,

@@ -332,10 +332,14 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
   `app.menuItems["Paste"]` (English in the app, whatever the simulator's language).
 - The composer's field is a `UITextView` (`ComposerField`): SwiftUI's `TextField` offers Paste for text only, and its
   `canPerformAction` can't be reached. `@FocusState` doesn't drive a `UIViewRepresentable`: focus goes through a
-  `Binding<Bool>` both ways, written on the next turn (a resign `updateUIView` asks for calls the delegate inside the
-  update). A `UITextView` has no placeholder of its own: an `@objc var accessibilityPlaceholderValue` on the subclass
-  is what VoiceOver and XCUITest's `placeholderValue` read. Its placeholder label is seen by tests only through the
-  probe `composer-placeholder` (`-ExposeMotion YES`).
+  `Binding<Bool>` both ways, written on the next turn (focus callbacks can come from inside an update). A `UITextView`
+  has no placeholder of its own: an `@objc var accessibilityPlaceholderValue` on the subclass is what VoiceOver and
+  XCUITest's `placeholderValue` read. Its placeholder label is seen by tests only through the probe
+  `composer-placeholder` (`-ExposeMotion YES`).
+- Never change the first responder inside `updateUIView`: a resign asks the hosting view for the next responder, which
+  updates SwiftUI's graph from inside its own update. With background work shown above the composer that looped for
+  good (the app froze on Send, main thread at 100%, `AG::Graph::print_cycle` in a sample). Do it on the next turn, as
+  `ComposerField`'s and `CodeTextField`'s `resignSoon` do; `testSendWithBackgroundWorkKeepsTheAppAnswering` catches it.
 - A hidden UIKit view that keeps an `accessibilityIdentifier` is still found by XCUITest: a probe on a UIKit view is
   named only while it is drawn.
 - The test simulators differ in their keyboard: some show the software keyboard when a field takes the focus, some

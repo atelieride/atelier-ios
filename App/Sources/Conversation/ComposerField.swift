@@ -47,7 +47,7 @@ struct ComposerField: UIViewRepresentable {
             view.focusWhenPossible()
         } else {
             view.wantsFocus = false
-            if view.isFirstResponder { view.resignFirstResponder() }
+            if view.isFirstResponder { context.coordinator.resignSoon(view) }
         }
     }
 
@@ -62,8 +62,26 @@ struct ComposerField: UIViewRepresentable {
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: ComposerField
 
+        /// A resign waits for the next turn.
+        private var resigning = false
+
         init(_ parent: ComposerField) {
             self.parent = parent
+        }
+
+        /// Lets the keyboard go on the next turn, never inside SwiftUI's update: a resign asks the hosting view for the
+        /// next responder, which updates SwiftUI's graph again from inside its own update. With background work shown
+        /// above the composer that update met itself and looped for good (the app froze on Send). Not if the field is
+        /// wanted focused again by then.
+        func resignSoon(_ view: UITextView) {
+            guard !resigning else { return }
+            resigning = true
+            DispatchQueue.main.async { [weak self, weak view] in
+                guard let self else { return }
+                self.resigning = false
+                guard let view, view.isFirstResponder, !(self.parent.focused && self.parent.enabled) else { return }
+                view.resignFirstResponder()
+            }
         }
 
         func textViewDidChange(_ textView: UITextView) {
