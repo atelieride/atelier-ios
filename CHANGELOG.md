@@ -8,6 +8,13 @@ commit count of HEAD).
 Each change is a bullet, `**what**` first. A change whose computer side isn't in an Atelier release yet starts with
 `[Atelier > <the last release without it>]`: the app marks it until the computer runs a newer Atelier.
 
+## 231
+
+- **The context ring stays lit**: with little context used, the ring beside ··· is a faint violet ring around its
+  filled part, no longer a grey ring that looked switched off. It is grey only while the context isn't known yet.
+- [Atelier > 0.2.0-beta.36] **Twelve window colors**: windows and workspaces can wear four more colors, and every
+  color is easier to tell from the others, as on the computer.
+
 ## 227
 
 - **Sending no longer freezes the chat**: a message sent while Claude worked with shells or agents in the background
