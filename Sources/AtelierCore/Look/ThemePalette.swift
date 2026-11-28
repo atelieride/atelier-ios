@@ -19,7 +19,7 @@ public struct ThemePalette: Sendable, Hashable, Codable {
     public var worktree, worktreeText: RGBA
     /// The darkest shade of the theme, for shadows and backdrops.
     public var abyss: RGBA
-    /// Project window colors `ws-1…8`.
+    /// Workspace, activity and project window colors `ws-1…12`.
     public var workspace: [RGBA]
     /// Account colors `person-1…8`.
     public var person: [RGBA]
@@ -47,8 +47,8 @@ public struct ThemePalette: Sendable, Hashable, Codable {
         // Aurora's fill.
         if theme.colors["brand"] == nil { brand = violet.mixed(with: pink) }
         if theme.colors["bg-sel"] == nil { bgSel = violet.opacity(0.12) }
-        workspace = (1...8).map { theme.colors["ws-\($0)"] ?? Self.aurora.workspace[$0 - 1] }
-        person = (1...8).map { theme.colors["person-\($0)"] ?? Self.aurora.person[$0 - 1] }
+        workspace = (1...Palette.placeCount).map { theme.colors["ws-\($0)"] ?? Self.aurora.workspace[$0 - 1] }
+        person = (1...Palette.personCount).map { theme.colors["person-\($0)"] ?? Self.aurora.person[$0 - 1] }
     }
 
     private init(appearance: ThemeAppearance, _ c: [String: UInt32], bgFloat: RGBA, bgSel: RGBA, workspace: [UInt32],
@@ -84,7 +84,8 @@ public struct ThemePalette: Sendable, Hashable, Codable {
         ],
         bgFloat: RGBA(0x121220, alpha: 0xDB),
         bgSel: RGBA(0x8B5CF6, alpha: 0x1F),
-        workspace: [0xA78BFA, 0x5EEAD4, 0xBEF264, 0xE8A0E8, 0x818CF8, 0xFDBA74, 0x7DD3FC, 0xFDA4AF],
+        workspace: [0x9A73FE, 0x4BEFD1, 0xB4F662, 0xFCB6F1, 0x81ADFF, 0xDF8104, 0x0BA1B4, 0xE8519D,
+                    0xFE908A, 0xE2C328, 0x53A950, 0x85786B],
         person: [0xB794F6, 0x4FC3D9, 0xF28FAD, 0xA3D977, 0xF2A766, 0x7CC4FF, 0xE8A0E8, 0xE6D06E])
 }
 

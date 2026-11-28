@@ -22,7 +22,7 @@ public struct Project: Codable, Sendable, Hashable, Identifiable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         name = try c.decode(String.self, forKey: .name)
-        color = Palette.index(try? c.decodeIfPresent(Int.self, forKey: .color))
+        color = Palette.place(try? c.decodeIfPresent(Int.self, forKey: .color))
         open = (try? c.decodeIfPresent(Bool.self, forKey: .open)) ?? false
     }
 
@@ -35,11 +35,21 @@ public struct Project: Codable, Sendable, Hashable, Identifiable {
     }
 }
 
-/// The protocol's color indexes, 1…8 (`--ws-1…8` for places and projects, `--person-1…8` for accounts).
-enum Palette {
-    /// A color this version doesn't know is no color.
-    static func index(_ raw: Int?) -> Int? {
-        raw.flatMap { (1...8).contains($0) ? $0 : nil }
+/// The protocol's color indexes: 1…12 for places and projects (`--ws-1…12`), 1…8 for accounts (`--person-1…8`).
+public enum Palette {
+    /// Workspace, activity and project window colors.
+    public static let placeCount = 12
+    /// Account colors.
+    public static let personCount = 8
+
+    /// A place's or a project's color; one this version doesn't know is no color.
+    static func place(_ raw: Int?) -> Int? {
+        raw.flatMap { (1...placeCount).contains($0) ? $0 : nil }
+    }
+
+    /// An account's color; one this version doesn't know is no color.
+    static func person(_ raw: Int?) -> Int? {
+        raw.flatMap { (1...personCount).contains($0) ? $0 : nil }
     }
 }
 
@@ -675,7 +685,7 @@ public struct Layout: Codable, Sendable, Hashable {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             id = try c.decode(String.self, forKey: .id)
             name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
-            color = Palette.index(try? c.decodeIfPresent(Int.self, forKey: .color))
+            color = Palette.place(try? c.decodeIfPresent(Int.self, forKey: .color))
             folder = (try? c.decodeIfPresent(String.self, forKey: .folder)).flatMap { $0.isEmpty ? nil : $0 }
             parent = (try? c.decodeIfPresent(String.self, forKey: .parent)).flatMap { $0.isEmpty ? nil : $0 }
             open = (try? c.decodeIfPresent(Bool.self, forKey: .open)) ?? true
@@ -787,7 +797,7 @@ public struct Account: Codable, Sendable, Hashable, Identifiable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
-        color = Palette.index(try? c.decodeIfPresent(Int.self, forKey: .color))
+        color = Palette.person(try? c.decodeIfPresent(Int.self, forKey: .color))
         isDefault = (try? c.decodeIfPresent(Bool.self, forKey: .isDefault)) ?? false
         fiveHour = try? c.decodeIfPresent(Window.self, forKey: .fiveHour)
         sevenDay = try? c.decodeIfPresent(Window.self, forKey: .sevenDay)

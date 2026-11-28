@@ -358,3 +358,6 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
   took the sheet's identifier): set it before the inset.
 - TestFlight's "What to Test" is the attribute `whatsNew` of a build's `betaBuildLocalizations`, in the app's
   `primaryLocale` (en-GB): `whatToTest` is refused as an unknown attribute (409).
+- Windows, workspaces and activities wear place colors 1…12 (`Palette.place`, `Palette.placeCount`), accounts person
+  colors 1…8 (`Palette.person`): never index the person colors with a place color. The twelve come from the
+  computer's `look` (`ws-1…12`); an older computer sends eight, and the phone fills 9…12 from Aurora's.

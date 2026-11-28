@@ -2440,8 +2440,8 @@ final class AtelierUITests: AtelierUITestCase {
         // Left of the radio: where relay's dot was, and its name.
         let pixels = ScreenPixels.colors(in: CGRect(x: row.minX, y: row.minY + 6, width: row.width * 0.6,
                                                     height: row.height - 12))
-        // relay's teal (`--ws-2`, #5EEAD4) drawn as it is: the dot.
-        let dot = pixels.filter { zip($0, [0x5E, 0xEA, 0xD4]).allSatisfy { abs($0 - $1) <= 12 } }
+        // relay's teal (`--ws-2`, #4BEFD1) drawn as it is: the dot.
+        let dot = pixels.filter { zip($0, [0x4B, 0xEF, 0xD1]).allSatisfy { abs($0 - $1) <= 12 } }
         XCTAssertTrue(dot.isEmpty, "a dot of relay's color still marks it (\(dot.count) points)")
         // Its name leans to that teal: where the text is bright, green is well over red.
         let tinted = pixels.filter { $0.reduce(0, +) / 3 > 150 && $0[1] - $0[0] >= 40 }

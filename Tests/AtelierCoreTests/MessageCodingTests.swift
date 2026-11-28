@@ -86,7 +86,7 @@ struct MessageCodingTests {
         #expect(try Self.decode(#"{"t":"ok","rid":1,"extra":{"nested":[1,2]},"more":true}"#) == .ok(rid: 1))
         #expect(try Self.decode(#"{"t":"hologram","x":1}"#) == .unknown(type: "hologram"))
         let json = #"""
-        {"t":"state","projects":[{"id":"p","name":"n","color":9,"open":true,"icon":"star"}],
+        {"t":"state","projects":[{"id":"p","name":"n","color":13,"open":true,"icon":"star"}],
          "sessions":[{"id":"s","project":"p","title":"t","claude":true,"state":"dreaming","createdAt":1,"tokens":5}],
          "devices":[]}
         """#
@@ -94,7 +94,7 @@ struct MessageCodingTests {
             Issue.record("not a state message")
             return
         }
-        #expect(projects[0].color == nil, "a color outside 1…8 is no color")
+        #expect(projects[0].color == nil, "a color outside 1…12 is no color")
         #expect(sessions[0].state == .unknown("dreaming"))
     }
 
@@ -308,6 +308,27 @@ struct MessageCodingTests {
         #expect(sessions[2].scheduled == nil, "no wake-ups set reads as none")
         #expect(sessions[3].work == WorkCounts(tasks: 3), "a negative count reads as none")
         #expect(resumables.map(\.id) == ["r2"], "a resumable that can't be read is left out")
+    }
+
+    @Test("projects and places take colors 1…12; accounts 1…8, their own palette")
+    func colorRanges() throws {
+        func project(_ color: Int) throws -> Int? {
+            try JSONDecoder().decode(Project.self, from: Data(#"{"id":"p","name":"n","color":\#(color),"open":true}"#.utf8)).color
+        }
+        func place(_ color: Int) throws -> Int? {
+            try JSONDecoder().decode(Layout.Place.self, from: Data(#"{"id":"w","name":"W","color":\#(color),"open":true}"#.utf8)).color
+        }
+        func account(_ color: Int) throws -> Int? {
+            try JSONDecoder().decode(Account.self, from: Data(#"{"id":"a","name":"A","color":\#(color),"default":false}"#.utf8)).color
+        }
+        #expect(try project(9) == 9)
+        #expect(try project(12) == 12)
+        #expect(try project(13) == nil)
+        #expect(try project(0) == nil)
+        #expect(try place(12) == 12)
+        #expect(try place(13) == nil)
+        #expect(try account(8) == 8)
+        #expect(try account(9) == nil, "accounts have eight colors: a ninth is none")
     }
 
     @Test("layout, with workspaces and activities, and null")

@@ -21,7 +21,7 @@ struct LookVectorTests {
         let raw = try JSONSerialization.jsonObject(with: try Fixtures.data("remote-look-vectors.json")) as? [String: Any]
         let themes = try #require(raw?["themes"] as? [[String: Any]])
         let tokens = ThemePalette.tokens.map(\.0) + TerminalPalette.tokens.map(\.0)
-            + (1...8).flatMap { ["ws-\($0)", "person-\($0)"] } + (0..<16).map { "ansi-\($0)" }
+            + (1...12).map { "ws-\($0)" } + (1...8).map { "person-\($0)" } + (0..<16).map { "ansi-\($0)" }
         for (theme, sent) in zip(look.themes, themes) {
             let colors = try #require(sent["colors"] as? [String: String])
             #expect(theme.colors.count == colors.count, "\(theme.id): a color the phone couldn't read")

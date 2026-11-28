@@ -101,10 +101,10 @@ public enum NewPlace {
 
     static func workspaceColor(_ places: [Layout.Place]) -> Int {
         let all = Set(places.compactMap(\.color))
-        if let free = (1...8).first(where: { !all.contains($0) }) { return free }
+        if let free = (1...Palette.placeCount).first(where: { !all.contains($0) }) { return free }
         let workspaces = places.filter { $0.parent == nil }
         let heads = Set(workspaces.compactMap(\.color))
-        return (1...8).first { !heads.contains($0) } ?? (workspaces.count % 8) + 1
+        return (1...Palette.placeCount).first { !heads.contains($0) } ?? (workspaces.count % Palette.placeCount) + 1
     }
 
     /// A new activity's color, so it parts from its neighbours: one nothing wears yet; else one no workspace and no
@@ -116,7 +116,7 @@ public enum NewPlace {
         let near = Set(([workspace] + siblings).compactMap(\.color))
         let heads = Set(places.filter { $0.parent == nil }.compactMap(\.color))
         let all = Set(places.compactMap(\.color))
-        let after = (0..<7).map { (own + $0) % 8 + 1 }
+        let after = (0..<(Palette.placeCount - 1)).map { (own + $0) % Palette.placeCount + 1 }
         return after.first { !all.contains($0) }
             ?? after.first { !near.contains($0) && !heads.contains($0) }
             ?? after.first { !near.contains($0) }

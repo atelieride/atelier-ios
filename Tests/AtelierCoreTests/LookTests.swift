@@ -67,6 +67,19 @@ struct LookTests {
         #expect(terminal.ansi[2] == TerminalPalette.aurora.ansi[2])
     }
 
+    @Test("twelve window colors; a computer that sends fewer gets the phone's own for the rest")
+    func twelveWindowColors() throws {
+        #expect(ThemePalette.aurora.workspace.count == 12)
+        #expect(ThemePalette.aurora.person.count == 8)
+        var colors = LookTheme.aurora.colors
+        for n in 9...12 { colors["ws-\(n)"] = nil }
+        colors["ws-1"] = RGBA(0x123456)
+        let older = ThemePalette(theme: LookTheme(id: "aurora", name: "Aurora", appearance: .dark, dark: "aurora", colors: colors))
+        #expect(older.workspace.count == 12)
+        #expect(older.workspace[0] == RGBA(0x123456))
+        #expect(Array(older.workspace[8...]) == Array(ThemePalette.aurora.workspace[8...]))
+    }
+
     @Test("a theme's brand fill and selection are the computer's own, not made from its violet and pink")
     func brandAndSelection() {
         // Ember's brand is its orange alone, and Ink selects with a neutral step: neither comes from the pair.

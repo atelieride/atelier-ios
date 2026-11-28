@@ -426,7 +426,11 @@ struct SidebarArrangementTests {
         // Places wear 1, 7, 4, 3, 2: the first free one.
         #expect(NewPlace.workspaceColor(after: Self.workspaces(members: [:])) == 5)
         // Every color worn by some place: one no workspace wears.
-        let full = (1...8).map { Layout.Place(id: "p\($0)", name: "", color: $0, parent: $0 <= 2 ? nil : "p1") }
+        // Eight worn: the ninth, nobody's yet.
+        let eight = (1...8).map { Layout.Place(id: "p\($0)", name: "", color: $0, parent: $0 <= 2 ? nil : "p1") }
+        #expect(NewPlace.workspaceColor(eight) == 9)
+        #expect(NewPlace.activityColor(in: eight[0], places: eight) == 9)
+        let full = (1...12).map { Layout.Place(id: "p\($0)", name: "", color: $0, parent: $0 <= 2 ? nil : "p1") }
         #expect(NewPlace.workspaceColor(full) == 3)
         // An activity's search starts after its workspace's color (4 for Auth): 5 is free.
         let places = Self.places

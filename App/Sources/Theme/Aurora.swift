@@ -48,11 +48,11 @@ enum Aurora {
     /// A veil over the background in the text's color: white on a dark theme, ink on a light one.
     static func veil(_ opacity: Double) -> Color { c.text.opacity(opacity) }
 
-    /// Project window colors `--ws-1…8`.
+    /// Workspace, activity and project window colors `--ws-1…12`.
     static var workspace: [Color] { c.workspace }
 
     static func projectColor(_ index: Int?) -> Color {
-        guard let index, (1...8).contains(index) else { return text4 }
+        guard let index, (1...Palette.placeCount).contains(index) else { return text4 }
         return workspace[index - 1]
     }
 
@@ -65,7 +65,7 @@ enum Aurora {
     /// A window's name on its band: 35 % of the way to its project's color (the desktop's `.project-name`); the
     /// plain text color for a window with none.
     static func windowName(_ index: Int?) -> Color {
-        guard let index, (1...8).contains(index) else { return text }
+        guard let index, (1...Palette.placeCount).contains(index) else { return text }
         return c.windowName[index - 1]
     }
 
@@ -74,18 +74,18 @@ enum Aurora {
     /// A project with no color (project colors off on the computer) takes `plain`, the tone its place gives text
     /// (the plain text color by default), so it never shouts louder than the line it sits on.
     static func projectName(_ index: Int?, else plain: Color? = nil) -> Color {
-        guard let index, (1...8).contains(index) else { return plain ?? text }
+        guard let index, (1...Palette.placeCount).contains(index) else { return plain ?? text }
         return c.projectName[index - 1]
     }
 
-    /// The Move swipe action: the indigo of `--ws-5`, apart from Rename's violet and Close's rose.
+    /// The Move swipe action: the blue of `--ws-5`, apart from Rename's violet and Close's rose.
     static var move: Color { workspace[4] }
 
     /// Account colors `--person-1…8`.
     static var person: [Color] { c.person }
 
     static func personColor(_ index: Int?) -> Color {
-        guard let index, (1...8).contains(index) else { return text3 }
+        guard let index, (1...Palette.personCount).contains(index) else { return text3 }
         return person[index - 1]
     }
 
