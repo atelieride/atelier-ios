@@ -305,7 +305,9 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
   there is `nonisolated` (`reportsBreath`).
 - In a toolbar (iOS 26) a plain `Color` fill comes out lighter, +31 on each channel; a gradient keeps the exact color,
   so the sessions' "+" fills with a one-color `LinearGradient`. A UI test reading a toolbar item's pixels sees the
-  lightened color.
+  lightened color. The glass behind toolbar items is about `lineStrong`: a stroke or fill in that grey vanishes there
+  (the context ring's empty part did, so a 12% ring looked switched off); tint it, and check it against the glass
+  from a screenshot (`ringTrackContrast`, `ScreenPixels`).
 - Aurora's tokens are live (`LiveLook`): read them in a view's body or a computed property, never into a `static let`,
   which keeps the first theme for good.
 - A sheet keeps the color scheme it was presented with: every sheet's root calls `.wornScheme()`, or a theme changed
