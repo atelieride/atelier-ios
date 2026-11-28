@@ -121,11 +121,17 @@ public final class ComputerConnection: Identifiable {
     /// The `follow` requests waiting for their `chat`: the stream's id, and for an older page the conversation key
     /// it was asked under (nil for the newest page).
     @ObservationIgnored private var pendingFollow: [Int: (id: String, olderUnder: String?)] = [:]
+    /// Each `analyzeContext` on its way: who hears its steps.
+    @ObservationIgnored private var contextSteps: [Int: @MainActor (ContextStep) -> Void] = [:]
+    /// Each session's context analysis, kept while the app runs so its last report shows again at once.
+    @ObservationIgnored private var contextAnalyses: [String: ContextAnalysis] = [:]
     /// The `follow`s sent only to learn whether this Atelier version knows conversations, by the session they name: a
     /// terminal that asks to keep the computer's size waits for that, and no conversation's follow was on its way.
     @ObservationIgnored private var supportAsks: [Int: String] = [:]
     /// The Atelier version the current link's `welcome` named, and the one `conversationSupport` was learned from.
     @ObservationIgnored private var hostApp: String?
+    /// The Atelier version the last `welcome` named.
+    var hostVersion: String? { hostApp }
     @ObservationIgnored private var supportLearnedFrom: String?
     /// What `bye` or `denied` said before the channel closed.
     @ObservationIgnored private var announcedProblem: Problem?
@@ -152,6 +158,7 @@ public final class ComputerConnection: Identifiable {
         case dialog(DialogScreen)
         /// An `ok` naming the image the computer keeps.
         case image(String)
+        case context(ContextReport)
     }
 
     public init(record: VaultRecord, factory: any HostLinkFactory, deviceHello: DeviceHello,
@@ -372,6 +379,10 @@ public final class ComputerConnection: Identifiable {
             receive(update)
         case .dialog(let rid, let screen):
             resolve(rid, with: .success(.dialog(screen)))
+        case .contextStep(let rid, _, let step):
+            contextSteps[rid]?(step)
+        case .context(let rid, _, let report):
+            resolve(rid, with: .success(.context(report)))
         case .unknown:
             break
         }
@@ -586,6 +597,29 @@ public final class ComputerConnection: Identifiable {
         try await expectOK { .stop(rid: $0, id: id) }
     }
 
+    /// What fills a Claude session's context, analysed by the computer from a private copy of the session (nothing sent
+    /// to Claude): `step` hears how far it has gone. Up to 90 s: its MCP servers may take long to connect.
+    public func analyzeContext(_ id: String, step: @escaping @MainActor (ContextStep) -> Void) async throws
+        -> ContextReport {
+        var asked: Int?
+        defer { if let asked { contextSteps[asked] = nil } }
+        let reply = try await request(timeout: .seconds(90)) { rid in
+            asked = rid
+            contextSteps[rid] = step
+            return .analyzeContext(rid: rid, id: id)
+        }
+        guard case .context(let report) = reply else { throw RequestError.unexpectedReply }
+        return report
+    }
+
+    /// A session's context analysis: the same one each time for that session, its last report kept.
+    public func contextAnalysis(_ id: String) -> ContextAnalysis {
+        if let analysis = contextAnalyses[id] { return analysis }
+        let analysis = ContextAnalysis(id: id, connection: self)
+        contextAnalyses[id] = analysis
+        return analysis
+    }
+
     /// Reads the dialog at the bottom of the session's screen; refused `invalid` "Answer in the terminal" when there is
     /// none the computer can read.
     public func readDialog(_ id: String) async throws -> DialogScreen {
@@ -683,7 +717,7 @@ public final class ComputerConnection: Identifiable {
                           _ build: (Int) -> DeviceMessage) async throws {
         switch try await request(timeout: timeout, posted: posted, build) {
         case .ok, .image: return
-        case .created, .dialog: throw RequestError.unexpectedReply
+        case .created, .dialog, .context: throw RequestError.unexpectedReply
         }
     }
 

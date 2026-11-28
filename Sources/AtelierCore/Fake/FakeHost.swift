@@ -88,6 +88,11 @@ public final class FakeHost {
         /// The computer's Atelier takes images from the phone (`image`, `paste`, `say` with `images`). Off, it is
         /// older than them: `image` and `paste` are answered "This message is not one Atelier understands.".
         public var images = true
+        /// The computer's Atelier analyses what fills a session's context (`context`). Off, it is older than that:
+        /// `context` is answered "This message is not one Atelier understands.".
+        public var contextUsage = true
+        /// How long an analysis takes, its steps spread over it.
+        public var contextLag: Duration = .milliseconds(1200)
         public init() {}
 
         public enum Script: String, Sendable {
@@ -512,6 +517,9 @@ public final class FakeHost {
         case "paste":
             guard let rid else { return }
             paste(message["image"] as? String, into: id, rid: rid, link: link)
+        case "context":
+            guard let rid else { return }
+            receiveContext(id: id, rid: rid, link: link)
         default:
             break
         }

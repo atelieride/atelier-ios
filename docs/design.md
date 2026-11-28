@@ -586,3 +586,23 @@ account's limits were gone (spec: `docs/superpowers/specs/2026-11-27-session-usa
   "Context and usage": the context with the model, the limits of the account the session runs as (the one it names,
   else the default one; none while the computer hasn't listed it, never another account's), and its lines and cost,
   at API prices, as Atelier's session panel shows them.
+
+## v1.9: what fills a session's context
+
+Asked by the product owner after v1.8: the ring says how full the context is, not what fills it. "Context and usage"
+now asks the computer, as Atelier's own Context Usage sheet does (protocol §6.2 `context`).
+
+### Decisions
+
+- **The computer analyses a private copy of the session** (nothing sent to Claude, nothing saved, no usage spent), a
+  few seconds, longer while MCP servers connect; the card shows its steps. It answers names and token counts only:
+  memory files by file name, servers by name with the number of their tools loaded, never a path or a config.
+- **Analysed on opening the sheet**, again once the last report is 5 minutes old, and with ↻; never twice at once,
+  never while the computer is away. A refresh keeps the last report in view; each session's last report stays while
+  the app runs (`ContextAnalysis`, one per session on its connection).
+- **The card**: a bar of the whole window, each group in its color (`--ctx-*`, as Atelier's sheet; Messages and System
+  darker on light themes), the auto-compact buffer at its end; then the five groups largest first, each opening on
+  what it is (Atelier's own hint) and its parts.
+- **An older Atelier** answers "not understood": the card says to update Atelier on the computer and offers no retry.
+- UI tests: `-FakeHostContextLag <ms>` slows the fake's analysis, `-FakeHostPredatesContext YES` is an older Atelier.
+  The fake's report follows each session's context percentage, so the bar agrees with the ring.

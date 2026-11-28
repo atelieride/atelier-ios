@@ -26,6 +26,9 @@ public enum HostMessage: Sendable, Equatable {
     case chat(ChatUpdate)
     /// The dialog at the bottom of a session's screen, answering `readDialog`.
     case dialog(rid: Int, screen: DialogScreen)
+    /// How far an `analyzeContext` has gone, then its answer: what fills the session's context.
+    case contextStep(rid: Int, id: String, step: ContextStep)
+    case context(rid: Int, id: String, report: ContextReport)
     case unknown(type: String)
 
     public enum DenialReason: Sendable, Hashable {
@@ -80,7 +83,7 @@ public enum HostMessage: Sendable, Equatable {
 extension HostMessage: Decodable {
     private enum Key: String, CodingKey {
         case t, host, room, reason, projects, sessions, resumables, project, layout, accounts, id, cols, rows, data,
-             rid, code, message, features, image
+             rid, code, message, features, image, phase, connected, total, report
     }
 
     public init(from decoder: any Decoder) throws {
@@ -131,6 +134,16 @@ extension HostMessage: Decodable {
             self = .chat(try ChatUpdate(from: decoder))
         case "dialog":
             self = .dialog(rid: try c.decode(Int.self, forKey: .rid), screen: try DialogScreen(from: decoder))
+        case "contextStep":
+            // A phase this version doesn't know shows as the copy still starting.
+            let phase = (try? c.decode(String.self, forKey: .phase)).flatMap(ContextStep.Phase.init(rawValue:))
+            self = .contextStep(rid: try c.decode(Int.self, forKey: .rid), id: try c.decode(String.self, forKey: .id),
+                                step: ContextStep(phase: phase ?? .start,
+                                                  connected: try? c.decodeIfPresent(Int.self, forKey: .connected),
+                                                  total: try? c.decodeIfPresent(Int.self, forKey: .total)))
+        case "context":
+            self = .context(rid: try c.decode(Int.self, forKey: .rid), id: try c.decode(String.self, forKey: .id),
+                            report: try c.decode(ContextReport.self, forKey: .report))
         default:
             self = .unknown(type: type)
         }
@@ -189,6 +202,9 @@ public enum DeviceMessage: Sendable, Equatable {
     case image(rid: Int, id: String, kind: ImageKind, data: String)
     /// Pastes an image the computer keeps into an attached terminal, as Atelier's own Paste does.
     case paste(rid: Int, id: String, image: String)
+    /// Asks what fills a Claude session's context (wire type `context`): `contextStep`s while the computer analyses a
+    /// private copy of it, then `context`.
+    case analyzeContext(rid: Int, id: String)
 
     /// The longest name `rename`, `renamePlace`, `workspace` and `activity` take. Counted in UTF-16 code units, as the
     /// host's JavaScript counts a string's length, so a name the host accepts is never cut there.
@@ -269,6 +285,7 @@ public enum DeviceMessage: Sendable, Equatable {
         case .choose: "choose"
         case .image: "image"
         case .paste: "paste"
+        case .analyzeContext: "context"
         }
     }
 }
@@ -402,7 +419,8 @@ extension DeviceMessage: Encodable {
             try c.encode(text, forKey: .text)
             // Left out without images: the `say` an Atelier from before images knows.
             if !images.isEmpty { try c.encode(images, forKey: .images) }
-        case .stop(let rid, let id), .escape(let rid, let id), .readDialog(let rid, let id):
+        case .stop(let rid, let id), .escape(let rid, let id), .readDialog(let rid, let id),
+             .analyzeContext(let rid, let id):
             try c.encode(rid, forKey: .rid)
             try c.encode(id, forKey: .id)
         case .choose(let rid, let id, let ask, let n, let label, let text):

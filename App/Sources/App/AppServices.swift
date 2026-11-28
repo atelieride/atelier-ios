@@ -27,6 +27,9 @@ import UIKit
 ///                               terminal, with a line saying so
 ///   -FakeHostPredatesImages YES   the fake computer's Atelier predates images from the phone: it refuses `image` and
 ///                               `paste` as messages it doesn't understand
+///   -FakeHostPredatesContext YES   the fake computer's Atelier predates analysing a session's context: it refuses
+///                               `context` as a message it doesn't understand
+///   -FakeHostContextLag <ms>    how long the fake computer's analysis of a session's context takes (1200 by default)
 ///   -FakeClipboardImages <n>    a paste finds that many fixture images and no text, in place of the system
 ///                               pasteboard (UI tests never touch the real one, which a simulator can share with the Mac)
 ///   -FakePhotoPicks <n>         the composer's "+" adds that many fixture images instead of opening the Photos picker
@@ -107,6 +110,8 @@ struct LaunchOptions {
     var steadyCaret = false
     var fakeHostOldAtelier = false
     var fakeHostPredatesImages = false
+    var fakeHostPredatesContext = false
+    var fakeHostContextLag: Duration?
     /// The fixture images a paste finds instead of the system pasteboard's; nil reads the pasteboard.
     var fakeClipboardImages: Int?
     /// The fixture images "+" adds instead of opening the Photos picker; nil opens it.
@@ -180,6 +185,10 @@ struct LaunchOptions {
         options.steadyCaret = defaults.bool(forKey: "SteadyCaret")
         options.fakeHostOldAtelier = defaults.bool(forKey: "FakeHostOldAtelier")
         options.fakeHostPredatesImages = defaults.bool(forKey: "FakeHostPredatesImages")
+        options.fakeHostPredatesContext = defaults.bool(forKey: "FakeHostPredatesContext")
+        if let milliseconds = defaults.string(forKey: "FakeHostContextLag").flatMap(Double.init) {
+            options.fakeHostContextLag = .milliseconds(milliseconds)
+        }
         options.fakeClipboardImages = defaults.string(forKey: "FakeClipboardImages").flatMap(Int.init)
         options.fakePhotoPicks = defaults.string(forKey: "FakePhotoPicks").flatMap(Int.init)
         options.fakeHostProbe = defaults.bool(forKey: "FakeHostProbe")
@@ -331,6 +340,8 @@ enum AppServices {
         hostOptions.scriptSignal = options.fakeHostScriptSignal
         hostOptions.conversations = !options.fakeHostOldAtelier
         hostOptions.images = !options.fakeHostPredatesImages
+        hostOptions.contextUsage = !options.fakeHostPredatesContext
+        if let lag = options.fakeHostContextLag { hostOptions.contextLag = lag }
         if let lag = options.fakeHostClaudeLag { hostOptions.claudeLag = lag }
         hostOptions.promptSignal = options.fakeHostPromptSignal
         hostOptions.dropOnOlderPage = options.fakeHostDropOnOlderPage

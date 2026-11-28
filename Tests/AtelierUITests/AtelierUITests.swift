@@ -916,6 +916,64 @@ final class AtelierUITests: AtelierUITestCase {
         waitUntil({ self.isOnScreen(totals) }, "the totals never came into view")
         XCTAssertLessThanOrEqual(totals.frame.maxX, app.frame.maxX, "the totals run off the screen")
         shot("57h-session-usage-large-text-totals")
+        // What fills it: each group's numbers under its name, all on screen.
+        let messages = element("context-group-messages")
+        waitFor(messages, timeout: 10)
+        for _ in 0..<6 where !isOnScreen(messages) { sheet.swipeDown() }
+        waitUntil({ self.isOnScreen(messages) }, "the groups never came into view")
+        XCTAssertLessThanOrEqual(messages.frame.maxX, app.frame.maxX, "a group runs off the screen")
+        shot("57m-context-large-text")
+    }
+
+    /// The sheet asks the computer what fills the session's context: its steps while it analyses, then the window's
+    /// bar and the groups, largest first, a tap opening one on its parts. Reopened, the report is there at once.
+    func testConversationUsageShowsWhatFillsTheContext() {
+        openSessions(extra: ["-FakeHostContextLag", "4000"])
+        openConversationTitle("s-limits")
+        element("conversation-usage").tap()
+        let sheet = element("session-usage-sheet")
+        waitFor(sheet)
+        let progress = element("context-breakdown-progress")
+        waitFor(progress)
+        shot("57i-context-analyzing")
+        let messages = element("context-group-messages")
+        waitFor(messages, timeout: 10)
+        XCTAssertFalse(progress.exists, "the steps stayed after the report")
+        // s-limits is at 81% of a 200k window: 162k, mostly the conversation.
+        XCTAssertTrue(element("context-window").label.contains("162k of 200k"), element("context-window").label)
+        XCTAssertTrue(messages.label.hasPrefix("Messages, 137.5k"), messages.label)
+        shot("57j-context-breakdown")
+        // The groups go largest first: Messages, then System.
+        XCTAssertLessThan(messages.frame.minY, element("context-group-system").frame.minY)
+        sheet.swipeUp()
+        let mcp = element("context-group-mcp")
+        waitUntil({ mcp.isHittable }, "MCP servers never came into reach")
+        mcp.tap()
+        let details = element("context-details-mcp")
+        waitFor(details)
+        XCTAssertTrue(app.staticTexts["claude.ai Linear"].exists, "the servers aren't listed")
+        XCTAssertTrue(app.staticTexts["3 of 24 tools loaded"].exists, "a server's tools aren't counted")
+        shot("57k-context-mcp-open")
+        element("session-usage-done").tap()
+        waitUntil({ !sheet.exists }, "the sheet stayed up")
+
+        // Again: the last report shows at once, no analysis running (it is fresh).
+        element("conversation-usage").tap()
+        waitFor(sheet)
+        XCTAssertTrue(element("context-group-messages").waitForExistence(timeout: 2), "the last report didn't show")
+        XCTAssertFalse(element("context-breakdown-progress").exists, "a fresh report was analysed again")
+    }
+
+    /// A computer whose Atelier predates the analysis: the sheet says to update it, and offers nothing to retry.
+    func testConversationUsageWithAnOlderAtelier() {
+        openSessions(extra: ["-FakeHostPredatesContext", "YES"])
+        openConversationTitle("s-polish")
+        element("conversation-usage").tap()
+        waitFor(element("session-usage-sheet"))
+        waitFor(element("context-breakdown-update"))
+        XCTAssertFalse(element("context-breakdown-refresh").exists, "an older Atelier is asked again")
+        XCTAssertTrue(element("session-usage-account").exists, "the account's limits went")
+        shot("57l-context-older-atelier")
     }
 
     /// A Claude session opens its conversation, followed and never attached. ··· › Open Terminal attaches fitted: the

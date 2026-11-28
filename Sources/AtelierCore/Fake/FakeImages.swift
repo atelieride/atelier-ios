@@ -24,8 +24,8 @@ extension FakeHost {
     static let imagesPerMinute = 20
     static let imageBytesPerMinute = 12 * 1024 * 1024
 
-    /// Why Atelier's strict schemas (zod `.strict()`, `src/main/remote/messages.ts`) would refuse a `say`, `image` or
-    /// `paste`; nil when they take it. Atelier answers a refused message "This message is not one Atelier
+    /// Why Atelier's strict schemas (zod `.strict()`, `src/main/remote/messages.ts`) would refuse a `say`, `image`,
+    /// `paste` or `context`; nil when they take it. Atelier answers a refused message "This message is not one Atelier
     /// understands.", which the phone reads as an older Atelier: the fake refuses the same, so a phone that drifts from
     /// the schema fails its own tests.
     static func schemaProblem(_ message: [String: Any]) -> String? {
@@ -64,6 +64,9 @@ extension FakeHost {
                   let type = message["type"] as? String, type.utf16.count <= 16, message["data"] is String else {
                 return "its shape"
             }
+        case "context":
+            guard onlyKeys(["t", "rid", "id"]) else { return "an unknown field" }
+            guard isRid(message["rid"]), isTerminal(message["id"]) else { return "its shape" }
         case "paste":
             guard onlyKeys(["t", "rid", "id", "image"]) else { return "an unknown field" }
             guard isRid(message["rid"]), isTerminal(message["id"]), isReference(message["image"]) else {

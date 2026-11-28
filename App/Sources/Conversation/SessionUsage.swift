@@ -21,8 +21,9 @@ struct SessionUsageButton: View {
     }
 }
 
-/// One session's context, the limits of the account it runs as, and its lines and cost, as the computer last sent
-/// them; it follows them while it is up. `shown` stands in once the computer no longer lists the session.
+/// One session's context and what fills it, the limits of the account it runs as, and its lines and cost, as the
+/// computer last sent them; it follows them while it is up. `shown` stands in once the computer no longer lists the
+/// session.
 struct SessionUsageSheet: View {
     let connection: ComputerConnection
     let shown: Session
@@ -33,6 +34,7 @@ struct SessionUsageSheet: View {
     var body: some View {
         let session = session
         let account = connection.account(session.account)
+        let analysis = connection.contextAnalysis(session.id)
         NavigationStack {
             // Every 30 s (the times to reset count in minutes), and as each window resets, so a reset one leaves.
             TimelineView(MomentsSchedule(moments: account?.resets ?? [], every: 30)) { context in
@@ -41,6 +43,10 @@ struct SessionUsageSheet: View {
                     VStack(spacing: 12) {
                         ContextCard(session: session)
                             .sheetCascade(step: 0)
+                        if session.claude {
+                            ContextBreakdownCard(analysis: analysis, now: now)
+                                .sheetCascade(step: 1)
+                        }
                         Group {
                             if let account {
                                 AccountUsageCard(account: account, current: false, now: now)
@@ -49,10 +55,10 @@ struct SessionUsageSheet: View {
                             }
                         }
                         .accessibilityIdentifier("session-usage-account")
-                        .sheetCascade(step: 1)
+                        .sheetCascade(step: 2)
                         if let cost = session.cost, cost.usd > 0 || cost.added > 0 || cost.removed > 0 {
                             TotalsCard(cost: cost)
-                                .sheetCascade(step: 2)
+                                .sheetCascade(step: 3)
                         }
                         Text("As Atelier last saw them on your computer.")
                             .font(AuroraFont.ui(13, relativeTo: .footnote))
@@ -73,6 +79,11 @@ struct SessionUsageSheet: View {
                 }
             }
             .toolbarBackground(Aurora.bg1, for: .navigationBar)
+        }
+        // What fills the context is analysed on opening when the last report doesn't hold any more, and as the computer
+        // comes back while the sheet is up (ContextAnalysis.wanted).
+        .task(id: connection.status == .online) {
+            if session.claude, analysis.wanted(contextPct: session.contextPct) { analysis.analyze() }
         }
         .sheetDepth(detents: [.medium, .large])
         .presentationDragIndicator(.visible)
