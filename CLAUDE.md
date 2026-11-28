@@ -359,3 +359,5 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
 - Windows, workspaces and activities wear place colors 1…12 (`Palette.place`, `Palette.placeCount`), accounts person
   colors 1…8 (`Palette.person`): never index the person colors with a place color. The twelve come from the
   computer's `look` (`ws-1…12`); an older computer sends eight, and the phone fills 9…12 from Aurora's.
+- On iOS 26 a `confirmationDialog` is a popover that points at the view it is attached to: attach it to the row it
+  asks about (`CloseDialog` in SessionsView), never to the list or the screen, or it points at the list's middle.
