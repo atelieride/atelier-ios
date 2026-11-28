@@ -25,6 +25,8 @@ final class LiveLook: Observable, @unchecked Sendable {
         let waiting, working, done, error, workingSoft, doneSoft: Color
         let worktree, worktreeText, abyss: Color
         let workspace, person: [Color]
+        /// A window's name on its band: 35 % of the way from the text to each project color.
+        let windowName: [Color]
 
         init(_ p: ThemePalette) {
             light = p.appearance == .light
@@ -40,6 +42,7 @@ final class LiveLook: Observable, @unchecked Sendable {
             worktree = Color(p.worktree); worktreeText = Color(p.worktreeText); abyss = Color(p.abyss)
             workspace = p.workspace.map(Color.init)
             person = p.person.map(Color.init)
+            windowName = p.workspace.map { Color($0.mixed(with: p.text, 0.35)) }
         }
     }
 

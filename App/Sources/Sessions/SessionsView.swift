@@ -1080,7 +1080,7 @@ struct SidebarItems {
             let projectFolded = folds[projectKey] ?? false
             items.append(SidebarItem(id: "project-\(project.id)",
                                      content: .projectHead(project, dot: arrangement.dot, folded: projectFolded),
-                                     foldKey: projectKey, spacing: (10, 2)))
+                                     foldKey: projectKey, spacing: (12, 4)))
             guard !projectFolded else { continue }
             if arrangement.isBare {
                 items.append(SidebarItem(id: "empty-\(project.id)", content: .emptyPlace))
@@ -1180,15 +1180,25 @@ struct SidebarItem: Identifiable {
     var spacing: (top: CGFloat, bottom: CGFloat) = (4, 4)
 }
 
-/// Behind a row: an activity's band in its color, and the guide line of the workspace it sits in. As the launch
-/// lands they rise with the row (`step`), but a band a plate landed on stays put: each row's part of it registers,
-/// and the plate lands on the whole band.
+/// Behind a row: a window head's band in its project's color, an activity's band in its color, and the guide line of
+/// the workspace it sits in. As the launch lands they rise with the row (`step`), but an activity's band a plate
+/// landed on stays put: each row's part of it registers, and the plate lands on the whole band.
 private struct ItemBackground: View {
     let item: SidebarItem
     let step: Int
 
     var body: some View {
         ZStack(alignment: .leading) {
+            if case .projectHead(let project, _, _) = item.content {
+                // The window's header, as on the computer: a band of its color behind its head alone, 6 pt past the
+                // head's chevron and "+" on either side.
+                RoundedRectangle(cornerRadius: Aurora.radius, style: .continuous)
+                    .fill(Aurora.windowBand(project.color))
+                    .padding(.horizontal, 16 - 6)
+                    .padding(.top, item.spacing.top)
+                    .padding(.bottom, item.spacing.bottom)
+                    .launchRise(step: step)
+            }
             if item.indent > 0 {
                 // Under the workspace head's chevron.
                 Rectangle()

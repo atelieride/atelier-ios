@@ -339,6 +339,40 @@ final class AtelierUITests: AtelierUITestCase {
         XCTAssertEqual(fold.value as? String, "open")
     }
 
+    /// A window's head is a band of its color, as the window's header on the computer, so it never passes for one of
+    /// its workspaces; and it wears no dot of its own: on the list, dots are states.
+    func testAWindowHeadIsABandOfItsColor() {
+        openSessions()
+        let aurora = element("project-head-p-aurora").frame
+        let main = element("workspace-w-main").frame
+        // Between the name and the "+": aurora-web's band (its violet, `--ws-1`) behind the window's head, the list's
+        // own background behind its workspace Main's.
+        let band = medianColor(behind: aurora)
+        let list = medianColor(behind: main)
+        XCTAssertGreaterThanOrEqual(band[2] - list[2], 12, "no band behind aurora-web's head: \(band) over \(list)")
+        XCTAssertGreaterThan(band[2], band[1] + 8, "aurora-web's band isn't its violet: \(band)")
+        // Before the name, nothing as vivid as a window's color: no dot marks the window.
+        let start = CGRect(x: aurora.minX + 8, y: aurora.midY - 3, width: 64, height: 6)
+        let vivid = ScreenPixels.colors(in: start).map { $0.max()! - $0.min()! }.max() ?? 0
+        XCTAssertLessThan(vivid, 80, "a colored dot still marks aurora-web's head")
+        shot("12c-window-band")
+        // relay's band is its own teal (`--ws-2`). Scrolled to by its fold button: the head's own frame can't always
+        // be hit.
+        scrollTo("fold-p-relay")
+        let relay = medianColor(behind: element("project-head-p-relay").frame)
+        XCTAssertGreaterThan(relay[1], relay[0] + 6, "relay's band isn't its teal: \(relay)")
+    }
+
+    /// The median red, green and blue along the middle of a head row, between its name and its "+".
+    private func medianColor(behind head: CGRect) -> [Int] {
+        let strip = CGRect(x: head.midX - 10, y: head.midY - 3, width: head.maxX - 64 - (head.midX - 10), height: 6)
+        let pixels = ScreenPixels.colors(in: strip)
+        return (0..<3).map { channel in
+            let values = pixels.map { $0[channel] }.sorted()
+            return values.isEmpty ? 0 : values[values.count / 2]
+        }
+    }
+
     /// Swiped away, a window with work going on asks first; kept running, it leaves the list and waits under + ›
     /// Open Window, saying what still runs in it; opened again, it is back.
     func testClosingAWindowAndOpeningItAgain() {

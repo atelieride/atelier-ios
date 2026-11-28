@@ -294,6 +294,10 @@ open on the Mac, and nothing could be folded, closed or opened.
   closed isn't listed either (the product owner's choice); its notifications still come and open their session.
 - **Each window folds** on the phone (its own fold, like a workspace's), its head keeping the dot of what is most
   pressing in it.
+- **A window's head is a band of its color**, as the window's header on the Mac: the project's color at 11 % behind
+  it (a little stronger than an activity's 8 %, and only behind the head), its name 35 % of the way to that color.
+  It reads as a level above its workspaces, whose heads keep their place and glyph, and it wears no dot of its own:
+  on the list, dots are states. A window with no color gets the band in `--text-4`.
 - **Swipe left to close** a window, a workspace or an activity, confirmed on the phone with the choices the Mac gives:
   a window with work going on keeps it running or stops it; a workspace's or an activity's rows move (to the workspace
   above, or the activity's workspace) or stop, Claude sessions under Resume. The last workspace stays.

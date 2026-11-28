@@ -121,6 +121,11 @@ class AtelierUITestCase: XCTestCase {
 enum ScreenPixels {
     /// The points in a rect of the screen, every few points: the average of red, green and blue of each, 0–255.
     static func levels(in rect: CGRect) -> [Int] {
+        colors(in: rect).map { ($0[0] + $0[1] + $0[2]) / 3 }
+    }
+
+    /// The points in a rect of the screen, every few points: the red, green and blue of each, 0–255.
+    static func colors(in rect: CGRect) -> [[Int]] {
         let shot = XCUIScreen.main.screenshot()
         let cg = shot.image.cgImage!
         let scale = shot.image.scale
@@ -130,15 +135,15 @@ enum ScreenPixels {
                                 space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         context.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
-        var levels: [Int] = []
+        var colors: [[Int]] = []
         for y in stride(from: Int(rect.minY * scale), to: Int(rect.maxY * scale), by: 3) {
             for x in stride(from: Int(rect.minX * scale), to: Int(rect.maxX * scale), by: 3) {
                 guard x >= 0, y >= 0, x < width, y < height else { continue }
                 let i = (y * width + x) * 4
-                levels.append((Int(pixels[i]) + Int(pixels[i + 1]) + Int(pixels[i + 2])) / 3)
+                colors.append([Int(pixels[i]), Int(pixels[i + 1]), Int(pixels[i + 2])])
             }
         }
-        return levels
+        return colors
     }
 }
 

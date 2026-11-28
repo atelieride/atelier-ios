@@ -56,6 +56,19 @@ enum Aurora {
         return workspace[index - 1]
     }
 
+    /// A window's head band, as the window's header on the computer: its project's color at 11 %, a little stronger
+    /// than an activity's band (8 %), which wraps rows as well.
+    static func windowBand(_ index: Int?) -> Color {
+        projectColor(index).opacity(0.11)
+    }
+
+    /// A window's name on its band: 35 % of the way to its project's color (the desktop's `.project-name`); the
+    /// plain text color for a window with none.
+    static func windowName(_ index: Int?) -> Color {
+        guard let index, (1...8).contains(index) else { return text }
+        return c.windowName[index - 1]
+    }
+
     /// The Move swipe action: the indigo of `--ws-5`, apart from Rename's violet and Close's rose.
     static var move: Color { workspace[4] }
 

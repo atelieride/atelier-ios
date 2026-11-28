@@ -6,8 +6,9 @@ import SwiftUI
 
 // MARK: Heads
 
-/// A project's head, one per window open on the computer: chevron, its color, name, its dot while folded, its "+".
-/// Folding is this device's own.
+/// A project's head, one per window open on the computer, on a band of the project's color as the window's header
+/// there (drawn by the list, `ItemBackground`): chevron, name tinted toward that color, its dot while folded, its "+".
+/// No dot of its own: on the list, dots are states. Folding is this device's own.
 struct ProjectHeadRow: View {
     let project: Project
     let dot: GroupDot?
@@ -31,10 +32,9 @@ struct ProjectHeadRow: View {
                         .foregroundStyle(Aurora.text4)
                         .rotationEffect(.degrees(folded ? 0 : 90))
                         .frame(width: 14)
-                    ProjectDot(color: project.color, size: 10)
                     Text(project.name)
                         .font(AuroraFont.ui(17, .semibold, relativeTo: .headline))
-                        .foregroundStyle(Aurora.text)
+                        .foregroundStyle(Aurora.windowName(project.color))
                         .lineLimit(1)
                     if folded, let dot {
                         GroupDotView(dot: dot)
@@ -56,7 +56,7 @@ struct ProjectHeadRow: View {
             PlusMenu(label: "New in \(project.name)", id: plus) { items(from: plus) }
                 .disabled(!canCreate)
         }
-        .padding(.top, 10)
+        .padding(.vertical, 5)
         .contextMenu {
             items(from: nil).disabled(!canCreate)
             Divider()
