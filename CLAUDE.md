@@ -221,6 +221,8 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
   `firstMatch` (the sessions list stays in the hierarchy). Reach an entry with `scrollToEntry` (the sessions list's
   `scrollTo` swipes the wrong list); entries are `entry-<n>`, a tool row's detail `entry-<n>-detail`, a code block
   `entry-<n>-code-<i>` with a Debug-only `…-end` marker at the end of its widest line.
+- In UI tests, place conversation rows against `conversation-list`'s frame, never the window: the bottom stack
+  (notices, the background pill, the composer) changes height with the session.
 - XCUITest's `swipeUp/Down` on a list that runs under the navigation bar can start on the bar, which takes the touch:
   once the list is short, its swipes do nothing. Drag or flick from coordinates below the bar (`dragConversation`,
   `flickConversationDown`), and count a row as visible only below the bar: `isHittable` of a row under it fails the
