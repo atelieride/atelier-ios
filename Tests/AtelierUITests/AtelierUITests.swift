@@ -597,6 +597,24 @@ final class AtelierUITests: AtelierUITestCase {
         waitUntil({ !self.element("session-s-zsh").exists }, "not closed")
     }
 
+    /// A session's close question comes up beside the row it closes, not at the top of the list.
+    func testClosingASessionAsksBesideItsRow() {
+        openSessions()
+        let zsh = scrollTo("session-s-zsh")
+        let row = zsh.frame
+        swipeOpen(zsh, action: "swipe-close-s-zsh").tap()
+        let confirm = element("close-confirm")
+        waitFor(confirm)
+        // Let the question finish its entrance before reading where it stands.
+        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+        shot("16a-close-confirm-beside-the-row")
+        let question = confirm.frame
+        // Above or below the row, the question's nearest edge is close to it.
+        let gap = question.minY > row.maxY ? question.minY - row.maxY
+            : row.minY > question.maxY ? row.minY - question.maxY : 0
+        XCTAssertLessThan(gap, 160, "the question \(question) stands far from its row \(row)\n\(app.debugDescription)")
+    }
+
     func testContextMenuOffersTheRowsActions() {
         openSessions()
         element("session-s-polish").press(forDuration: 1.2)

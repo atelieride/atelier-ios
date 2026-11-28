@@ -445,18 +445,6 @@ struct SessionsView: View {
         } message: { _ in
             Text("Leave it empty to give back the automatic name.")
         }
-        .confirmationDialog(
-            "Close “\(closing?.title ?? "")”?",
-            isPresented: Binding(get: { closing != nil }, set: { if !$0 { closing = nil } }),
-            titleVisibility: .visible, presenting: closing
-        ) { session in
-            Button(session.claude ? "Close Session" : "Close Terminal", role: .destructive) { close(session) }
-                .accessibilityIdentifier("close-confirm")
-        } message: { session in
-            Text(session.claude
-                 ? "It closes on \(connection.computer.name) as closing its tab there does."
-                 : "Its shell and what runs in it end on \(connection.computer.name).")
-        }
         .sheet(item: $naming) { naming in
             PlaceNameSheet(naming: naming, layout: connection.layouts[naming.project.id],
                            computer: connection.computer.name) { name in
@@ -868,6 +856,19 @@ struct SessionsView: View {
             if let request = moveRequest(session) { Button("Move") { moving = request } }
             Button("Close") { closing = session }
         }
+        .modifier(sessionCloseDialog(session))
+    }
+
+    /// Closing a session's question, beside its row (presented from the list, it would point at the list's middle).
+    private func sessionCloseDialog(_ session: Session) -> CloseDialog<Session> {
+        let computer = connection.computer.name
+        return CloseDialog(title: "Close “\(session.title)”?",
+                           message: session.claude ? "It closes on \(computer) as closing its tab there does."
+                                                   : "Its shell and what runs in it end on \(computer).",
+                           choices: [.init(title: session.claude ? "Close Session" : "Close Terminal",
+                                           id: "close-confirm", destructive: true) { close($0) }],
+                           item: Binding(get: { closing?.id == session.id ? closing : nil },
+                                         set: { if $0 == nil { closing = nil } }))
     }
 
     /// A row opens its session. On a phone it lights at once (the selection's box) and stays lit through the push;
