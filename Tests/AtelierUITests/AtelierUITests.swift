@@ -910,6 +910,10 @@ final class AtelierUITests: AtelierUITestCase {
         waitFor(ring)
         XCTAssertEqual(ring.value as? String, "12 percent of context used")
         shot("57c-conversation-ring")
+        // At 12% the ring is mostly its empty part: that part shows against the bar's glass, or the ring reads as a
+        // button switched off.
+        let track = ringTrackContrast(ring)
+        XCTAssertGreaterThanOrEqual(track.contrast, 60, "the ring's empty part melts into the bar: \(track.detail)")
         ring.tap()
         waitFor(element("session-usage-sheet"))
         XCTAssertEqual(element("session-usage-context").label, "Context, 12 percent used, Opus 5.5")
@@ -933,6 +937,19 @@ final class AtelierUITests: AtelierUITestCase {
         XCTAssertTrue(totals.label.contains("35 removed") && totals.label.contains("Cost: $3.40"),
                       totals.label)
         shot("57f-session-usage-other-account")
+    }
+
+    /// How far the bottom of a context ring (its empty part below 50%) stands out from the ring's middle, where the
+    /// bar behind it shows: the red, green and blue differences summed, the strongest along the ring's line.
+    private func ringTrackContrast(_ ring: XCUIElement) -> (contrast: Int, detail: String) {
+        let frame = ring.frame
+        // One sample a point straight down from the middle; the 19-point ring's 2.6-point line runs 6.9 to 9.5 out, a
+        // point either way since the ring isn't always centred on the button's frame to the point.
+        let column = ScreenPixels.colors(in: CGRect(x: frame.midX, y: frame.midY, width: 0.5, height: 11))
+        guard column.count >= 11 else { return (0, "only \(column.count) samples in \(frame)") }
+        let middle = column[0]
+        let line = column[6...10].map { sample in zip(sample, middle).map { abs($0 - $1) }.reduce(0, +) }
+        return (line.max() ?? 0, "middle \(middle), line \(Array(column[6...10])), frame \(frame)")
     }
 
     /// The largest text: the sheet's cards stack their parts, the ring's percentage stays whole.

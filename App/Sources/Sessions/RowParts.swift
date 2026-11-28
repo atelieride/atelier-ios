@@ -236,9 +236,10 @@ struct GroupDotView: View {
 
 // MARK: Rings
 
-/// A ring that fills clockwise from 12 o'clock.
+/// A ring that fills clockwise from 12 o'clock. Its empty part is its tint, faint, so a nearly empty ring still reads
+/// as lit rather than switched off; a `nil` percentage (not known yet) leaves the bare grey ring.
 struct ProgressRing: View {
-    let pct: Double
+    let pct: Double?
     let tint: Color
     var size: CGFloat = 14
     var lineWidth: CGFloat = 2
@@ -247,8 +248,8 @@ struct ProgressRing: View {
         ZStack {
             // One-color gradients, not plain colors: in an iOS 26 toolbar (the conversation's) a plain Color is drawn
             // lighter.
-            Circle().stroke(Self.exact(Aurora.lineStrong), lineWidth: lineWidth)
-            if pct > 0 {
+            Circle().stroke(Self.exact(pct == nil ? Aurora.lineStrong : tint.opacity(0.3)), lineWidth: lineWidth)
+            if let pct, pct > 0 {
                 Circle()
                     .trim(from: 0, to: min(pct, 100) / 100)
                     .stroke(Self.exact(tint), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))

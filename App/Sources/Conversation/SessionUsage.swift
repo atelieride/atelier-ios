@@ -1,7 +1,7 @@
 import AtelierCore
 import SwiftUI
 
-/// The session's context as a ring beside ··· in its conversation's bar: amber from 80%, an empty ring while the
+/// The session's context as a ring beside ··· in its conversation's bar: amber from 80%, a grey ring while the
 /// computer hasn't said. A tap shows the context and the limits of the Claude account the session runs as.
 struct SessionUsageButton: View {
     let session: Session
@@ -11,7 +11,7 @@ struct SessionUsageButton: View {
         // Rounded once, so the ring's colour and the percentage VoiceOver says agree at 79.6.
         let pct = session.contextPct.map { $0.rounded() }
         Button(action: open) {
-            ProgressRing(pct: pct ?? 0, tint: Aurora.contextTone(pct ?? 0), size: 19, lineWidth: 2.6)
+            ProgressRing(pct: pct, tint: Aurora.contextTone(pct ?? 0), size: 19, lineWidth: 2.6)
                 .frame(width: 30, height: 30)
                 .contentShape(Rectangle())
         }
@@ -102,7 +102,7 @@ private struct ContextCard: View {
         let high = (pct ?? 0) >= 80
         HStack(spacing: 14) {
             ZStack {
-                ProgressRing(pct: pct ?? 0, tint: Aurora.contextTone(pct ?? 0), size: 56, lineWidth: 5)
+                ProgressRing(pct: pct, tint: Aurora.contextTone(pct ?? 0), size: 56, lineWidth: 5)
                 Text(pct.map { "\(Int($0))%" } ?? "—")
                     .font(AuroraFont.mono(14, .semibold, relativeTo: .subheadline))
                     .foregroundStyle(pct == nil ? Aurora.text4 : high ? Aurora.waiting : Aurora.text)
