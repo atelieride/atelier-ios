@@ -30,6 +30,10 @@ It archives a Release build ("Atelier Dev") for `generic/platform=iOS`, signed a
 (`ATELIER_BUILD_NUMBER` overrides it), so build from a commit: uncommitted changes are refused (`ATELIER_ALLOW_DIRTY=1`
 overrides). The archive and its logs stay in `build/TestFlight/<build>-<commit>/`.
 
+- **Release notes first**: the app shows [CHANGELOG.md](CHANGELOG.md) as "What's new" after an update, so each upload
+  carries its own `## <build>` section, written as the last commit (it is the one that brings the count to that
+  number). The check refuses an archive whose newest section isn't its build.
+
 - **The check before the upload** reads the archive itself: bundle ids (the app's, the notification extension's and the
   widget extension's, each embedded once), the name "Atelier Dev", the build number (the extension's too), the
   `AppIconDev` set alone in the asset catalog, the two privacy manifests, the signature and the App Group, App Intent

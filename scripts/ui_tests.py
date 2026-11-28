@@ -84,6 +84,8 @@ AREAS = [
         "AppIconUITests",
         "MotionUITests/LaunchAnimationSetting|Reduce|Reduced|MotionProbes",
     )),
+    # "What's new" after an update, and the notes it ships.
+    ("whats new", ("App/Sources/WhatsNew/", "Sources/AtelierCore/WhatsNew/", "CHANGELOG.md"), ("WhatsNewUITests",)),
     ("motion", ("App/Sources/Motion/", "Sources/AtelierCore/Motion/"), ("MotionUITests",)),
     ("look", ("Sources/AtelierCore/Look/",), ("LookUITests", "AppIconUITests", "WidgetGalleryUITests")),
     ("widgets", ("Extensions/Widgets/", "Sources/AtelierCore/Widgets/", "App/Sources/Debug/"), (

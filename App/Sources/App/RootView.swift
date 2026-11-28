@@ -21,6 +21,7 @@ struct RootView: View {
             }
         }
         .animation(Aurora.slow, value: router.showsOnboarding)
+        .modifier(WhatsNewAtLaunch())
         .fullScreenCover(isPresented: $router.pairingAnother, onDismiss: {
             if case .paired? = model.pairing?.phase {} else { model.endPairing() }
             router.pairingAnotherPath = []

@@ -87,6 +87,12 @@ check_archive() {
     [[ "$(plist "$extension" CFBundleVersion)" == "$value" && "$(plist "$extension" CFBundleShortVersionString)" == "$version" ]] \
       || problems+=("$(basename "$extension")'s version isn't the app's ($version, $value)")
   done
+  # "What's new" shows this build's own notes: CHANGELOG.md's newest section is "## <this build>". The build is the
+  # commit count, so a section written for it is made in the commit that brings HEAD to that count.
+  local notes
+  notes=$(grep -m1 -E '^## [0-9]+[[:space:]]*$' "$app/CHANGELOG.md" 2>/dev/null | tr -dc '0-9' || true)
+  [[ "$notes" == "$value" ]] \
+    || problems+=("CHANGELOG.md's newest section is \"## ${notes:-none}\", not \"## $value\": write this build's notes (in a commit of their own, as ## $((value + 1)) on top of HEAD)")
 
   # The DEV icons: Aurora's as the primary icon, every other theme's as an alternate (scripts/theme_icons.py), named
   # by the Info.plist and alone in the compiled asset catalog: no LOCAL or plain icon goes up.

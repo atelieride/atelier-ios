@@ -82,6 +82,9 @@ import UIKit
 ///                               is posted instead (a UI test starts the script once it has the screen it watches)
 ///   -LaunchPlacementLag <ms>    every part of the screen hears of the launch's landing that much later (UI tests:
 ///                               a part told after its turn still comes into place)
+///   -WhatsNewBuild <n>          the build this launch counts as for "What's new" (Debug builds are build 1)
+///   -WhatsNewLastSeen <n>       with the fake host: the build whose notes were last shown, as an update from it
+///   -FakeHostAtelierVersion <v>   with the fake host: the Atelier version the fake computer says it runs (2.4.0)
 ///   -AppIconFollows YES         with the fake host: the Home Screen icon follows the theme, as it always does without
 ///                               it (off by default there: iOS's notice for each change would cover other tests), and
 ///                               the probe `app-icon` reads the alternate icon shown ("primary" for Aurora's)
@@ -157,6 +160,9 @@ struct LaunchOptions {
     var isUnitTestHost = false
     /// The Home Screen icon follows the theme (`AppIconFeed`): always, except with the fake host unless asked.
     var appIconFollows = true
+    var whatsNewBuild: Int?
+    var whatsNewLastSeen: Int?
+    var fakeHostAtelierVersion: String?
 
     static func current() -> LaunchOptions {
         var options = LaunchOptions()
@@ -228,6 +234,9 @@ struct LaunchOptions {
         options.fakeHostScriptSignal = defaults.string(forKey: "FakeHostScriptSignal")
         options.launchPlacementLag = defaults.string(forKey: "LaunchPlacementLag").flatMap(Int.init) ?? 0
         options.appIconFollows = !options.useFakeHost || defaults.bool(forKey: "AppIconFollows")
+        options.whatsNewBuild = defaults.string(forKey: "WhatsNewBuild").flatMap(Int.init)
+        options.whatsNewLastSeen = defaults.string(forKey: "WhatsNewLastSeen").flatMap(Int.init)
+        options.fakeHostAtelierVersion = defaults.string(forKey: "FakeHostAtelierVersion")
         #endif
         options.isUnitTestHost = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
             && !options.useFakeHost
@@ -348,11 +357,13 @@ enum AppServices {
         hostOptions.startOverSignal = options.fakeHostStartOverSignal
         hostOptions.olderPageSignal = options.fakeHostOlderPageSignal
         if let gap = options.fakeHostQuestionGap { hostOptions.questionGap = gap }
+        if let version = options.fakeHostAtelierVersion { hostOptions.atelierVersion = version }
         let host = FakeHost(options: hostOptions)
         fakeHost = host
         let defaults = Self.defaults(options)
         // Into the suite just emptied: Settings and the screens read and write it there.
         if let style = options.claudeSessionStyle { defaults.set(style, forKey: ConversationStyle.key) }
+        if let build = options.whatsNewLastSeen { defaults.set(build, forKey: WhatsNewSeen.key) }
         var records: [VaultRecord] = []
         let computerID = options.fakeComputerID ?? UUID()
         if options.fakeHostPaired {

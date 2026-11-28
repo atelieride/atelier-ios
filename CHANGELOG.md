@@ -1,0 +1,37 @@
+# Changelog
+
+Release notes for Atelier for iPhone, one `## <build>` section per TestFlight build, newest first. The app ships this
+file: after an update it shows the builds since the one last opened ("What's new"), and Settings › About › What's New
+shows the recent ones. `scripts/testflight.sh` refuses an upload whose newest section isn't its build number (the
+commit count of HEAD).
+
+Each change is a bullet, `**what**` first. A change whose computer side isn't in an Atelier release yet starts with
+`[Atelier > <the last release without it>]`: the app marks it until the computer runs a newer Atelier.
+
+## 222
+
+- **What's new**: after an update the app shows what changed since the build you had, so you know what to try.
+  Settings › About › What's New shows it again.
+- [Atelier > 0.2.0-beta.36] **What runs in the background**: tap the background pill above the composer, or the chips
+  in a live terminal's bar, to see each shell and agent, what it is and since when.
+
+## 217
+
+- [Atelier > 0.2.0-beta.36] **What fills the context**: Context and usage (the ring beside ···) shows what fills the
+  session's context, as the computer counts it: system prompt, tools, MCP servers, memory files, skills and messages.
+
+## 216
+
+- **The background in the conversation**: a pill above the composer counts the shells and agents running in the
+  session's background, and its next wake-up, so a session that looks idle shows it is still working.
+
+## 214
+
+- [Atelier > 0.2.0-beta.36] **Images to Claude**: paste images, or pick them from Photos with the composer's +, in the
+  conversation and in a live terminal.
+- **The context at a glance**: a ring beside ··· shows how full the session's context is, amber from 80%. Tap it for
+  the model, the cost and the limits of the session's Claude account.
+- **Claude's questions scroll with the conversation**, and a "Claude needs you" pill brings the card back when it's out
+  of view.
+- **A ring goes round Stop** while Claude works.
+- **The app icon follows the theme**: Settings › Appearance › App icon, Match theme or any of the eight.

@@ -93,6 +93,8 @@ public final class FakeHost {
         public var contextUsage = true
         /// How long an analysis takes, its steps spread over it.
         public var contextLag: Duration = .milliseconds(1200)
+        /// The Atelier version `welcome` names.
+        public var atelierVersion = "2.4.0"
         public init() {}
 
         public enum Script: String, Sendable {
@@ -1039,7 +1041,7 @@ public final class FakeHostLink: HostLink {
                 guard !self.finished else { return }
                 self.continuation.yield(.hostPresence(online: true))
                 self.secure()
-                self.deliver(FakeHost.json(["t": "welcome", "host": ["name": self.host.name, "platform": "darwin", "app": "2.4.0"]]))
+                self.deliver(FakeHost.json(["t": "welcome", "host": ["name": self.host.name, "platform": "darwin", "app": self.host.options.atelierVersion]]))
                 self.sendState()
             }
         }
@@ -1078,7 +1080,7 @@ public final class FakeHostLink: HostLink {
             finish(.relay(code: 4410))
             return
         }
-        deliver(FakeHost.json(["t": "welcome", "host": ["name": host.name, "platform": "darwin", "app": "2.4.0"], "room": FakeHost.roomId]))
+        deliver(FakeHost.json(["t": "welcome", "host": ["name": host.name, "platform": "darwin", "app": host.options.atelierVersion], "room": FakeHost.roomId]))
         sendState()
     }
 

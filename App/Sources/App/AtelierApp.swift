@@ -29,6 +29,7 @@ struct AtelierApp: App {
         ImageClipboard.fixtures = options.fakeClipboardImages
         PhotoPicks.fixtures = options.fakePhotoPicks
         ComposerTextView.exposesPlaceholder = options.exposeMotion
+        WhatsNewSeen.buildOverride = options.whatsNewBuild
         #if DEBUG
         // The gallery draws without a model: it wears the fake "Mac"'s theme itself.
         if options.widgetGallery, let theme = options.fakeHostTheme {
@@ -254,6 +255,8 @@ final class Router {
         case background(Session)
         /// A widget's Allow or Deny: that very request, confirmed with Face ID before it goes.
         case answer(AnswerRequest)
+        /// After an update, once: the builds' notes since the one last opened.
+        case whatsNew(WhatsNew.Presentation)
 
         var id: String {
             switch self {
@@ -263,6 +266,7 @@ final class Router {
             case .sessionUsage(let session): "session-usage-\(session.id)"
             case .background(let session): "background-\(session.id)"
             case .answer(let request): "answer-\(request.id)"
+            case .whatsNew: "whats-new"
             }
         }
     }

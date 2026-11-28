@@ -43,6 +43,9 @@ copy of the relay's: change it there first, then here and in Atelier. Why things
   (`~/.appstoreconnect/`, README "TestFlight", since 2026-11-24) Claude runs it itself; without the key it needs the
   owner's Apple Account session in Xcode, so the owner runs it (`! scripts/testflight.sh` in the session).
   `--archive-only` asks nothing of the account.
+- **Release notes per upload:** `CHANGELOG.md` is the app's "What's new"; each TestFlight upload gets its own
+  `## <build>` section as the last commit (`testflight.sh` checks it). A change whose computer side isn't in an Atelier
+  release starts with `[Atelier > <last release>]`; raise it if a release ships without that change.
 
 ## Layout
 
@@ -344,3 +347,5 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
   (`FakeHost.schemaProblem`), and what the phone sends is cleaned first (`DeviceMessage.sayText`).
 - Swift 6 makes a `@MainActor` function type `@Sendable`: a closure that captures an `NSItemProvider` (not Sendable)
   takes it through a `nonisolated(unsafe) let` first.
+- `.accessibilityIdentifier` set after `.safeAreaInset` names the inset's content too (the What's new sheet's "Got it"
+  took the sheet's identifier): set it before the inset.

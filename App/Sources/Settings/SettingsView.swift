@@ -126,6 +126,9 @@ struct SettingsView: View {
                 Section {
                     LabeledContent("Version", value: "\(DeviceInfo.appVersion) (\(DeviceInfo.build))")
                         .listRowBackground(Aurora.bg2)
+                    NavigationLink("What's New") { WhatsNewPage() }
+                        .accessibilityIdentifier("settings-whats-new")
+                        .listRowBackground(Aurora.bg2)
                     NavigationLink("Acknowledgements") { Acknowledgements() }
                         .listRowBackground(Aurora.bg2)
                 } header: {

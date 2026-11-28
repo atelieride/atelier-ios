@@ -73,6 +73,9 @@ targets:
         buildPhase: none
       - path: App/Support/Info-Debug.plist
         buildPhase: none
+      # The release notes "What's new" shows.
+      - path: CHANGELOG.md
+        buildPhase: resources
       # The widgets' views, for the Debug gallery the UI tests screenshot.
       - path: Extensions/Widgets/Shared
     dependencies:

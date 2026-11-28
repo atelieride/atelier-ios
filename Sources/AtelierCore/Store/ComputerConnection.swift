@@ -128,10 +128,10 @@ public final class ComputerConnection: Identifiable {
     /// The `follow`s sent only to learn whether this Atelier version knows conversations, by the session they name: a
     /// terminal that asks to keep the computer's size waits for that, and no conversation's follow was on its way.
     @ObservationIgnored private var supportAsks: [Int: String] = [:]
-    /// The Atelier version the current link's `welcome` named, and the one `conversationSupport` was learned from.
-    @ObservationIgnored private var hostApp: String?
+    /// The Atelier version the current link's `welcome` named (observed: "What's new" says what a change needs).
+    private var hostApp: String?
     /// The Atelier version the last `welcome` named.
-    var hostVersion: String? { hostApp }
+    public var hostVersion: String? { hostApp }
     @ObservationIgnored private var supportLearnedFrom: String?
     /// What `bye` or `denied` said before the channel closed.
     @ObservationIgnored private var announcedProblem: Problem?
