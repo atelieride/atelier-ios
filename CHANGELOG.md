@@ -8,6 +8,11 @@ commit count of HEAD).
 Each change is a bullet, `**what**` first. A change whose computer side isn't in an Atelier release yet starts with
 `[Atelier > <the last release without it>]`: the app marks it until the computer runs a newer Atelier.
 
+## 236
+
+- **Closing asks beside the row**: the question that confirms closing a session or a terminal now points at its row,
+  no longer at the top of the list.
+
 ## 231
 
 - **The context ring stays lit**: with little context used, the ring beside ··· is a faint violet ring around its
