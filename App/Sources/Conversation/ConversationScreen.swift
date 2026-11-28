@@ -245,7 +245,7 @@ struct ConversationScreen: View {
                     .transition(notices)
             }
             if showsBackground {
-                BackgroundPill(session: session)
+                BackgroundPill(session: session) { router.sheet = .background(session) }
                     .transition(notices)
             }
             switch dialog.card {

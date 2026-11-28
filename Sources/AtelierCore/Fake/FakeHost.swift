@@ -939,6 +939,8 @@ extension Session {
         detail = nil
         agents = nil
         work = nil
+        // Its work ended; its wake-ups stay.
+        background = background.flatMap { $0.wakes.isEmpty ? nil : BackgroundList(wakes: $0.wakes) }
         lastMessageAt = Date().timeIntervalSince1970 * 1000
     }
 

@@ -1470,6 +1470,40 @@ final class AtelierUITests: AtelierUITestCase {
         waitUntil(timeout: 10, { pill.label.hasPrefix("Wakes up at ") }, "the work stayed in the pill: \(pill.label)")
     }
 
+    /// A tap on the pill lists what runs, one by one, as the computer's Background popover does: each agent and shell
+    /// with its command and how long it has run, then the wake-ups. The live terminal's bar opens the same list.
+    func testConversationBackgroundListsWhatRuns() {
+        openSessions()
+        openConversation("s-tests")
+        let pill = element("conversation-background")
+        waitFor(pill, timeout: 10)
+        pill.tap()
+        let sheet = element("background-sheet")
+        waitFor(sheet, timeout: 5)
+        let agent = element("background-item-0")
+        waitFor(agent)
+        // Started 4 and 12 minutes before the fake computer's first state: a slow launch may add one.
+        XCTAssertNotNil(agent.label.wholeMatch(of: /Write the waiting cases, for [45] min/), agent.label)
+        let shell = element("background-item-2").label
+        XCTAssertNotNil(shell.wholeMatch(of: /Run the row tests, npx vitest --watch src\/sidebar, for 1[23] min/), shell)
+        let wake = element("background-wake-0")
+        // Due 3 hours after the fake computer's first state: from half a minute on, "2 h 59 min".
+        XCTAssertNotNil(wake.label.wholeMatch(of: /Nightly snapshot check, Repeats · in (3 h|2 h 5\d min), at \d\d:\d\d/),
+                        wake.label)
+        // In the computer's order: the agents' section above the shells', the wake-ups last.
+        XCTAssertLessThan(agent.frame.minY, element("background-item-2").frame.minY)
+        XCTAssertLessThan(element("background-item-2").frame.minY, wake.frame.minY)
+        shot("93-background-sheet")
+        element("background-done").tap()
+        waitUntil({ !sheet.exists }, "the sheet stayed")
+        openLiveTerminalFromConversation()
+        let chips = element("terminal-background")
+        waitFor(chips, timeout: 10)
+        chips.tap()
+        waitFor(element("background-sheet"), timeout: 5)
+        waitFor(element("background-item-0"))
+    }
+
     /// The largest text: the conversation still opens at its newest entry.
     func testConversationAtLargeText() {
         launch(paired: true,

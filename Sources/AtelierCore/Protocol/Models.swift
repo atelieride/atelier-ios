@@ -196,6 +196,127 @@ public struct SessionCost: Codable, Sendable, Hashable {
     }
 }
 
+/// What runs in a session's background one by one, and its wake-ups, as Atelier's Background popover lists them
+/// (protocol §6.1 `background`): agents each followed by what they launched (`nested`), then shells, monitors and
+/// other tasks, servers among them. Read leniently: an item or a wake-up that can't be read is left out.
+public struct BackgroundList: Codable, Sendable, Hashable {
+    public struct Item: Codable, Sendable, Hashable {
+        public enum Kind: String, Codable, Sendable { case agent, shell, monitor, other }
+        /// running: counts as work; idle: past its cap, still runs; watcher: lasts the whole session; server: listens.
+        public enum Status: String, Codable, Sendable { case running, idle, watcher, server }
+
+        public var kind: Kind
+        public var label: String
+        /// A shell's or monitor's command when the label describes it.
+        public var command: String?
+        /// Milliseconds since 1970 it started; nil for a subagent only the count knows.
+        public var since: Double?
+        public var state: Status
+        public var ports: [Int]
+        /// Launched by the agent above it.
+        public var nested: Bool
+        /// An agent done with its turn, waiting on work it launched.
+        public var waiting: Bool
+
+        public init(kind: Kind, label: String, command: String? = nil, since: Double? = nil, state: Status = .running,
+                    ports: [Int] = [], nested: Bool = false, waiting: Bool = false) {
+            self.kind = kind
+            self.label = label
+            self.command = command
+            self.since = since
+            self.state = state
+            self.ports = ports
+            self.nested = nested
+            self.waiting = waiting
+        }
+
+        private enum CodingKeys: String, CodingKey { case kind, label, command, since, state, ports, nested, waiting }
+
+        /// A kind or state this version doesn't know reads as a task or as running; a label is required.
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            kind = (try? c.decodeIfPresent(Kind.self, forKey: .kind)) ?? .other
+            label = try c.decode(String.self, forKey: .label)
+            command = (try? c.decodeIfPresent(String.self, forKey: .command)).flatMap { $0.isEmpty ? nil : $0 }
+            since = try? c.decodeIfPresent(Double.self, forKey: .since)
+            state = (try? c.decodeIfPresent(Status.self, forKey: .state)) ?? .running
+            ports = (try? c.decodeIfPresent([Int].self, forKey: .ports)) ?? []
+            nested = (try? c.decodeIfPresent(Bool.self, forKey: .nested)) ?? false
+            waiting = (try? c.decodeIfPresent(Bool.self, forKey: .waiting)) ?? false
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(kind, forKey: .kind)
+            try c.encode(label, forKey: .label)
+            try c.encodeIfPresent(command, forKey: .command)
+            try c.encodeIfPresent(since, forKey: .since)
+            try c.encode(state, forKey: .state)
+            if !ports.isEmpty { try c.encode(ports, forKey: .ports) }
+            if nested { try c.encode(true, forKey: .nested) }
+            if waiting { try c.encode(true, forKey: .waiting) }
+        }
+    }
+
+    public struct Wake: Codable, Sendable, Hashable {
+        /// A self-paced loop's task, else the cron's label.
+        public var label: String
+        public var loop: Bool
+        public var recurring: Bool
+        /// Milliseconds since 1970; nil without a time (a loop's wake-up that fired).
+        public var next: Double?
+        /// A loop's fired wake-up Claude is on now; without it, that wake-up passed.
+        public var checking: Bool
+
+        public init(label: String, loop: Bool = false, recurring: Bool = false, next: Double? = nil,
+                    checking: Bool = false) {
+            self.label = label
+            self.loop = loop
+            self.recurring = recurring
+            self.next = next
+            self.checking = checking
+        }
+
+        private enum CodingKeys: String, CodingKey { case label, loop, recurring, next, checking }
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            label = try c.decode(String.self, forKey: .label)
+            loop = (try? c.decodeIfPresent(Bool.self, forKey: .loop)) ?? false
+            recurring = (try? c.decodeIfPresent(Bool.self, forKey: .recurring)) ?? false
+            next = try? c.decodeIfPresent(Double.self, forKey: .next)
+            checking = (try? c.decodeIfPresent(Bool.self, forKey: .checking)) ?? false
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(label, forKey: .label)
+            if loop { try c.encode(true, forKey: .loop) }
+            if recurring { try c.encode(true, forKey: .recurring) }
+            try c.encode(next, forKey: .next)
+            if checking { try c.encode(true, forKey: .checking) }
+        }
+    }
+
+    public var items: [Item]
+    public var wakes: [Wake]
+
+    public init(items: [Item] = [], wakes: [Wake] = []) {
+        self.items = items
+        self.wakes = wakes
+    }
+
+    public var isEmpty: Bool { items.isEmpty && wakes.isEmpty }
+
+    private enum CodingKeys: String, CodingKey { case items, wakes }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        items = (try? c.decodeIfPresent(Lossy<Item>.self, forKey: .items))?.items ?? []
+        wakes = (try? c.decodeIfPresent(Lossy<Wake>.self, forKey: .wakes))?.items ?? []
+    }
+}
+
 /// What runs in a session's background, per kind, as Atelier's work chip counts it (protocol §6.1 `work`). `idle`: only
 /// items past their cap remain, the chip's dot goes grey.
 public struct WorkCounts: Codable, Sendable, Hashable {
@@ -282,6 +403,8 @@ public struct Session: Codable, Sendable, Hashable, Identifiable {
     public var scheduled: Int?
     /// Milliseconds since 1970: the soonest wake-up that has a time.
     public var wakeAt: Double?
+    /// What runs in the background and the wake-ups one by one; absent from an older host.
+    public var background: BackgroundList?
     /// The terminal profile's label when it isn't the default one.
     public var profile: String?
     /// An `Account` id, only when not the default account.
@@ -303,7 +426,8 @@ public struct Session: Codable, Sendable, Hashable, Identifiable {
                 contextPct: Double? = nil, mode: PermissionMode? = nil, agents: Int? = nil, work: WorkCounts? = nil,
                 scheduled: Int? = nil, wakeAt: Double? = nil, profile: String? = nil, account: String? = nil,
                 folder: String? = nil, worktree: Bool = false, command: String? = nil, ports: [ListeningPort] = [],
-                pr: PullRequest? = nil, cost: SessionCost? = nil, ask: String? = nil) {
+                pr: PullRequest? = nil, cost: SessionCost? = nil, ask: String? = nil,
+                background: BackgroundList? = nil) {
         self.id = id
         self.project = project
         self.title = title
@@ -335,12 +459,13 @@ public struct Session: Codable, Sendable, Hashable, Identifiable {
         self.pr = pr
         self.cost = cost
         self.ask = ask
+        self.background = background
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, project, title, claude, state, waitingFor, createdAt, section, color, starting, unread, detail,
              permission, wait, lastMessageAt, model, contextPct, mode, agents, work, scheduled, wakeAt, profile,
-             account, folder, worktree, command, ports, pr, cost, ask
+             account, folder, worktree, command, ports, pr, cost, ask, background
     }
 
     public init(from decoder: any Decoder) throws {
@@ -370,6 +495,7 @@ public struct Session: Codable, Sendable, Hashable, Identifiable {
         work = (try? c.decodeIfPresent(WorkCounts.self, forKey: .work)).flatMap { $0.isEmpty ? nil : $0 }
         scheduled = (try? c.decodeIfPresent(Int.self, forKey: .scheduled)).flatMap { $0 > 0 ? $0 : nil }
         wakeAt = try? c.decodeIfPresent(Double.self, forKey: .wakeAt)
+        background = (try? c.decodeIfPresent(BackgroundList.self, forKey: .background)).flatMap { $0.isEmpty ? nil : $0 }
         profile = Self.text(c, .profile)
         account = Self.text(c, .account)
         folder = Self.text(c, .folder)
@@ -410,6 +536,7 @@ public struct Session: Codable, Sendable, Hashable, Identifiable {
         try c.encodeIfPresent(work, forKey: .work)
         try c.encodeIfPresent(scheduled, forKey: .scheduled)
         try c.encodeIfPresent(wakeAt, forKey: .wakeAt)
+        try c.encodeIfPresent(background, forKey: .background)
         try c.encodeIfPresent(profile, forKey: .profile)
         try c.encodeIfPresent(account, forKey: .account)
         try c.encodeIfPresent(folder, forKey: .folder)

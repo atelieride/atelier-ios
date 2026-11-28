@@ -606,3 +606,19 @@ now asks the computer, as Atelier's own Context Usage sheet does (protocol §6.2
 - **An older Atelier** answers "not understood": the card says to update Atelier on the computer and offers no retry.
 - UI tests: `-FakeHostContextLag <ms>` slows the fake's analysis, `-FakeHostPredatesContext YES` is an older Atelier.
   The fake's report follows each session's context percentage, so the bar agrees with the ring.
+
+## v1.10: what runs in a session's background
+
+Asked by the product owner: a session could look idle in its conversation while a shell or a subagent still worked
+(spec: `docs/superpowers/specs/2026-11-27-background-pill-design.md`).
+
+### Decisions
+
+- Step A, phone only: a pill of its own right above the composer (the owner's choice over the title) with the work
+  chip's counts and the next wake-up, grey once only items past their cap remain; the same chips in the live terminal's
+  bar, in place of the subagents-only chip.
+- Step B, with Atelier: the computer sends `background`, each item as its Background popover lists it (protocol §6.1).
+  A tap on the pill, or on the terminal bar's chips, opens "Background": agents each with what they launched, shells,
+  monitors, tasks, then the wake-ups; each row says what it is (its command in the code font), how it runs (waiting on
+  its shell, past 30 min, a watcher, a server and its ports) and for how long, or a wake-up's next time. View only: no
+  output, no stopping from the phone. With an older Atelier the pill shows the counts and isn't a button.

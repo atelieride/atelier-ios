@@ -547,6 +547,7 @@ private struct SessionBar: View {
     let inSight: Bool
     let answer: (PermissionChoice) -> Void
     @Environment(\.motionReduced) private var reduced
+    @Environment(Router.self) private var router
     @State private var cue: PlayingCue?
     /// Each step breathes the state dot twice (where the avatar isn't shown).
     @State private var dotBreaths = 0
@@ -610,7 +611,9 @@ private struct SessionBar: View {
                         if let account { AccountChip(account: account) }
                         if let mode = session.mode { ModeBadge(mode: mode) }
                         if RowLook.showsBackground(session) {
-                            BackgroundChips(session: session, id: "terminal-background")
+                            BackgroundChips(session: session, id: "terminal-background") {
+                                router.sheet = .background(session)
+                            }
                         }
                         ForEach(session.ports, id: \.port) { PortChip(port: $0) }
                         if let pr = session.pr { PRChip(pr: pr) }
