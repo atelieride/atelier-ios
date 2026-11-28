@@ -8,6 +8,15 @@ commit count of HEAD).
 Each change is a bullet, `**what**` first. A change whose computer side isn't in an Atelier release yet starts with
 `[Atelier > <the last release without it>]`: the app marks it until the computer runs a newer Atelier.
 
+## 227
+
+- **Sending no longer freezes the chat**: a message sent while Claude worked with shells or agents in the background
+  could leave the app stuck until it was closed. It stays responsive now.
+- **Windows stand out on the sessions list**: a window's name sits on a band of its project's color, above its
+  workspaces, and dots on the list now mean only states.
+- **Projects by their color**: in a session's header and in the New session, answer, move and place sheets, a project
+  is its name in its color, with no dot beside it.
+
 ## 222
 
 - **What's new**: after an update the app shows what changed since the build you had, so you know what to try.
