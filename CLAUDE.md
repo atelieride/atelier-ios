@@ -114,6 +114,10 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
   is half the suite). `scripts/test.sh` shares tests out by method instead: `build-for-testing` once, then one
   `test-without-building -xctestrun` per simulator, each with its own `-derivedDataPath`, the bundles merged with
   `xcresulttool merge`.
+- A UI test that hangs (every query timing out on a loaded Mac) can take the runner down: the run ends with `Timed
+  out while preparing execution worker` and the tests after it never run, so the result's count is short of the "N
+  UI tests" the run announced. Rerun the missing ones by name; from zsh,
+  `scripts/test.sh $(sed 's/^/-only-testing:/' list.txt)`, since a plain `$args` stays one argument there.
 - Xcode 27 has no Simulator.app; Device Hub replaced it.
 - Keys docked at the bottom with no keyboard (an input accessory with no text field focused) take no touches on iOS
   27, XCUITest finds no hit point for them, and `UIPasteControl` draws nothing there: keys shown without the keyboard
