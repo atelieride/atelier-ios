@@ -22,8 +22,7 @@
 #   ASC_KEY_ID, ASC_ISSUER_ID  the team's App Store Connect API key (Admin), read from ~/.appstoreconnect/api-key.env
 #                          unless set; the key itself is ~/.appstoreconnect/private_keys/AuthKey_<key id>.p8. The full
 #                          run signs in with it instead of Xcode's Apple Account session, which expires.
-#                          After the upload it waits for Apple's processing and sets TestFlight's What to Test from the
-#                          build's CHANGELOG.md section (scripts/testflight-notes.swift).
+# The release notes are only the app's own "What's new" (CHANGELOG.md): TestFlight's "What to Test" is left empty.
 # The archive and its logs stay in build/TestFlight/<build number>-<commit>/ (git-ignored).
 set -euo pipefail
 
@@ -287,13 +286,3 @@ xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$out/Expo
   || { grep -E 'error' "$out/upload.log" | tail -15 >&2 || true; fail "The upload failed (log: $out/upload.log)."; }
 
 say "Atelier Dev build $build uploaded. It shows in App Store Connect › TestFlight once Apple has processed it."
-
-# TestFlight's "What to Test" from this build's CHANGELOG.md section, once Apple has processed it. The upload has
-# succeeded whatever happens here: a failure only says how to set it later.
-if [[ -n "${ASC_KEY_ID:-}" && -n "${ASC_ISSUER_ID:-}" ]]; then
-  say "Waiting for Apple's processing to set What to Test from CHANGELOG.md (up to 40 minutes)…"
-  ASC_KEY_ID="$ASC_KEY_ID" ASC_ISSUER_ID="$ASC_ISSUER_ID" swift scripts/testflight-notes.swift "$build" --wait 40 \
-    || say "What to Test isn't set: run swift scripts/testflight-notes.swift $build once the build is processed."
-else
-  say "No API key: set What to Test in App Store Connect, or run swift scripts/testflight-notes.swift $build with one."
-fi

@@ -44,9 +44,9 @@ copy of the relay's: change it there first, then here and in Atelier. Why things
   owner's Apple Account session in Xcode, so the owner runs it (`! scripts/testflight.sh` in the session).
   `--archive-only` asks nothing of the account.
 - **Release notes per upload:** `CHANGELOG.md` is the app's "What's new"; each TestFlight upload gets its own
-  `## <build>` section as the last commit (`testflight.sh` checks it, then sets TestFlight's "What to Test" from
-  it). A change whose computer side isn't in an Atelier release starts with `[Atelier > <last release>]`; raise it if
-  a release ships without that change.
+  `## <build>` section as the last commit (`testflight.sh` checks it). The notes are only the app's: TestFlight's own
+  "What to Test" stays empty, never set by hand or through the API. A change whose computer side isn't in an Atelier
+  release starts with `[Atelier > <last release>]`; raise it if a release ships without that change.
 
 ## Layout
 
@@ -86,9 +86,7 @@ scripts/try-local.sh          # the same pieces to try by hand, Atelier visible,
                               # Claude Code (--lan, --hidden, --fake-claude, --device <UDID or name>,
                               # --relay https://relay.useatelier.dev: the live relay, phone on any network)
 scripts/testflight.sh         # Release "Atelier Dev": archive, check, upload to TestFlight (README "TestFlight";
-                              # --archive-only: nothing leaves this Mac; --check <archive>), then What to Test
-swift scripts/testflight-notes.swift <build>   # a build's TestFlight "What to Test" from CHANGELOG.md, once
-                              # processed (--wait <minutes>, --dry-run)
+                              # --archive-only: nothing leaves this Mac; --check <archive>)
 scripts/motion-perf.sh        # the motion's hitches per moment on your iPhone, and the list's scroll at rest, a table
                               # against the bar (< 5 ms/s): --device <UDID or name> [--baseline main]; --simulator
                               # checks the script and tests, --results <xcresult> prints the table again, --dry-run
@@ -356,8 +354,6 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
   takes it through a `nonisolated(unsafe) let` first.
 - `.accessibilityIdentifier` set after `.safeAreaInset` names the inset's content too (the What's new sheet's "Got it"
   took the sheet's identifier): set it before the inset.
-- TestFlight's "What to Test" is the attribute `whatsNew` of a build's `betaBuildLocalizations`, in the app's
-  `primaryLocale` (en-GB): `whatToTest` is refused as an unknown attribute (409).
 - Windows, workspaces and activities wear place colors 1…12 (`Palette.place`, `Palette.placeCount`), accounts person
   colors 1…8 (`Palette.person`): never index the person colors with a place color. The twelve come from the
   computer's `look` (`ws-1…12`); an older computer sends eight, and the phone fills 9…12 from Aurora's.
