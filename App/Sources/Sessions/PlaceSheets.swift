@@ -169,8 +169,9 @@ struct PlaceNameSheet: View {
                 Text(parent.name).foregroundStyle(Aurora.text2)
                 Text("·").foregroundStyle(Aurora.text4)
             }
-            ProjectDot(color: naming.project.color, size: 7)
-            Text(naming.project.name).foregroundStyle(parent == nil ? Aurora.text2 : Aurora.text3)
+            Text(naming.project.name)
+                .foregroundStyle(Aurora.projectName(naming.project.color,
+                                                    else: parent == nil ? Aurora.text2 : Aurora.text3))
         }
         .font(AuroraFont.ui(14, .medium, relativeTo: .subheadline))
         .lineLimit(1)
@@ -317,12 +318,9 @@ struct MoveSheet: View {
                     .font(AuroraFont.ui(16, .semibold, relativeTo: .body))
                     .foregroundStyle(Aurora.text)
                     .lineLimit(1)
-                HStack(spacing: 5) {
-                    ProjectDot(color: request.project.color, size: 6)
-                    Text(request.project.name)
-                }
-                .font(AuroraFont.ui(13, relativeTo: .footnote))
-                .foregroundStyle(Aurora.text4)
+                Text(request.project.name)
+                    .font(AuroraFont.ui(13, .medium, relativeTo: .footnote))
+                    .foregroundStyle(Aurora.projectName(request.project.color, else: Aurora.text4))
             }
             Spacer(minLength: 0)
         }

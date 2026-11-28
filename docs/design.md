@@ -298,6 +298,10 @@ open on the Mac, and nothing could be folded, closed or opened.
   it (a little stronger than an activity's 8 %, and only behind the head), its name 35 % of the way to that color.
   It reads as a level above its workspaces, whose heads keep their place and glyph, and it wears no dot of its own:
   on the list, dots are states. A window with no color gets the band in `--text-4`.
+- **Off the list, a project is its name in its color**, 60 % of the way to it (no band carries the color there), and
+  nothing beside it: a session's header, the New session sheet's projects, the answer and move sheets, a new or
+  renamed workspace's or activity's sheet. Dots are for states only, everywhere. A project with no color (project
+  colors off on the Mac) keeps the tone of the line it is on, never louder than it.
 - **Swipe left to close** a window, a workspace or an activity, confirmed on the phone with the choices the Mac gives:
   a window with work going on keeps it running or stops it; a workspace's or an activity's rows move (to the workspace
   above, or the activity's workspace) or stop, Claude sessions under Resume. The last workspace stays.

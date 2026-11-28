@@ -201,8 +201,9 @@ struct TerminalScreen: View {
             if let session {
                 HStack(spacing: 5) {
                     if let project {
-                        ProjectDot(color: project.color, size: 6)
                         Text(project.name)
+                            .font(AuroraFont.ui(12, .medium, relativeTo: .caption))
+                            .foregroundStyle(Aurora.projectName(project.color, else: Aurora.text4))
                     }
                     Text("·")
                     Text(Aurora.label(session.state))

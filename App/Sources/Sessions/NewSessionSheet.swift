@@ -61,16 +61,15 @@ struct NewSessionSheet: View {
                 VStack(alignment: .leading, spacing: 22) {
                     section("Project") {
                         ForEach(Array(projects.enumerated()), id: \.element.id) { index, item in
-                            if index > 0 { Divider().overlay(Aurora.lineSoft).padding(.leading, 44) }
+                            // Under the name: nothing stands before it.
+                            if index > 0 { Divider().overlay(Aurora.lineSoft).padding(.leading, 14) }
                             Choice(selected: project == item.id, id: "project-\(item.id)") {
                                 choose(project: item.id)
                             } label: {
-                                ProjectDot(color: item.color, size: 10)
-                                    .frame(width: 18)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(item.name)
                                         .font(AuroraFont.ui(16, .medium, relativeTo: .body))
-                                        .foregroundStyle(Aurora.text)
+                                        .foregroundStyle(Aurora.projectName(item.color))
                                     if !item.open {
                                         Text("opens its window")
                                             .font(AuroraFont.ui(13, relativeTo: .caption))

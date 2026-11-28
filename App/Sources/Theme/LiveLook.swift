@@ -27,6 +27,8 @@ final class LiveLook: Observable, @unchecked Sendable {
         let workspace, person: [Color]
         /// A window's name on its band: 35 % of the way from the text to each project color.
         let windowName: [Color]
+        /// A project's name off the list, with no band behind it: 60 % of the way from the text to each project color.
+        let projectName: [Color]
 
         init(_ p: ThemePalette) {
             light = p.appearance == .light
@@ -43,6 +45,7 @@ final class LiveLook: Observable, @unchecked Sendable {
             workspace = p.workspace.map(Color.init)
             person = p.person.map(Color.init)
             windowName = p.workspace.map { Color($0.mixed(with: p.text, 0.35)) }
+            projectName = p.workspace.map { Color($0.mixed(with: p.text, 0.6)) }
         }
     }
 

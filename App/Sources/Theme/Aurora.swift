@@ -69,6 +69,15 @@ enum Aurora {
         return c.windowName[index - 1]
     }
 
+    /// A project's name off the list (sheets, a session's header), the only sign of its project: 60 % of the way to
+    /// its color, stronger than a window's name since no band carries the color. No dot beside it: dots are states.
+    /// A project with no color (project colors off on the computer) takes `plain`, the tone its place gives text
+    /// (the plain text color by default), so it never shouts louder than the line it sits on.
+    static func projectName(_ index: Int?, else plain: Color? = nil) -> Color {
+        guard let index, (1...8).contains(index) else { return plain ?? text }
+        return c.projectName[index - 1]
+    }
+
     /// The Move swipe action: the indigo of `--ws-5`, apart from Rename's violet and Close's rose.
     static var move: Color { workspace[4] }
 

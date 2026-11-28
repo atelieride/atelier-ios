@@ -240,19 +240,6 @@ private struct DotRing: View {
     }
 }
 
-struct ProjectDot: View {
-    let color: Int?
-    var size: CGFloat = 9
-
-    var body: some View {
-        Circle()
-            .fill(Aurora.projectColor(color))
-            .frame(width: size, height: size)
-            .overlay(Circle().strokeBorder(Aurora.veil(0.15), lineWidth: 0.5))
-            .accessibilityHidden(true)
-    }
-}
-
 /// A pill: status, notices.
 struct Pill<Content: View>: View {
     var tint: Color = Aurora.text3

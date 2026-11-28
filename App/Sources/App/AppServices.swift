@@ -23,6 +23,7 @@ import UIKit
 ///   -FakeHostDueSoon YES        a session's wake-up and the Personal account's limits fall due 12 s after launch
 ///   -FakeHostWorkspacesEverywhere YES   the fake computer has Workspaces in every project on
 ///   -FakeHostActivitiesOff YES  the fake computer has Activities inside workspaces off
+///   -FakeHostProjectColorsOff YES   the fake computer has project colors off: every project comes without one
 ///   -FakeHostOldAtelier YES     the fake computer's Atelier predates conversations: Claude sessions open as their
 ///                               terminal, with a line saying so
 ///   -FakeHostPredatesImages YES   the fake computer's Atelier predates images from the phone: it refuses `image` and
@@ -104,6 +105,7 @@ struct LaunchOptions {
     var fakeHostDueSoon = false
     var fakeHostWorkspacesEverywhere = false
     var fakeHostActivitiesOff = false
+    var fakeHostProjectColorsOff = false
     /// The fake "Mac"'s theme (`-FakeHostTheme <id>`, `none`: it sends no look), and its terminals always dark
     /// (`-FakeHostTerminalsDark YES`).
     var fakeHostTheme: String?
@@ -186,6 +188,7 @@ struct LaunchOptions {
         options.fakeHostDueSoon = defaults.bool(forKey: "FakeHostDueSoon")
         options.fakeHostWorkspacesEverywhere = defaults.bool(forKey: "FakeHostWorkspacesEverywhere")
         options.fakeHostActivitiesOff = defaults.bool(forKey: "FakeHostActivitiesOff")
+        options.fakeHostProjectColorsOff = defaults.bool(forKey: "FakeHostProjectColorsOff")
         options.fakeHostTheme = defaults.string(forKey: "FakeHostTheme")
         options.fakeHostTerminalsDark = defaults.bool(forKey: "FakeHostTerminalsDark")
         options.steadyCaret = defaults.bool(forKey: "SteadyCaret")
@@ -338,6 +341,7 @@ enum AppServices {
         hostOptions.dueSoon = options.fakeHostDueSoon
         hostOptions.workspacesEverywhere = options.fakeHostWorkspacesEverywhere
         hostOptions.activities = !options.fakeHostActivitiesOff
+        hostOptions.projectColors = !options.fakeHostProjectColorsOff
         if let theme = options.fakeHostTheme { hostOptions.theme = theme == "none" ? nil : theme }
         if options.fakeHostTerminalsDark { hostOptions.terminalColors = .dark }
         if let delay = options.connectDelay { hostOptions.connectDelay = .milliseconds(delay) }

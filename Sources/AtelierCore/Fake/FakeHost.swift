@@ -45,6 +45,9 @@ public final class FakeHost {
         /// The "Mac"'s switches: Workspaces in every project, Activities inside workspaces. Only it turns them on.
         public var workspacesEverywhere = false
         public var activities = true
+        /// The "Mac"'s project colors (its Settings › Appearance). Off, every project comes without one (`color`
+        /// nil), as a real one sends them then.
+        public var projectColors = true
         /// Extra wait before the first answer, so a UI can be seen while it still says "Connecting…".
         public var connectDelay: Duration = .zero
         /// Changes the world makes by itself once its first `state` has gone out, to watch the app react.
@@ -203,7 +206,11 @@ public final class FakeHost {
         self.options = options
         let now = Date().timeIntervalSince1970 * 1000
         let world = FakeWorld(now: now, dueSoon: options.dueSoon)
-        projects = world.projects
+        projects = options.projectColors ? world.projects : world.projects.map { project in
+            var colorless = project
+            colorless.color = nil
+            return colorless
+        }
         sessions = world.sessions
         resumables = world.resumables
         layouts = world.layouts

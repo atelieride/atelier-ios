@@ -2415,6 +2415,39 @@ final class AtelierUITests: AtelierUITestCase {
         waitUntil({ start.label.contains("Starting") }, "the sheet isn't starting the session")
     }
 
+    /// Off the list, a project is its name in its color, with no dot beside it: on screen, dots are states.
+    func testAProjectIsItsNameInItsColor() {
+        openSessions()
+        openNewSessionSheet()
+        let row = element("project-p-relay").frame
+        // Left of the radio: where relay's dot was, and its name.
+        let pixels = ScreenPixels.colors(in: CGRect(x: row.minX, y: row.minY + 6, width: row.width * 0.6,
+                                                    height: row.height - 12))
+        // relay's teal (`--ws-2`, #5EEAD4) drawn as it is: the dot.
+        let dot = pixels.filter { zip($0, [0x5E, 0xEA, 0xD4]).allSatisfy { abs($0 - $1) <= 12 } }
+        XCTAssertTrue(dot.isEmpty, "a dot of relay's color still marks it (\(dot.count) points)")
+        // Its name leans to that teal: where the text is bright, green is well over red.
+        let tinted = pixels.filter { $0.reduce(0, +) / 3 > 150 && $0[1] - $0[0] >= 40 }
+        XCTAssertFalse(tinted.isEmpty, "relay's name isn't in its color")
+        shot("13-project-names")
+    }
+
+    /// With project colors off on the computer, a project's name keeps the tone of where it stands: under a terminal's
+    /// title, as quiet as the line it is on, never as bright as the title.
+    func testAProjectWithNoColorKeepsItsPlacesTone() {
+        openSessions(extra: ["-FakeHostProjectColorsOff", "YES"])
+        element("session-s-dev").tap()
+        let title = element("terminal-title")
+        waitUntil({ title.exists && title.label.contains("aurora-web") }, "dev server's terminal didn't open")
+        // The subtitle's left half, "aurora-web" centred with the state after it: no text there as bright as the
+        // title's (--text-4 tops out near 110, the title's --text near 240).
+        let frame = title.frame
+        let name = CGRect(x: frame.minX, y: frame.midY + 2, width: frame.width / 2 - 8, height: frame.height / 2 - 2)
+        let brightest = ScreenPixels.levels(in: name).max() ?? 0
+        XCTAssertLessThan(brightest, 180, "aurora-web's name is as bright as the title above it")
+        shot("13b-project-no-color")
+    }
+
     /// The New session sheet, from the bar's "+", ready to start.
     private func openNewSessionSheet() {
         element("new-session").tap()

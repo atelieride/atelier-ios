@@ -259,9 +259,9 @@ struct AnswerSheet: View {
                     .lineLimit(2)
                 HStack(spacing: 6) {
                     if let project {
-                        ProjectDot(color: project.color, size: 8)
                         Text(project.name)
-                            .foregroundStyle(Aurora.text2)
+                            .font(AuroraFont.ui(14, .medium, relativeTo: .subheadline))
+                            .foregroundStyle(Aurora.projectName(project.color, else: Aurora.text2))
                         Text(verbatim: "·")
                             .foregroundStyle(Aurora.text4)
                             .accessibilityHidden(true)
