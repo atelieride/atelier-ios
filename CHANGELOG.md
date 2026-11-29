@@ -8,6 +8,15 @@ commit count of HEAD).
 Each change is a bullet, `**what**` first. A change whose computer side isn't in an Atelier release yet starts with
 `[Atelier > <the last release without it>]`: the app marks it until the computer runs a newer Atelier.
 
+## 252
+
+- **One tap starts a session**: the "+" of a window, workspace or activity starts a Claude session there at once, on
+  the account its sessions already use. Hold it for another account, a terminal or more options.
+- **New session comes up already filled**: the "+" at the top opens it on where you were last and on the right
+  account, each saying why. Change either with one tap, or start right away in one of your recent places.
+- **A warning near the limit**: when the chosen account has used 90% of its 5 hours, the sheet says so and switches to
+  another account with one tap.
+
 ## 245
 
 - **The accounts row counts the week too**: folded, it names the account closest to a limit, whether its 5 hours or
