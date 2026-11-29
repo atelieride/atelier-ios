@@ -71,9 +71,7 @@ final class MotionPerformanceTests: XCTestCase {
             waitFor(element("session-s-polish"))
             openNewSession()
             // In Main, the new row lands on screen under "Polish empty states": the dot has somewhere to fly.
-            let main = scrollTo("place-w-main", in: app.scrollViews.firstMatch)
-            main.tap()
-            waitUntil({ main.isSelected }, "Main wasn't chosen")
+            chooseMain()
             let start = element("new-session-start")
             startMeasuring()
             start.tap()
@@ -107,11 +105,12 @@ final class MotionPerformanceTests: XCTestCase {
         launch()
         waitFor(element("session-s-polish"))
         measure(metrics: [signpost("sheet")], options: fiveRuns) {
-            let item = openPlusMenu()
+            let plus = barsPlus()
             startMeasuring()
             // The arrival is signed (presentation, recede, rows rising) until its last row is in, not the sheet at
-            // rest; it is closed after, each run opening it anew.
-            item.tap()
+            // rest; it is closed after, each run opening it anew. A build whose "+" opens a menu first is measured
+            // the same: the menu comes before the signed interval.
+            openSheet(from: plus)
             play(0.7, until: "motion-signpost-sheet")
             app.buttons["Cancel"].tap()
             play(0.5)
@@ -241,23 +240,43 @@ final class MotionPerformanceTests: XCTestCase {
         waitFor(element("session-s-polish"))
     }
 
-    /// The bar's "+" menu, open: returns its New Session item.
-    private func openPlusMenu() -> XCUIElement {
+    /// The bar's "+", ready for a tap.
+    private func barsPlus() -> XCUIElement {
         let plus = element("new-session")
         waitFor(plus)
         waitUntil({ plus.isEnabled }, "+ stayed disabled")
+        return plus
+    }
+
+    /// The New session sheet from the bar's "+": a tap opens it, or, in a build from before the sheet came filled,
+    /// opens a menu whose New Session does.
+    private func openSheet(from plus: XCUIElement) {
         plus.tap()
-        let item = app.buttons["New Session"]
-        waitFor(item)
-        return item
+        let start = element("new-session-start"), item = app.buttons["New Session"]
+        waitUntil({ start.exists || item.exists }, "neither the sheet nor the menu came up")
+        if !start.exists { item.tap() }
     }
 
     /// New Session from the bar's "+", a half-height sheet, its rows settled.
     private func openNewSession() {
-        openPlusMenu().tap()
+        openSheet(from: barsPlus())
         // The rows rise from about 0.3 s to 0.6 s after the sheet appears; the app behind stays receded meanwhile.
         play(1, until: "motion-cascade")
         waitFor(element("new-session-start"))
+    }
+
+    /// Main chosen in the sheet: in its place picker, or among the sheet's own rows in a build from before the picker.
+    private func chooseMain() {
+        let row = element("new-session-place")
+        if row.exists {
+            row.tap()
+            scrollTo("place-w-main", in: app.scrollViews.firstMatch).tap()
+            waitUntil({ row.exists && row.label.contains("Main") }, "Main wasn't chosen")
+        } else {
+            let main = scrollTo("place-w-main", in: app.scrollViews.firstMatch)
+            main.tap()
+            waitUntil({ main.isSelected }, "Main wasn't chosen")
+        }
     }
 
     /// The list beside the placeholder (landscape, the split forced), scrolled so "Polish empty states" is just under

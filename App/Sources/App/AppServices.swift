@@ -81,6 +81,9 @@ import UIKit
 ///   -FakeHostCreatedStateLag <ms>   with the fake host: a new session shows in the state that long after `created`
 ///   -FakeHostRefusesCreate YES  with the fake host: it refuses every new session, saying the project's folder is
 ///                               missing
+///   -FakeHostWorkFiveHour <pct>   with the fake host: the Work account has used that much of its 5-hour limit
+///                               (82 by default; 90 or more is near it)
+///   -FakeHostOneAccount YES     with the fake host: one Claude account only, the default one
 ///   -FakeHostScript states      with the fake host: a working session finishes 2 s after the first state, another
 ///                               starts waiting 2 s later (the state cues)
 ///   -FakeHostScript daylight    with the fake host: the computer turns to the Daylight theme 2 s after the first
@@ -161,6 +164,10 @@ struct LaunchOptions {
     var createdStateLag: Int?
     /// The fake host refuses every new session.
     var fakeHostRefusesCreate = false
+    /// The fake host's Work account's 5-hour use, in percent; nil keeps the world's.
+    var fakeHostWorkFiveHour: Double?
+    /// The fake host has one Claude account only.
+    var fakeHostOneAccount = false
     /// The fake host's script, by name; nil plays none.
     var fakeHostScript: String?
     /// Milliseconds between the fake host's first state and its script's first change.
@@ -250,6 +257,8 @@ struct LaunchOptions {
         options.createSignal = defaults.string(forKey: "FakeHostCreateSignal")
         options.createdStateLag = defaults.string(forKey: "FakeHostCreatedStateLag").flatMap(Int.init)
         options.fakeHostRefusesCreate = defaults.bool(forKey: "FakeHostRefusesCreate")
+        options.fakeHostWorkFiveHour = defaults.string(forKey: "FakeHostWorkFiveHour").flatMap(Double.init)
+        options.fakeHostOneAccount = defaults.bool(forKey: "FakeHostOneAccount")
         options.fakeHostScript = defaults.string(forKey: "FakeHostScript")
         options.fakeHostScriptDelay = defaults.string(forKey: "FakeHostScriptDelay").flatMap(Int.init)
         options.fakeHostScriptSignal = defaults.string(forKey: "FakeHostScriptSignal")
@@ -369,6 +378,8 @@ enum AppServices {
         hostOptions.createSignal = options.createSignal
         if let lag = options.createdStateLag { hostOptions.createdStateLag = .milliseconds(lag) }
         hostOptions.refusesCreates = options.fakeHostRefusesCreate
+        hostOptions.workFiveHour = options.fakeHostWorkFiveHour
+        hostOptions.oneAccount = options.fakeHostOneAccount
         hostOptions.script = options.fakeHostScript.flatMap(FakeHost.Options.Script.init(rawValue:))
         if let delay = options.fakeHostScriptDelay { hostOptions.scriptDelay = .milliseconds(delay) }
         hostOptions.scriptSignal = options.fakeHostScriptSignal

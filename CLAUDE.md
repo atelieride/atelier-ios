@@ -207,6 +207,8 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
   posts), and posts `<name>.held` as it holds one: a link's create shows nothing while it is out, so a test waits for
   that (`XCTDarwinNotificationExpectation`; `FakeHostTests.HeldCreate` in unit tests) before going elsewhere.
   `-FakeHostCreatedStateLag` delays only the state after it.
+- Debug-only switches for the New session sheet's tests (`LaunchOptions`): `-FakeHostWorkFiveHour <pct>` (the Work
+  account's 5-hour use, 82 by default; 90 or more is near its limit), `-FakeHostOneAccount YES` (one Claude account).
 - Motion probes are accessibility elements `motion-<name>` (`.motionProbe`), there only in Debug with `-ExposeMotion
   YES`: what a test reads of an animation (its moment under way, a signpost interval open, a breath's number as the
   animation draws it). A full-size probe over something people tap misdirects XCTest's taps (a phone on its side): such

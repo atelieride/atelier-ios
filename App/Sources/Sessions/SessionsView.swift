@@ -56,7 +56,10 @@ struct SessionsStack: View {
                         // The session open as the sheet came up: nothing opens another while the sheet is up without
                         // taking it down.
                         let over = router.openSessionID
-                        NewSessionSheet(connection: connection, target: target) { id in
+                        NewSessionSheet(connection: connection, target: target,
+                                        memory: model.recentPlaces.places(for: connection.id)) { id, place in
+                            // Where it started is where the person was last, whatever comes of the sheet.
+                            remember(place, on: connection.id)
                             created(id, on: connection, from: target.origin, sheet: presentation, over: over)
                         }
                     }
@@ -467,8 +470,8 @@ struct SessionsView: View {
                 .launchRise(step: 0)
             }
             ToolbarItem(placement: .topBarTrailing) {
-                // The same choices as a project's "+", the project picked in the sheet (or, for a workspace, here);
-                // then the windows the computer knows but hasn't open, to open there.
+                // A tap: the New session sheet, already filled. Held: a session or a terminal (the sheet on that
+                // kind), a workspace in an open window, then the windows the computer knows but hasn't open.
                 Menu {
                     Button("New Session", systemImage: "sparkle") { router.sheet = .newSession(NewSessionTarget()) }
                     Button("New Terminal", systemImage: "terminal") {
@@ -499,9 +502,12 @@ struct SessionsView: View {
                         .background(Circle().fill(LinearGradient(colors: [Aurora.brand, Aurora.brand],
                                                                  startPoint: .top, endPoint: .bottom)))
                         .shadow(color: Aurora.brand.opacity(0.4), radius: 6, y: 2)
+                } primaryAction: {
+                    router.sheet = .newSession(NewSessionTarget())
                 }
                 .disabled(!online || connection.projects.isEmpty)
                 .accessibilityLabel("New")
+                .accessibilityHint("Hold for more choices")
                 .accessibilityIdentifier("new-session")
                 // A new session's dot sets off here when the "+" that opened the sheet is unknown or gone.
                 .sparkOrigin(SparkCoordinator.toolbarPlus)

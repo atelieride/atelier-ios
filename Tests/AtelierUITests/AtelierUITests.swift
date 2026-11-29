@@ -580,7 +580,7 @@ final class AtelierUITests: AtelierUITestCase {
         XCTAssertFalse(element("session-s-limits").exists)
 
         scrollToTop()
-        element("new-session").tap()
+        element("new-session").press(forDuration: 1)
         waitFor(app.buttons["Open Window"])
         app.buttons["Open Window"].tap()
         let relay = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'relay'")).firstMatch
@@ -601,7 +601,7 @@ final class AtelierUITests: AtelierUITestCase {
     /// running in it.
     func testOpeningAClosedWindowWithSomethingRunning() {
         openSessions()
-        element("new-session").tap()
+        element("new-session").press(forDuration: 1)
         waitFor(app.buttons["Open Window"])
         app.buttons["Open Window"].tap()
         let design = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'design-system'")).firstMatch
@@ -619,7 +619,7 @@ final class AtelierUITests: AtelierUITestCase {
 
         // notes, opened: nothing in it yet. Closing it asks once, without anything to keep.
         scrollToTop()
-        element("new-session").tap()
+        element("new-session").press(forDuration: 1)
         waitFor(app.buttons["Open Window"])
         app.buttons["Open Window"].tap()
         let notes = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'notes'")).firstMatch
@@ -2329,7 +2329,7 @@ final class AtelierUITests: AtelierUITestCase {
         openSessions()
         waitUntil({ self.element("new-session").isEnabled }, "+ stayed disabled")
         openNewSessionSheet()
-        element("project-p-notes").tap()
+        choosePlace("project-p-notes")
         element("new-session-start").tap()
         let open = element("dialog-open-terminal")
         waitFor(open, timeout: 15)
@@ -2596,31 +2596,6 @@ final class AtelierUITests: AtelierUITestCase {
 
     // MARK: New sessions
 
-    /// The bar's "+" (the rail's on a folded Duo) offers what a project's does: a terminal from it.
-    func testNewSession() {
-        openSessions()
-        waitFor(element("new-session"))
-        waitUntil({ self.element("new-session").isEnabled }, "+ stayed disabled")
-        element("new-session").tap()
-        waitFor(app.buttons["New Terminal"])
-        XCTAssertTrue(app.buttons["New Session"].exists)
-        // aurora-web is the one open window with workspaces on, so the bar offers it alone.
-        XCTAssertTrue(app.buttons["New Workspace…"].exists)
-        XCTAssertFalse(app.buttons["New Workspace"].exists)
-        shot("40-plus-menu")
-        app.buttons["New Terminal"].tap()
-        waitFor(element("new-session-start"))
-        // The menu chose the kind.
-        XCTAssertTrue(element("kind-terminal").isSelected)
-        element("project-p-notes").tap()
-        shot("24-new-session")
-        element("new-session-start").tap()
-        waitFor(element("terminal"), timeout: 10)
-        waitUntil({ (self.element("terminal").value as? String)?.contains("~/notes") == true }, "new terminal not shown")
-        back()
-        scrollTo("session-s-new-101")
-    }
-
     /// More Options…, held on a workspace's "+": the New session sheet for it; another place and account picked there.
     func testNewSessionInAWorkspaceWithAnAccount() {
         openSessions()
@@ -2628,12 +2603,20 @@ final class AtelierUITests: AtelierUITestCase {
         waitFor(app.buttons["More Options…"])
         app.buttons["More Options…"].tap()
         waitFor(element("new-session-start"))
-        // The workspace whose "+" opened it is chosen; the account is the default one until another is picked.
-        waitFor(element("place-w-sidebar"))
-        XCTAssertTrue(element("place-w-sidebar").isSelected)
-        XCTAssertTrue(element("account-a-me").isSelected)
-        element("place-a-review").tap()
-        scrollTo("account-a-work", in: app.scrollViews.firstMatch).tap()
+        // The workspace whose "+" opened it is chosen, on the account its sessions share.
+        let place = element("new-session-place")
+        let account = element("new-session-account")
+        waitFor(account)
+        XCTAssertTrue(place.label.contains("Sidebar v2"), place.label)
+        XCTAssertTrue(account.label.contains("Work"), account.label)
+        // Review's session is on the default account: the account follows the place.
+        choosePlace("place-a-review")
+        waitUntil({ account.label.contains("Personal") }, "the account didn't follow Review")
+        account.tap()
+        let work = element("account-a-work")
+        waitFor(work)
+        work.tap()
+        waitUntil({ account.exists && account.label.contains("Work") }, "Work wasn't chosen")
         shot("25-new-session-place-account")
         element("new-session-start").tap()
         waitFor(element("conversation-title"), timeout: 10)
@@ -2646,8 +2629,8 @@ final class AtelierUITests: AtelierUITestCase {
     /// The Darwin notification that lets this launch's slow computer answer `created` (`answerTheCreate`).
     private var createSignal = ""
 
-    /// Opens the New session sheet from the bar's "+" and starts a Claude session in the first project, on a computer
-    /// that answers only when the test lets it (`answerTheCreate`).
+    /// Opens the New session sheet from the bar's "+" and starts a Claude session where it chose (Sidebar v2), on a
+    /// computer that answers only when the test lets it (`answerTheCreate`).
     private func startSlowSession() {
         createSignal = "dev.useatelier.ios.ui-tests.create.\(UUID().uuidString)"
         openSessions(extra: ["-FakeHostCreateSignal", createSignal])
@@ -2657,11 +2640,13 @@ final class AtelierUITests: AtelierUITestCase {
         waitUntil({ start.label.contains("Starting") }, "the sheet isn't starting the session")
     }
 
-    /// Off the list, a project is its name in its color, with no dot beside it: on screen, dots are states.
+    /// Off the list (here the New session sheet's place picker), a project is its name in its color, with no dot
+    /// beside it: on screen, dots are states.
     func testAProjectIsItsNameInItsColor() {
         openSessions()
         openNewSessionSheet()
-        let row = element("project-p-relay").frame
+        element("new-session-place").tap()
+        let row = scrollTo("project-p-relay", in: app.scrollViews.firstMatch).frame
         // Left of the radio: where relay's dot was, and its name.
         let pixels = ScreenPixels.colors(in: CGRect(x: row.minX, y: row.minY + 6, width: row.width * 0.6,
                                                     height: row.height - 12))
@@ -2690,14 +2675,23 @@ final class AtelierUITests: AtelierUITestCase {
         shot("13b-project-no-color")
     }
 
-    /// The New session sheet, from the bar's "+", ready to start.
+    /// The New session sheet, from a tap on the bar's "+", ready to start.
     private func openNewSessionSheet() {
-        element("new-session").tap()
-        waitFor(app.buttons["New Session"])
-        app.buttons["New Session"].tap()
+        let plus = element("new-session")
+        waitFor(plus)
+        waitUntil({ plus.isEnabled }, "+ stayed disabled")
+        plus.tap()
         let start = element("new-session-start")
         waitFor(start)
         waitUntil({ start.isEnabled }, "Start stayed disabled")
+    }
+
+    /// In the New session sheet: its place picker, then the row `id` there (`place-…` or `project-…`), back on the
+    /// sheet.
+    private func choosePlace(_ id: String) {
+        element("new-session-place").tap()
+        scrollTo(id, in: app.scrollViews.firstMatch).tap()
+        waitUntil({ !self.element(id).exists && self.element("new-session-start").exists }, "the picker stayed")
     }
 
     /// A session's screen is up: its conversation, its terminal, or the moment before the computer lists it.
@@ -2869,11 +2863,11 @@ final class AtelierUITests: AtelierUITestCase {
         shot("43b-workspace-created-end")
     }
 
-    /// From the bar's "+" (the rail's on a folded Duo): a workspace in one of the open windows, picked there (the
+    /// From the bar's "+" held (the rail's on a folded Duo): a workspace in one of the open windows, picked there (the
     /// closed ones aren't offered), with Workspaces in every project on in Atelier.
     func testNewWorkspaceFromTheBar() {
         openSessions(extra: ["-FakeHostWorkspacesEverywhere", "YES"])
-        element("new-session").tap()
+        element("new-session").press(forDuration: 1)
         waitFor(app.buttons["New Workspace"])
         app.buttons["New Workspace"].tap()
         waitFor(app.buttons["mobile"])

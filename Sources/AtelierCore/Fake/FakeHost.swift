@@ -40,6 +40,10 @@ public final class FakeHost {
         public var createdStateLag: Duration = .zero
         /// The "Mac" refuses every new session, saying why, as Atelier does when it can't start one.
         public var refusesCreates = false
+        /// The Work account's 5-hour use, in percent, instead of 82: an account near its limit.
+        public var workFiveHour: Double?
+        /// One Claude account only, the default one: nothing runs as another.
+        public var oneAccount = false
         /// Claude sessions draw as Claude Code's full-screen renderer does, tracking the mouse.
         public var fullScreenClaude = false
         /// A wake-up and an account's limits fall due seconds after the start (`FakeWorld`'s `dueSoon`).
@@ -221,10 +225,19 @@ public final class FakeHost {
             if options.noWindows { shown.open = false }
             return shown
         }
-        sessions = world.sessions
-        resumables = world.resumables
+        var listed = world.sessions, ended = world.resumables, claudeAccounts = world.accounts
+        if options.oneAccount {
+            claudeAccounts = claudeAccounts.filter(\.isDefault)
+            for index in listed.indices { listed[index].account = nil }
+            for index in ended.indices { ended[index].account = nil }
+        }
+        if let pct = options.workFiveHour, let work = claudeAccounts.firstIndex(where: { $0.id == "a-work" }) {
+            claudeAccounts[work].fiveHour?.pct = pct
+        }
+        sessions = listed
+        resumables = ended
         layouts = world.layouts
-        accounts = world.accounts
+        accounts = claudeAccounts
         currentWaits = world.staleWaits
         noPlainYes = world.noPlainYes
         for session in sessions {

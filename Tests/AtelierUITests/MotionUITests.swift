@@ -861,13 +861,11 @@ final class MotionUITests: AtelierUITestCase {
 
     // MARK: Sheets in depth
 
-    /// Opens New session from the bar's "+" (a half-height sheet).
+    /// Opens New session with a tap on the bar's "+" (a half-height sheet).
     private func openNewSession() {
         waitFor(element("new-session"))
         waitUntil({ self.element("new-session").isEnabled }, "+ stayed disabled")
         element("new-session").tap()
-        waitFor(app.buttons["New Session"])
-        app.buttons["New Session"].tap()
         waitFor(element("new-session-start"))
     }
 
@@ -958,7 +956,6 @@ final class MotionUITests: AtelierUITestCase {
         launch(paired: true, extra: ["-ExposeMotion", "YES", "-MotionScale", "8"])
         waitFor(element("session-s-polish"), timeout: 10)
         waitFor(element("new-session")); element("new-session").tap()
-        waitFor(app.buttons["New Session"]); app.buttons["New Session"].tap()
         let opened = Date()
         waitFor(element("motion-depth"), timeout: 3)
         shot("motion-20-sheet-recede")
@@ -981,7 +978,7 @@ final class MotionUITests: AtelierUITestCase {
         element("kind-terminal").tap()
         waitFor(element("motion-stretch"), timeout: 3)
         waitUntil(timeout: 10, { !self.element("motion-stretch").exists }, "the stretch never ended")
-        XCTAssertEqual(element("new-session-start").label, "Open terminal")
+        XCTAssertEqual(element("new-session-start").label, "Open terminal in Sidebar v2")
         XCTAssertTrue(element("kind-terminal").isSelected)
     }
 
@@ -996,7 +993,7 @@ final class MotionUITests: AtelierUITestCase {
         XCTAssertFalse(element("motion-stretch").exists, "Reduce Motion stretched the highlight")
         waitUntil(timeout: 10, { !self.element("motion-dissolve").exists }, "the dissolve never ended")
         expectAbsent("motion-stretch", for: 0.5)
-        XCTAssertEqual(element("new-session-start").label, "Open terminal")
+        XCTAssertEqual(element("new-session-start").label, "Open terminal in Sidebar v2")
         XCTAssertTrue(element("kind-terminal").isSelected)
     }
 
@@ -1018,29 +1015,31 @@ final class MotionUITests: AtelierUITestCase {
         waitUntil(timeout: 10, { !self.element("motion-stretch").exists }, "the stretch never ended")
         shot("motion-26-selector-landed")
         XCTAssertTrue(element("kind-claude").isSelected)
-        XCTAssertEqual(element("new-session-start").label, "Start Claude session")
+        XCTAssertEqual(element("new-session-start").label, "Start in Sidebar v2")
     }
 
     // MARK: A new session's spark
 
-    /// New Session from the bar's "+", then Start. `inMain`: started in the Main workspace, so its row lands on screen
-    /// under "Polish empty states"; otherwise in the default place, Sidebar v2, below the fold. Main is tapped once the
-    /// sheet's rows have settled. Returns when Start was tapped: the dot sets off about a second later, once the tap
-    /// has landed and the sheet has gone (XCTest sees its probe only well after that).
+    /// The New session sheet from a tap on the bar's "+", then Start. `inMain`: started in the Main workspace (picked
+    /// in the sheet's place picker), so its row lands on screen under "Polish empty states"; otherwise where the sheet
+    /// chose, Sidebar v2 (in front), below the fold. The place's row is tapped once the sheet's rows have settled.
+    /// Returns when Start was tapped: the dot sets off about a second later, once the tap has landed and the sheet has
+    /// gone (XCTest sees its probe only well after that).
     @discardableResult
     private func startNewSession(inMain: Bool = true, settle: TimeInterval = 15) -> Date {
         let button = element("new-session")
         waitFor(button)
         waitUntil({ button.isEnabled }, "new-session stayed disabled")
         button.tap()
-        waitFor(app.buttons["New Session"])
-        app.buttons["New Session"].tap()
         waitFor(element("new-session-start"))
         if inMain {
-            // A row still rising moves under a tap: Main is picked once the rows have settled. Start needs no wait.
+            // A row still rising moves under a tap: the place's row is tapped once the rows have settled. Start needs
+            // no wait.
             waitUntil(timeout: settle, { !self.element("motion-cascade").exists }, "the sheet's rows never settled")
+            element("new-session-place").tap()
             scrollTo("place-w-main", in: app.scrollViews.firstMatch).tap()
-            waitUntil({ self.element("place-w-main").isSelected }, "Main wasn't chosen")
+            let place = element("new-session-place")
+            waitUntil({ place.exists && place.label.contains("Main") }, "Main wasn't chosen")
         }
         let start = element("new-session-start")
         let tapped = Date()

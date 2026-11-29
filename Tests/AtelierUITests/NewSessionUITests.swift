@@ -3,7 +3,10 @@ import XCTest
 
 /// A head's "+" (a window's, a workspace's, an activity's): a tap starts a Claude session there at once, on the
 /// account its place's sessions share (else the default), and opens it as the New session sheet's Start would; held,
-/// it offers the rest. A slow computer's session opens only if the person stayed on the list.
+/// it offers the rest. A slow computer's session opens only if the person stayed on the list. The bar's "+" opens the
+/// New session sheet already filled (where the person was last, else the workspace in front; the account the place's
+/// sessions share), each choice saying why, with pickers to change them and recent places to start in at once; held,
+/// it offers the menu it always had.
 @MainActor
 final class NewSessionUITests: AtelierUITestCase {
     /// A session's screen is up: its conversation, its terminal, or the moment before the computer lists it.
@@ -102,18 +105,24 @@ final class NewSessionUITests: AtelierUITestCase {
         XCTAssertFalse(created.label.contains("account"), created.label)
     }
 
-    /// More Options…, held on Review's "+": the New session sheet, Review chosen, nothing started yet.
+    /// More Options…, held on Review's "+": the New session sheet, Review chosen (its picker marks it), nothing
+    /// started yet.
     func testMoreOptionsOpensTheSheetForThatPlace() {
         openSessions()
         plus("plus-a-review").press(forDuration: 1)
         let more = app.buttons["More Options…"]
         waitFor(more)
         more.tap()
-        waitFor(element("new-session-start"))
+        let start = element("new-session-start")
+        waitFor(start)
+        XCTAssertEqual(start.label, "Start in Review")
+        XCTAssertTrue(element("kind-claude").isSelected, "the sheet isn't on a Claude session")
+        let row = element("new-session-place")
+        XCTAssertTrue(row.label.contains("Review"), row.label)
+        row.tap()
         let place = element("place-a-review")
         waitFor(place)
         XCTAssertTrue(place.isSelected, "Review isn't the chosen place")
-        XCTAssertTrue(element("kind-claude").isSelected, "the sheet isn't on a Claude session")
         XCTAssertFalse(element("session-s-new-101").exists, "something started before Start")
     }
 
@@ -222,5 +231,281 @@ final class NewSessionUITests: AtelierUITestCase {
         XCTAssertTrue(toast.label.contains("The project's folder is missing."), toast.label)
         XCTAssertFalse(aSessionShows, "a session opened")
         XCTAssertFalse(element("session-s-new-101").exists, "a session started")
+    }
+
+    // MARK: The bar's "+"
+
+    /// The bar's "+", ready for a tap.
+    private func barsPlus() -> XCUIElement {
+        let plus = element("new-session")
+        waitFor(plus)
+        waitUntil({ plus.isEnabled }, "the bar's + stayed disabled")
+        return plus
+    }
+
+    /// The New session sheet, from a tap on the bar's "+", ready to start: returns its Start.
+    @discardableResult
+    private func openTheSheet() -> XCUIElement {
+        barsPlus().tap()
+        let start = element("new-session-start")
+        waitFor(start)
+        waitUntil({ start.isEnabled }, "Start stayed disabled")
+        return start
+    }
+
+    /// The new Claude session's conversation, once the computer has started it (the sheet goes on the way).
+    private func waitForItsConversation() {
+        let title = element("conversation-title")
+        waitUntil(timeout: 10, { title.exists && title.label.contains("New session") }, "the new session didn't open")
+    }
+
+    /// A tap on the bar's "+": the sheet comes up filled, each choice saying why (a fresh phone remembers nothing, so
+    /// the workspace in front; Sidebar v2's sessions are all on Work). Start, the one more tap, starts it there.
+    func testTheBarsPlusOpensTheSheetAlreadyFilled() {
+        openSessions()
+        let start = openTheSheet()
+        let place = element("new-session-place")
+        waitFor(place)
+        XCTAssertTrue(place.label.contains("Sidebar v2") && place.label.contains("in front"), place.label)
+        let account = element("new-session-account")
+        waitFor(account)
+        XCTAssertTrue(account.label.contains("Work") && account.label.contains("like the other sessions here"),
+                      account.label)
+        XCTAssertEqual(start.label, "Start in Sidebar v2")
+        XCTAssertFalse(element("new-session-warning").exists, "Work isn't near its limit")
+        shot("24-new-session")
+        start.tap()
+        waitForItsConversation()
+        back()
+        let created = scrollTo("session-s-new-101")
+        XCTAssertTrue(created.label.contains("account Work"), created.label)
+    }
+
+    /// A session opened on the phone is where the person was last: the sheet starts there next time.
+    func testTheSheetRemembersWhereYouWere() {
+        openSessions()
+        scrollTo("session-s-limits").tap()
+        let title = element("conversation-title")
+        waitUntil(timeout: 10, { title.exists && title.label.contains("Rate limits per room") },
+                  "Rate limits per room didn't open")
+        back()
+        scrollToTop()
+        openTheSheet()
+        let place = element("new-session-place")
+        waitFor(place)
+        XCTAssertTrue(place.label.contains("relay") && place.label.contains("where you were last"), place.label)
+        XCTAssertEqual(element("new-session-start").label, "Start in relay")
+    }
+
+    /// The place's row opens its picker, a tap there chooses and comes back; the account follows the place (Main's
+    /// sessions are on the default one) until one is picked by hand, which then starts the session.
+    func testPickingAnotherPlaceAndAccount() {
+        openSessions()
+        let start = openTheSheet()
+        element("new-session-place").tap()
+        let main = element("place-w-main")
+        waitFor(main)
+        XCTAssertTrue(element("place-w-sidebar").isSelected, "the picker doesn't mark the current place")
+        shot("24e-place-picker")
+        main.tap()
+        let place = element("new-session-place")
+        waitUntil({ place.exists && place.label.contains("Main") }, "Main wasn't chosen")
+        let account = element("new-session-account")
+        XCTAssertTrue(account.label.contains("Personal") && account.label.contains("default"), account.label)
+        XCTAssertEqual(start.label, "Start in Main")
+        account.tap()
+        let work = element("account-a-work")
+        waitFor(work)
+        XCTAssertTrue(element("account-a-me").isSelected, "the picker doesn't mark the current account")
+        shot("24f-account-picker")
+        work.tap()
+        waitUntil({ account.exists && account.label.contains("Work") }, "Work wasn't chosen")
+        start.tap()
+        waitForItsConversation()
+        back()
+        let created = scrollTo("session-s-new-101")
+        XCTAssertTrue(created.label.contains("account Work"), created.label)
+    }
+
+    /// Or start in: the places of the most recently active sessions, never the one chosen; a tap on one starts there
+    /// at once, as Start would.
+    func testARecentPlaceStartsThere() {
+        openSessions()
+        openTheSheet()
+        let relay = element("new-session-recent-p-relay")
+        waitFor(relay)
+        XCTAssertTrue(element("new-session-recent-p-mobile").exists, "mobile isn't offered")
+        XCTAssertTrue(element("new-session-recent-a-review").exists, "Review isn't offered")
+        XCTAssertFalse(element("new-session-recent-w-sidebar").exists, "the chosen place is offered again")
+        relay.tap()
+        waitForItsConversation()
+        back()
+        let created = scrollTo("session-s-new-101")
+        // relay's sessions aren't all on one account: the default one, which no row names.
+        XCTAssertFalse(created.label.contains("account"), created.label)
+        let head = element("project-head-p-relay")
+        XCTAssertTrue(head.exists && head.frame.maxY < created.frame.minY, "the new session isn't under relay's head")
+        let next = element("project-head-p-mobile")
+        if next.exists { XCTAssertLessThan(created.frame.maxY, next.frame.minY, "the new session isn't in relay") }
+    }
+
+    /// While the sheet is up, sessions elsewhere finish their turn or ask (Review's, then relay's), which changes the
+    /// places the computer was active in last: the pills (a tap starts there at once) and the place hold still, never
+    /// moving under a finger. A sheet opened afterwards shows the new order.
+    func testTheSheetHoldsStillWhileTheComputerChanges() {
+        let signal = "dev.useatelier.ios.ui-tests.script.\(UUID().uuidString)"
+        openSessions(extra: ["-FakeHostScript", "states", "-FakeHostScriptDelay", "500", "-FakeHostScriptSignal", signal])
+        openTheSheet()
+        let place = element("new-session-place")
+        let pills = ["p-relay", "p-mobile", "a-review"].map { element("new-session-recent-\($0)") }
+        for pill in pills { waitFor(pill) }
+        // Once the sheet's rows have risen into place.
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        let label = place.label
+        let frames = pills.map(\.frame)
+        notify_post(signal)
+        // Review's session finishes 0.5 s after the signal, relay's asks 2 s later.
+        let until = Date().addingTimeInterval(4.5)
+        while Date() < until {
+            XCTAssertEqual(pills.map(\.frame), frames, "a pill moved under the finger")
+            XCTAssertEqual(place.label, label, "the place changed under the finger")
+            RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        }
+        app.buttons["Cancel"].tap()
+        waitUntil({ !self.element("new-session-start").exists }, "the sheet stayed")
+        // The changes did come: relay's session asks, and a new sheet puts the places active last first.
+        let limits = scrollTo("session-s-limits")
+        XCTAssertTrue(limits.label.contains("Has a question"), limits.label)
+        openTheSheet()
+        let order = ["p-relay", "a-review", "p-mobile"].map { element("new-session-recent-\($0)") }
+        for pill in order { waitFor(pill) }
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        let lefts = order.map(\.frame.minX)
+        XCTAssertEqual(lefts, lefts.sorted(), "a new sheet doesn't show the latest activity first: \(lefts)")
+    }
+
+    /// Work near its 5-hour limit: the sheet still chooses it (never a silent switch), says so, and offers the other
+    /// account in one tap.
+    func testAnAccountNearItsLimitIsOnlyWarned() {
+        openSessions(extra: ["-FakeHostWorkFiveHour", "93"])
+        openTheSheet()
+        let warning = element("new-session-warning")
+        waitFor(warning)
+        XCTAssertEqual(warning.label, "Work has used 93% of its 5-hour limit.")
+        let account = element("new-session-account")
+        XCTAssertTrue(account.label.contains("Work"), account.label)
+        let other = element("new-session-use-other")
+        XCTAssertEqual(other.label, "Use Personal")
+        shot("24g-near-limit")
+        other.tap()
+        waitUntil({ account.label.contains("Personal") }, "the other account wasn't chosen")
+        waitUntil({ !warning.exists }, "the warning stayed")
+    }
+
+    /// Terminal chosen: no account to start it on, so no account row and no warning, even with Work near its limit.
+    func testATerminalNeedsNoAccount() {
+        openSessions(extra: ["-FakeHostWorkFiveHour", "93"])
+        let start = openTheSheet()
+        let account = element("new-session-account")
+        waitFor(account)
+        waitFor(element("new-session-warning"))
+        element("kind-terminal").tap()
+        waitUntil({ !account.exists }, "a terminal offers an account")
+        XCTAssertFalse(element("new-session-warning").exists, "a terminal warns about an account")
+        XCTAssertEqual(start.label, "Open terminal in Sidebar v2")
+    }
+
+    /// One account on the computer: nothing to choose, so no account row in the sheet, and a head's "+" held names
+    /// no account under New Session and offers no New Session as….
+    func testOneAccountShowsNoAccountRow() {
+        openSessions(extra: ["-FakeHostOneAccount", "YES"])
+        // The accounts come with the usage, after the state: the control center's accounts row shows them.
+        waitFor(element("accounts-row"))
+        openTheSheet()
+        XCTAssertFalse(element("new-session-account").waitForExistence(timeout: 2), "one account has a row")
+        XCTAssertFalse(element("new-session-warning").exists)
+        app.buttons["Cancel"].tap()
+        waitUntil({ !self.element("new-session-start").exists }, "the sheet stayed")
+        plus("plus-w-sidebar").press(forDuration: 1)
+        waitFor(app.buttons["New Terminal"])
+        XCTAssertTrue(app.buttons["New Session"].exists, "New Session names an account")
+        let startAs = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'New Session as'"))
+        XCTAssertEqual(startAs.count, 0, "one account is offered as another")
+    }
+
+    /// A light theme: the sheet and its pickers wear it (dark words on a light sheet), the warning included.
+    func testTheSheetInALightTheme() {
+        openSessions(extra: ["-FakeHostTheme", "daylight", "-FakeHostWorkFiveHour", "93"])
+        openTheSheet()
+        waitFor(element("new-session-warning"))
+        // The half-height sheet covers the screen's bottom: its background is what the band reads.
+        XCTAssertGreaterThan(app.backgroundLevel(), 200, "the sheet isn't light")
+        shot("24i-new-session-daylight")
+        element("new-session-place").tap()
+        waitFor(element("place-w-main"))
+        shot("24j-place-picker-daylight")
+        // Back from the picker: its own bar, not the list's behind the sheet.
+        app.navigationBars["Start in"].buttons.firstMatch.tap()
+        element("new-session-account").tap()
+        waitFor(element("account-a-work"))
+        shot("24k-account-picker-daylight")
+    }
+
+    /// The largest text: the sheet's rows grow and wrap within the screen's width, and Start is reached by scrolling.
+    func testTheSheetAtTheLargestText() {
+        openSessions(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+                            "-FakeHostWorkFiveHour", "93"])
+        openTheSheet()
+        let window = app.windows.firstMatch.frame
+        for id in ["new-session-place", "new-session-account"] {
+            let row = element(id)
+            waitFor(row)
+            XCTAssertLessThanOrEqual(row.frame.maxX, window.maxX, "\(id) runs off the screen")
+        }
+        shot("24l-new-session-large-text")
+        element("new-session-place").tap()
+        let main = element("place-w-main")
+        waitFor(main)
+        XCTAssertLessThanOrEqual(main.frame.maxX, window.maxX, "a place runs off the screen")
+        shot("24m-place-picker-large-text")
+        // Back from the picker: its own bar, not the list's behind the sheet.
+        app.navigationBars["Start in"].buttons.firstMatch.tap()
+        let start = scrollTo("new-session-start", in: app.scrollViews.firstMatch)
+        XCTAssertLessThanOrEqual(start.frame.maxX, window.maxX, "Start runs off the screen")
+        // The other account's button goes under the warning's words: beside them it was squeezed into a circle.
+        let warning = element("new-session-warning"), other = element("new-session-use-other")
+        XCTAssertGreaterThanOrEqual(other.frame.minY, warning.frame.maxY - 1,
+                                    "Use Personal is beside the warning: \(other.frame), \(warning.frame)")
+        shot("24n-new-session-large-text-start")
+    }
+
+    /// Held, the bar's "+" offers its menu: New Terminal opens the sheet on Terminal, and a closed window picked there
+    /// opens with its terminal.
+    func testHoldingTheBarsPlusOffersTheMenu() {
+        openSessions()
+        barsPlus().press(forDuration: 1)
+        waitFor(app.buttons["New Terminal"])
+        XCTAssertTrue(app.buttons["New Session"].exists)
+        // aurora-web is the one open window with workspaces on, so the bar offers it alone.
+        XCTAssertTrue(app.buttons["New Workspace…"].exists)
+        XCTAssertFalse(app.buttons["New Workspace"].exists)
+        shot("40-plus-menu")
+        app.buttons["New Terminal"].tap()
+        let start = element("new-session-start")
+        waitFor(start)
+        // The menu chose the kind.
+        XCTAssertTrue(element("kind-terminal").isSelected)
+        element("new-session-place").tap()
+        let notes = scrollTo("project-p-notes", in: app.scrollViews.firstMatch)
+        XCTAssertTrue(notes.label.contains("opens its window"), notes.label)
+        notes.tap()
+        waitUntil({ start.exists && start.label == "Open terminal in notes" }, "notes wasn't chosen")
+        shot("24h-new-terminal-elsewhere")
+        start.tap()
+        waitFor(element("terminal"), timeout: 10)
+        waitUntil({ (self.element("terminal").value as? String)?.contains("~/notes") == true },
+                  "new terminal not shown")
+        back()
+        scrollTo("session-s-new-101")
     }
 }

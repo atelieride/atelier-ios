@@ -172,13 +172,16 @@ final class WidgetLinkUITests: XCTestCase {
         shot("63-intent-new")
     }
 
-    /// "Other…" on a widget opens `atelier://new` without a project: the app asks, in the New session sheet, and
-    /// starts nothing by itself.
+    /// "Other…" on a widget opens `atelier://new` without a project: the app asks, in the New session sheet (filled as
+    /// the bar's "+" fills it), and starts nothing by itself.
     func testNewLinkWithoutProjectOpensTheSheet() throws {
         launch()
         waitFor(element("session-s-polish"), timeout: 10)
         try follow("atelier://new?c=\(computer)&k=claude")
         waitFor(element("new-session-start"), timeout: 10)
+        let place = element("new-session-place")
+        // aurora-web's layout may come just after the sheet: its workspace in front then.
+        waitUntil({ place.exists && place.label.contains("Sidebar v2") }, "the sheet's place isn't Sidebar v2")
         XCTAssertFalse(element("terminal-title").waitForExistence(timeout: 2), "the link started a session by itself")
         shot("61c-link-new-ask")
     }
