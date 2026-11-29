@@ -100,6 +100,8 @@ struct AccountSheet: View {
             limit("7 days", id: "7d", account.sevenDay, now: now) { $0 >= 80 ? Aurora.usageTone($0) : Aurora.violetSoft }
         }
         .fixedSize(horizontal: false, vertical: true)
+        // Two rings side by side: their numbers stop growing where they would spill out of them.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .background {
             RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous)
                 .fill(Aurora.bg2)

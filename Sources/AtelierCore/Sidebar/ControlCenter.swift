@@ -72,11 +72,11 @@ public enum AccountsHeadline: Equatable, Sendable {
 }
 
 extension Account {
-    /// A window still running and used up, the soonest to reset when both are.
+    /// A window still running and used up; with both used up, the later to reset: the account is back only then.
     public func limit(now: Double) -> Window? {
         [fiveHour, sevenDay].compactMap { $0 }
             .filter { $0.resetsAt > now && $0.pct >= 100 }
-            .min { $0.resetsAt < $1.resetsAt }
+            .max { $0.resetsAt < $1.resetsAt }
     }
 
     /// How much of the 5 hours is used: 0 once the window has reset (a new one starts empty).

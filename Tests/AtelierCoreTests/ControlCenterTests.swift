@@ -75,6 +75,10 @@ struct ControlCenterTests {
                      Self.account("c", five: 100, fiveResets: Self.now + 2_280_000)]
         #expect(AccountsHeadline.of(spent, now: Self.now) == .atLimit(spent[2], resetsAt: Self.now + 2_280_000))
         #expect(spent[1].limit(now: Self.now)?.resetsAt == Self.now + 7_200_000)
+        // Both windows used up: the account is back only once both have reset.
+        let both = Self.account("d", five: 100, seven: 100, fiveResets: Self.now + 2_280_000,
+                                sevenResets: Self.now + 172_800_000)
+        #expect(both.limit(now: Self.now)?.resetsAt == Self.now + 172_800_000)
         #expect(spent[0].limit(now: Self.now) == nil)
     }
 

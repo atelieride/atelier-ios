@@ -298,6 +298,73 @@ final class AtelierUITests: AtelierUITestCase {
         waitFor(app.collectionViews["conversation-list"], timeout: 10)
     }
 
+    /// A popup whose sessions all leave (the computer moved them on) closes by itself, and its counter, now zero, turns
+    /// grey and takes no tap.
+    func testAPopupWhoseSessionsLeaveCloses() {
+        // "Snapshot tests for rows" finishes, then "Rate limits per room" asks a question: Working empties.
+        openSessions(extra: ["-FakeHostScript", "states", "-FakeHostScriptSignal", "control-states",
+                             "-FakeHostScriptDelay", "500"])
+        element("counter-working").tap()
+        waitFor(element("glance-working"))
+        XCTAssertTrue(element("glance-row-s-tests").exists)
+        notify_post("control-states")
+        waitUntil(timeout: 12, { !self.element("glance-working").exists }, "the empty popup stayed up")
+        XCTAssertEqual(element("counter-working").label, "Working, 0")
+        XCTAssertFalse(element("counter-working").isEnabled, "a zero counter still takes taps")
+    }
+
+    /// A link that opens a session while a counter's popup is up takes the popup down for good: back on the list, it
+    /// doesn't come up again by itself.
+    func testALinkClosesTheCountersPopup() throws {
+        let computer = "6F9619FF-8B86-D011-B42D-00C04FC964FF"
+        openSessions(extra: ["-FakeHostComputerID", computer])
+        element("counter-review").tap()
+        waitFor(element("glance-review"))
+        XCUIDevice.shared.system.open(try XCTUnwrap(URL(string: "atelier://open?c=\(computer)&s=s-docs")))
+        waitFor(app.collectionViews["conversation-list"], timeout: 10)
+        XCTAssertFalse(element("glance-review").exists, "the popup stayed over the session")
+        back()
+        waitFor(element("counter-review"))
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        XCTAssertFalse(element("glance-review").exists, "the popup came back by itself")
+    }
+
+    /// With every window closed on the computer, the accounts still show, under counters at zero.
+    func testAccountsShowWithNoWindowOpen() {
+        launch(paired: true, extra: ["-FakeHostNoWindows", "YES"])
+        waitFor(element("no-windows"), timeout: 10)
+        waitFor(element("accounts-row"))
+        XCTAssertEqual(element("counter-needs").label, "Need you, 0")
+        XCTAssertFalse(element("counter-needs").isEnabled)
+    }
+
+    /// At the largest text the panel stays a panel: the counters keep to their columns and the popup to the screen.
+    func testControlCenterAtTheLargestText() {
+        launch(paired: true, extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let panel = element("control-center")
+        waitFor(panel, timeout: 10)
+        waitFor(element("accounts-row"))
+        let window = app.windows.firstMatch.frame
+        XCTAssertLessThan(panel.frame.height, 300, "the panel grew: \(panel.frame)")
+        for kind in ["needs", "working", "review"] {
+            XCTAssertTrue(panel.frame.contains(element("counter-\(kind)").frame), "counter-\(kind) spills out")
+        }
+        shot("08j-control-center-xxxl")
+        element("counter-needs").tap()
+        let popup = element("glance-needs")
+        waitFor(popup)
+        // At these sizes it comes up as a sheet: read where it rests, not where it slides in from.
+        var frame = popup.frame
+        waitUntil({
+            RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+            defer { frame = popup.frame }
+            return popup.frame == frame
+        }, "the popup never came to rest")
+        shot("08k-need-you-xxxl")
+        XCTAssertLessThanOrEqual(popup.frame.maxY, window.maxY + 1, "the popup runs off the screen: \(popup.frame)")
+        XCTAssertLessThanOrEqual(popup.frame.maxX, window.maxX + 1, "the popup runs off the screen: \(popup.frame)")
+    }
+
     /// Folded, the Claude accounts take one row: each account's dot and the busiest one. A tap unfolds a usage ring
     /// per account, and the phone remembers it unfolded.
     func testAccountsUnfoldIntoRings() {
@@ -327,7 +394,9 @@ final class AtelierUITests: AtelierUITestCase {
         waitFor(element("account-sheet"))
         let five = element("account-limit-5h")
         XCTAssertTrue(five.label.contains("82 percent"), five.label)
-        XCTAssertTrue(five.label.contains("resets in 47 minutes"), five.label)
+        // Counted from the fake computer's start, rounded up: 47 minutes, or 46 once a minute has gone by.
+        XCTAssertTrue(five.label.contains("resets in 47 minutes") || five.label.contains("resets in 46 minutes"),
+                      five.label)
         XCTAssertTrue(element("account-limit-7d").label.contains("40 percent"))
         XCTAssertTrue(element("account-session-s-refactor").exists)
         XCTAssertFalse(element("account-session-s-polish").exists, "a default-account session listed under Work")
@@ -342,7 +411,8 @@ final class AtelierUITests: AtelierUITestCase {
     func testManyAccountsShowTheWorstCase() {
         openSessions(extra: ["-FakeHostManyAccounts", "YES"])
         let row = element("accounts-row")
-        XCTAssertTrue(row.label.contains("Acme at its limit, back in 38 minutes"), row.label)
+        XCTAssertTrue(row.label.contains("Acme at its limit, back in 38 minutes")
+                      || row.label.contains("Acme at its limit, back in 37 minutes"), row.label)
         row.tap()
         let ids = ["a-me", "a-work", "a-acme", "a-studio", "a-research", "a-side"]
         waitFor(element("account-tile-a-side"))

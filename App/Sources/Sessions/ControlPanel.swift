@@ -16,6 +16,7 @@ struct ControlPanel: View {
     let enter: (String) -> Void
     let openAccount: (String) -> Void
     @AppStorage(Self.accountsOpenKey) private var accountsOpen = false
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// Where the phone remembers the accounts row unfolded.
     static let accountsOpenKey = "controlPanelAccountsOpen"
 
@@ -44,12 +45,18 @@ struct ControlPanel: View {
                 .overlay(RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
                     .strokeBorder(Aurora.line, lineWidth: 1))
         }
+        // A panel of counters, not a page: past the largest standard size its text stops growing, so the three
+        // columns and the rings keep their shape.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("control-center")
-        // A popup whose last session left (answered, or seen on the computer) has nothing to show: it goes.
-        .onChange(of: glance.map { counts[$0].isEmpty } ?? false) { _, empty in
+        // A popup whose last session left (answered, or seen on the computer) has nothing to show: it goes, also when
+        // the panel comes back with one still asked for.
+        .onChange(of: glance.map { counts[$0].isEmpty } ?? false, initial: true) { _, empty in
             if empty { glance = nil }
         }
+        // Gone with the panel (the last window closed, the computer stopped): nothing to point at any more.
+        .onDisappear { glance = nil }
     }
 
     private func counter(_ kind: ControlKind) -> some View {
@@ -58,20 +65,22 @@ struct ControlPanel: View {
             .popover(isPresented: Binding(get: { glance == kind }, set: { if !$0, glance == kind { glance = nil } }),
                      arrowEdge: .top) {
                 GlancePopover(kind: kind, sessions: sessions, projects: connection.projects, answers: answers,
-                              answer: answer, open: open)
-                    // A popup by the counter on a phone too, not a sheet.
-                    .presentationCompactAdaptation(.popover)
+                              asSheet: typeSize.isAccessibilitySize, answer: answer, open: open)
+                    // A popup by the counter on a phone too; at the accessibility sizes a sheet, which has the room.
+                    .presentationCompactAdaptation(typeSize.isAccessibilitySize ? .sheet : .popover)
+                    .presentationDetents([.medium, .large])
                     .presentationBackground(Aurora.bg1)
                     .wornScheme()
             }
     }
 
-    /// The popup goes first, then the session opens: a push under a popup still leaving would start under it.
+    /// The popup goes first, then the session opens: a push under a popup still leaving would start under it. Not if
+    /// another popup came up meanwhile.
     private func open(_ id: String) {
         glance = nil
         Task {
             try? await Task.sleep(for: .milliseconds(300))
-            enter(id)
+            if glance == nil { enter(id) }
         }
     }
 }
@@ -135,12 +144,13 @@ private struct CounterButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(HeadButtonStyle())
-        .disabled(!live)
         .animation(Aurora.medium, value: count)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(kind.title), \(count)")
         .accessibilityHint(live ? "Shows them" : "")
         .accessibilityIdentifier("counter-\(kind.rawValue)")
+        // Outside the element made above: inside it, VoiceOver and the tests would still take it for enabled.
+        .disabled(!live)
     }
 }
 
@@ -150,6 +160,8 @@ private struct GlancePopover: View {
     let sessions: [Session]
     let projects: [Project]
     let answers: [String: AnswerFeedback]
+    /// Shown as a sheet (the accessibility sizes): the whole width, its rows scrolling.
+    let asSheet: Bool
     let answer: (Session, PermissionChoice) -> Void
     let open: (String) -> Void
 
@@ -166,23 +178,29 @@ private struct GlancePopover: View {
                     .padding(.vertical, 1)
                     .background(Capsule().fill(kind.tone.opacity(0.12)))
                 Spacer(minLength: 8)
-                Text(kind.order)
-                    .font(AuroraFont.ui(12.5, relativeTo: .caption))
-                    .foregroundStyle(Aurora.text4)
-                    .lineLimit(1)
+                // At the accessibility sizes there is no room beside the title: the order goes.
+                if !asSheet {
+                    Text(kind.order)
+                        .font(AuroraFont.ui(12.5, relativeTo: .caption))
+                        .foregroundStyle(Aurora.text4)
+                        .lineLimit(1)
+                }
             }
             .padding(.horizontal, 16)
             .padding(.top, 14)
             .padding(.bottom, 8)
-            // Up to four rows show whole; more scroll inside the popup.
-            if sessions.count > 4 {
+            // Up to four rows show whole; more scroll inside the popup, as a sheet's always do.
+            if asSheet {
+                ScrollView { rows }
+            } else if sessions.count > 4 {
                 ScrollView { rows }
                     .frame(height: 420)
             } else {
                 rows
             }
         }
-        .frame(width: 350)
+        .frame(width: asSheet ? nil : 350)
+        .frame(maxWidth: asSheet ? .infinity : nil, maxHeight: asSheet ? .infinity : nil, alignment: .top)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("glance-\(kind.rawValue)")
     }
@@ -192,7 +210,7 @@ private struct GlancePopover: View {
             ForEach(sessions) { session in
                 Rectangle().fill(Aurora.line).frame(height: 1)
                 GlanceRow(session: session, project: projects.first { $0.id == session.project },
-                          feedback: answers[session.id], open: { open(session.id) }) { choice in
+                          feedback: answers[session.id], stacked: asSheet, open: { open(session.id) }) { choice in
                     answer(session, choice)
                 }
             }
@@ -207,6 +225,9 @@ private struct GlanceRow: View {
     let session: Session
     let project: Project?
     let feedback: AnswerFeedback?
+    /// The accessibility sizes: the name, then its project and time, each on a line of its own (side by side they
+    /// would run past the screen's edge).
+    let stacked: Bool
     let open: () -> Void
     let answer: (PermissionChoice) -> Void
 
@@ -244,31 +265,27 @@ private struct GlanceRow: View {
                     SessionAvatar(title: session.title, color: Aurora.sessionColor(session.color), ring: ring,
                                   size: RowMetrics.avatar, quiet: true)
                     VStack(alignment: .leading, spacing: 3) {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(session.title)
-                                .font(AuroraFont.ui(15.5, .semibold, relativeTo: .body))
-                                .foregroundStyle(Aurora.text)
-                                .lineLimit(1)
-                            if let project {
+                        if stacked {
+                            title.lineLimit(3)
+                            HStack(spacing: 8) {
+                                projectName
+                                ago
+                            }
+                        } else {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                title.lineLimit(1)
                                 // Whole (a long name cut to its start), the title gives way first: squeezed by a
                                 // long title, the name would be a sliver.
-                                Text(Self.short(project.name))
-                                    .font(AuroraFont.ui(13, .medium, relativeTo: .footnote))
-                                    .foregroundStyle(Aurora.projectName(project.color, else: Aurora.text3))
-                                    .lineLimit(1)
-                                    .fixedSize()
-                            }
-                            Spacer(minLength: 6)
-                            if let last = session.lastMessageAt {
-                                AgoText(at: last)
-                                    .fixedSize()
+                                projectName.fixedSize()
+                                Spacer(minLength: 6)
+                                ago.fixedSize()
                             }
                         }
                         Text(detail)
                             .font(AuroraFont.ui(14, session.state == .waiting ? .medium : .regular,
                                                 relativeTo: .subheadline))
                             .foregroundStyle(detailColor)
-                            .lineLimit(1)
+                            .lineLimit(stacked ? 3 : 1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: "chevron.right")
@@ -294,6 +311,27 @@ private struct GlanceRow: View {
             }
         }
         .animation(Aurora.medium, value: feedback)
+    }
+
+    private var title: Text {
+        Text(session.title)
+            .font(AuroraFont.ui(15.5, .semibold, relativeTo: .body))
+            .foregroundStyle(Aurora.text)
+    }
+
+    @ViewBuilder
+    private var projectName: some View {
+        if let project {
+            Text(Self.short(project.name))
+                .font(AuroraFont.ui(13, .medium, relativeTo: .footnote))
+                .foregroundStyle(Aurora.projectName(project.color, else: Aurora.text3))
+                .lineLimit(1)
+        }
+    }
+
+    @ViewBuilder
+    private var ago: some View {
+        if let last = session.lastMessageAt { AgoText(at: last) }
     }
 
     /// A project's name as the row shows it: up to 16 characters, else its first 15 and "…".

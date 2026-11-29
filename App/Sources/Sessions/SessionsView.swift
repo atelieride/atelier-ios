@@ -360,6 +360,11 @@ struct SessionsView: View {
         // What the list presents covers the terminal beside it too: the router knows.
         .onChange(of: presenting, initial: true) { _, up in router.listCovers = up }
         .onDisappear { router.listCovers = false }
+        // A counter's popup goes when something else takes the screen: a session opened (a link, a notification), a
+        // sheet, another computer.
+        .onChange(of: router.openSessionID) { glance = nil }
+        .onChange(of: router.sheet?.id) { _, sheet in if sheet != nil { glance = nil } }
+        .onChange(of: connection.id) { glance = nil }
         // Opened or closed other than by a tap here (a notification, a close): the selection follows at once.
         .onChange(of: router.openSessionID) { _, id in
             guard id != selectionOwner else { return }
@@ -656,20 +661,15 @@ struct SessionsView: View {
                 .padding(.top, 40)
                 .listRowRise(step: Self.firstRowStep)
         } else if openProjects.isEmpty {
+            // The accounts still matter with every window closed: the panel stays, its counters at zero.
+            controlPanel
             NoWindows(computer: connection.computer.name, projects: closedProjects, running: running,
                       online: online) { openWindow($0) }
                 .frame(maxWidth: .infinity)
                 .padding(.top, 40)
                 .listRowRise(step: Self.firstRowStep)
         } else {
-            ControlPanel(connection: connection, counts: counts, glance: $glance, answers: answers) { session, choice in
-                answer(session, choice)
-            } enter: { id in
-                enter(id)
-            } openAccount: { id in
-                router.sheet = .account(id)
-            }
-            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 6, trailing: 16))
+            controlPanel
             let items = SidebarItems(connection: connection, folds: router.folds)
             ForEach(Array(items.items.enumerated()), id: \.element.id) { index, item in
                 let step = Self.firstRowStep + index
@@ -679,6 +679,17 @@ struct SessionsView: View {
                     .listRowBackground(ItemBackground(item: item, step: step))
             }
         }
+    }
+
+    private var controlPanel: some View {
+        ControlPanel(connection: connection, counts: counts, glance: $glance, answers: answers) { session, choice in
+            answer(session, choice)
+        } enter: { id in
+            enter(id)
+        } openAccount: { id in
+            router.sheet = .account(id)
+        }
+        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 6, trailing: 16))
     }
 
     /// The launch's rise: the toolbar's buttons first (0), the computer and its connection (1), the control center
