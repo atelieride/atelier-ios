@@ -618,6 +618,8 @@ struct PermissionBar: View {
     let feedback: AnswerFeedback?
     /// In the sessions list its card is one of the surfaces the launch's plates land on.
     var launchSurface = false
+    /// Before its identifiers, where the same session's bar shows twice (a counter's popup over the list).
+    var idPrefix = ""
     let answer: (PermissionChoice) -> Void
 
     // Read each time: they follow the look worn.
@@ -650,7 +652,7 @@ struct PermissionBar: View {
                     // One element that reads the message (not the icon's "Warning").
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(message)
-                    .accessibilityIdentifier("answer-error-\(session.id)")
+                    .accessibilityIdentifier("\(idPrefix)answer-error-\(session.id)")
                     .transition(.opacity)
             }
         }
@@ -704,7 +706,7 @@ struct PermissionBar: View {
                 .font(AuroraFont.ui(14, .semibold, relativeTo: .subheadline))
                 .foregroundStyle(choice == .allow ? Aurora.done : Aurora.text3)
                 .transition(.scale(scale: 0.9).combined(with: .opacity))
-                .accessibilityIdentifier("answer-status-\(session.id)")
+                .accessibilityIdentifier("\(idPrefix)answer-status-\(session.id)")
         case .failed, nil:
             if session.answerableWait != nil {
                 HStack(spacing: 8) {
@@ -712,12 +714,12 @@ struct PermissionBar: View {
                         Text("Deny")
                     }
                     .buttonStyle(SmallButtonStyle(kind: .secondary))
-                    .accessibilityIdentifier("deny-\(session.id)")
+                    .accessibilityIdentifier("\(idPrefix)deny-\(session.id)")
                     Button { answer(.allow) } label: {
                         Text("Allow")
                     }
                     .buttonStyle(SmallButtonStyle(kind: .primary))
-                    .accessibilityIdentifier("allow-\(session.id)")
+                    .accessibilityIdentifier("\(idPrefix)allow-\(session.id)")
                 }
             }
         }

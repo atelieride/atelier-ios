@@ -240,6 +240,64 @@ final class AtelierUITests: AtelierUITestCase {
         XCTAssertEqual(element("computer-name").label, "Studio Mac")
     }
 
+    // MARK: The control center
+
+    /// Under the computer's name, three counters say what waits: the Claude sessions of the open windows that need
+    /// the person (permissions, questions, errors), that work, that are done and unread. Nothing else of theirs shows
+    /// until a counter is tapped: no banner, no session listed in the panel.
+    func testCountersSayWhatWaits() {
+        openSessions()
+        let panel = element("control-center")
+        waitFor(panel)
+        XCTAssertEqual(element("counter-needs").label, "Need you, 4")
+        XCTAssertEqual(element("counter-working").label, "Working, 2")
+        XCTAssertEqual(element("counter-review").label, "To review, 2")
+        XCTAssertFalse(element("waiting-banner").exists)
+        // The panel holds the counters and the accounts row, nothing taller: no session rows inside it.
+        XCTAssertLessThan(panel.frame.height, 160, "the panel grew: \(panel.frame)")
+        XCTAssertFalse(element("glance-needs").exists)
+        shot("08b-header")
+    }
+
+    /// A tap on Need you opens its popup by the counter, the waits first: a permission is answered right there, and a
+    /// tap on a session closes the popup and opens it.
+    func testNeedYouPopupAnswersAndOpens() {
+        openSessions()
+        element("counter-needs").tap()
+        let popup = element("glance-needs")
+        waitFor(popup)
+        let rows = ["s-refactor", "s-migrate", "s-question", "s-pairing"].map { element("glance-row-\($0)") }
+        XCTAssertTrue(rows.allSatisfy(\.exists), "rows: \(rows.map(\.exists))")
+        // Waits before the error, below the counter.
+        XCTAssertLessThan(rows[2].frame.minY, rows[3].frame.minY)
+        XCTAssertGreaterThan(rows[0].frame.minY, element("counter-needs").frame.maxY)
+        shot("08e-need-you")
+        element("glance-allow-s-refactor").tap()
+        // The computer works on: the session leaves the popup, and the counter follows.
+        waitUntil({ !self.element("glance-row-s-refactor").exists }, "the answered session stayed in the popup")
+        waitUntil({ self.element("counter-needs").label == "Need you, 3" }, element("counter-needs").label)
+        element("glance-row-s-question").tap()
+        waitFor(app.collectionViews["conversation-list"], timeout: 10)
+        XCTAssertFalse(element("glance-needs").exists)
+    }
+
+    /// To review lists the sessions done and unread; a tap opens one. A tap outside closes it, opening nothing.
+    func testReviewPopupOpensASession() {
+        openSessions()
+        element("counter-review").tap()
+        waitFor(element("glance-review"))
+        XCTAssertTrue(element("glance-row-s-docs").exists)
+        XCTAssertTrue(element("glance-row-s-flaky").exists)
+        shot("08f-to-review")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+        waitUntil({ !self.element("glance-review").exists }, "the popup stayed")
+        XCTAssertFalse(app.collectionViews["conversation-list"].exists)
+        element("counter-review").tap()
+        waitFor(element("glance-review"))
+        element("glance-row-s-flaky").tap()
+        waitFor(app.collectionViews["conversation-list"], timeout: 10)
+    }
+
     func testScannerWithoutCameraOffersTheCode() {
         launch(paired: false)
         waitFor(element("welcome-scan"))
@@ -255,16 +313,13 @@ final class AtelierUITests: AtelierUITestCase {
 
     func testSessionsMirrorTheSidebar() {
         openSessions()
-        XCTAssertTrue(element("waiting-banner").exists)
         // The header: the state is the dot on the computer's icon, which VoiceOver reads after the name (the name
         // once, the state once: the words under the name while it isn't online are the icon's, not read again); the
-        // usage bars sit under the name, the account named (two are configured).
+        // control center sits under the name.
         XCTAssertEqual(element("computer-name").label, "Studio Mac")
         XCTAssertEqual(element("connection-status").label, "Online")
         XCTAssertFalse(element("connection-words").exists)
-        XCTAssertTrue(element("usage-summary").label.hasPrefix("Usage of Personal"))
-        XCTAssertTrue(element("usage-summary").label.contains("5 hours: 34 percent"))
-        shot("08b-header")
+        XCTAssertTrue(element("control-center").exists)
         XCTAssertTrue(element("project-head-p-aurora").exists)
         XCTAssertTrue(element("workspace-w-main").exists)
         // Section labels as the desktop's: the name alone, no count.

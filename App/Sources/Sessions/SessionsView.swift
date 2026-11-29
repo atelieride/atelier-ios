@@ -311,6 +311,8 @@ struct SessionsView: View {
     /// A window opened from here: the list scrolls to it once the computer lists it open.
     @State private var revealing: String?
     @State private var toast: Toast?
+    /// The control center's counter whose popup is up.
+    @State private var glance: ControlKind?
 
     private var online: Bool { connection.status == .online }
 
@@ -332,7 +334,7 @@ struct SessionsView: View {
     private var list: some View {
         List {
             Group {
-                ComputerHeader(connection: connection) { current in router.sheet = .usage(current) }
+                ComputerHeader(connection: connection)
                     .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 6, trailing: 16))
                 content
             }
@@ -608,7 +610,7 @@ struct SessionsView: View {
     /// One of the list's own sheets, alerts or confirmations is up.
     private var presenting: Bool {
         naming != nil || moving != nil || renaming != nil || closing != nil || closingWindow != nil
-            || closingPlace != nil
+            || closingPlace != nil || glance != nil
     }
 
     /// The projects whose window is open on the computer: the list shows them, as the computer does.
@@ -623,10 +625,9 @@ struct SessionsView: View {
         connection.sessions.filter { $0.project == project.id }.count
     }
 
-    /// Sessions waiting for the user in the windows the list shows.
-    private var waitingCount: Int {
-        let open = Set(openProjects.map(\.id))
-        return connection.sessions.filter { $0.state == .waiting && open.contains($0.project) }.count
+    /// The control center's counters: the Claude sessions of the windows the list shows.
+    private var counts: ControlCounts {
+        ControlCounts(sessions: connection.sessions, open: Set(openProjects.map(\.id)))
     }
 
     @ViewBuilder
@@ -650,10 +651,12 @@ struct SessionsView: View {
                 .padding(.top, 40)
                 .listRowRise(step: Self.firstRowStep)
         } else {
-            if waitingCount > 0 {
-                WaitingBanner(count: waitingCount)
-                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+            ControlPanel(connection: connection, counts: counts, glance: $glance, answers: answers) { session, choice in
+                answer(session, choice)
+            } enter: { id in
+                enter(id)
             }
+            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 6, trailing: 16))
             let items = SidebarItems(connection: connection, folds: router.folds)
             ForEach(Array(items.items.enumerated()), id: \.element.id) { index, item in
                 let step = Self.firstRowStep + index
@@ -665,9 +668,9 @@ struct SessionsView: View {
         }
     }
 
-    /// The launch's rise: the toolbar's buttons first (0), the computer and its connection (1), its usage (2), the
-    /// waiting banner (3), then the rows in order.
-    private static let firstRowStep = 4
+    /// The launch's rise: the toolbar's buttons first (0), the computer and its connection (1), the control center
+    /// (2), then the rows in order.
+    private static let firstRowStep = 3
 
     /// A row rising as the launch lands, as one: rows are flat, with no surface of their own to stay put. A Claude
     /// session raises its parts itself, over its permission card should a plate have landed there.
@@ -1231,16 +1234,15 @@ private struct ItemBackground: View {
 // MARK: Header
 
 /// The computer: its icon carries the connection's state as a dot, its name, and while it isn't online the state's
-/// words under the name; then the usage bars.
+/// words under the name.
 private struct ComputerHeader: View {
     let connection: ComputerConnection
-    let showUsage: (String?) -> Void
     @Environment(AppModel.self) private var model
     /// When the status last changed: the moment of a reconnect shows its words only once it lasts.
     @State private var since = Date()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: 12) {
                 // Only the icon and the words follow the clock (a countdown changes every second), never the name: with
                 // more than one computer it is a menu, which must not be rebuilt while open.
@@ -1275,8 +1277,6 @@ private struct ComputerHeader: View {
             }
             .accessibilityElement(children: .contain)
             .launchRise(step: 1)
-            usage
-                .launchStep(2)
         }
         .padding(.top, 4)
         .onChange(of: connection.status) { since = Date() }
@@ -1308,14 +1308,6 @@ private struct ComputerHeader: View {
             }
         } else {
             name
-        }
-    }
-
-    @ViewBuilder
-    private var usage: some View {
-        let now = Date().timeIntervalSince1970 * 1000
-        if UsageFormat.relevant(connection.accounts, now: now) != nil {
-            UsageBars(accounts: connection.accounts) { showUsage(nil) }
         }
     }
 
@@ -1392,36 +1384,6 @@ struct ConnectionPill: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("connection-status")
-    }
-}
-
-private struct WaitingBanner: View {
-    let count: Int
-
-    // Read each time: they follow the look worn.
-    private static var fill: Color { Aurora.waiting.opacity(0.08) }
-    private static var stroke: Color { Aurora.waiting.opacity(0.3) }
-    private static var look: LaunchSurfaceLook { LaunchSurfaceLook(radius: Aurora.radius, fills: [fill], stroke: stroke) }
-
-    var body: some View {
-        HStack(spacing: 10) {
-            StateDot(state: .waiting, size: 9)
-            Text(count == 1 ? "1 session is waiting for you" : "\(count) sessions are waiting for you")
-                .font(AuroraFont.ui(15, .semibold, relativeTo: .subheadline))
-                .foregroundStyle(Aurora.waiting)
-            Spacer()
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("waiting-banner")
-        // Its background beside the words for accessibility, not in them: a UI test finds the surface's probe there.
-        .launchRiseContent(surface: "waiting-banner", look: Self.look, step: 3) {
-            RoundedRectangle(cornerRadius: Aurora.radius, style: .continuous)
-                .fill(Self.fill)
-                .overlay(RoundedRectangle(cornerRadius: Aurora.radius, style: .continuous)
-                    .strokeBorder(Self.stroke, lineWidth: 1))
-        }
     }
 }
 
