@@ -233,7 +233,8 @@ private struct AccountSessionRow: View {
                             .foregroundStyle(Aurora.text)
                             .lineLimit(1)
                         if let project {
-                            Text(project.name)
+                            // Whole (a long name cut to its start): the title gives way first.
+                            Text(ProjectLabel.short(project.name))
                                 .font(AuroraFont.ui(13, .medium, relativeTo: .footnote))
                                 .foregroundStyle(Aurora.projectName(project.color, else: Aurora.text3))
                                 .lineLimit(1)

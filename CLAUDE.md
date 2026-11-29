@@ -361,3 +361,15 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
   computer's `look` (`ws-1…12`); an older computer sends eight, and the phone fills 9…12 from Aurora's.
 - On iOS 26 a `confirmationDialog` is a popover that points at the view it is attached to: attach it to the row it
   asks about (`CloseDialog` in SessionsView), never to the list or the screen, or it points at the list's middle.
+- Debug-only switches for the control center's tests (`LaunchOptions`): `-FakeHostManyAccounts YES` (six accounts, one
+  at its 5-hour limit), `-FakeHostNoWindows YES` (every window closed), `-AccountsUnfolded YES|NO` (how the accounts
+  row starts, spelled apart from its key `controlPanelAccountsOpen`, which an argument of that name would shadow). The
+  phone remembers the row across launches on the shared simulators, and a row left unfolded moves the list for the
+  next test: `launch(accountsUnfolded:)` starts it folded unless a test says otherwise (nil keeps what was left).
+- `.disabled` inside an element made by `.accessibilityElement(children: .ignore)` doesn't reach it: VoiceOver and
+  XCUITest read it as enabled. Put `.disabled` after the accessibility modifiers (`CounterButton`).
+- The state cue tests wait for the cue on the row they watch (`cuesPlaying(on:)` in `MotionUITests`), never for every
+  cue probe: in slowed motion a session that starts waiting on screen breathes for many seconds (17.6 s at
+  `-MotionScale 4`), and a list that grows a little brings one on screen.
+- Settings › What's New shows the six newest builds (`WhatsNew.maxShown`): a UI test checks how many and which is
+  open, never an older build by number, which newer notes push out.

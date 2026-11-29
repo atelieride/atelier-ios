@@ -52,22 +52,27 @@ public struct ControlCounts: Equatable, Sendable {
     private static func when(_ session: Session) -> Double { session.lastMessageAt ?? session.createdAt }
 }
 
-/// What the folded accounts row says: an account at one of its limits (the soonest back), else the one that used the
-/// most of its 5 hours. Nothing when no account has a window still running.
+/// One of an account's two usage windows.
+public enum UsageWindow: Sendable {
+    case fiveHour, sevenDay
+}
+
+/// What the folded accounts row says: an account at one of its limits (the soonest back), else the one closest to a
+/// limit, its 5 hours or its week, whichever is used the more. Nothing when no account has a window still running.
 public enum AccountsHeadline: Equatable, Sendable {
     case atLimit(Account, resetsAt: Double)
-    /// `pct`: its 5 hours used, 0 once that window has reset.
-    case busiest(Account, pct: Double)
+    /// `pct`: how much of `window` is used (the 5 hours count 0 once their window has reset).
+    case busiest(Account, pct: Double, window: UsageWindow)
 
     public static func of(_ accounts: [Account], now: Double) -> AccountsHeadline? {
         let live = accounts.filter { $0.hasUsage(at: now) }
         let spent = live.compactMap { account in account.limit(now: now).map { (account, $0.resetsAt) } }
         if let first = spent.min(by: { $0.1 < $1.1 }) { return .atLimit(first.0, resetsAt: first.1) }
-        let used = live.map { ($0, $0.fiveHourUsed(now: now)) }
-        guard let top = used.max(by: { $0.1 < $1.1 }) else { return nil }
+        let closest = live.map { account in (account, account.closestLimit(now: now)) }
+        guard let top = closest.max(by: { $0.1.pct < $1.1.pct }) else { return nil }
         // `max` keeps the last of equals: the first listed wins a tie, as on the computer.
-        let first = used.first { $0.1 == top.1 } ?? top
-        return .busiest(first.0, pct: first.1)
+        let first = closest.first { $0.1.pct == top.1.pct } ?? top
+        return .busiest(first.0, pct: first.1.pct, window: first.1.window)
     }
 }
 
@@ -83,6 +88,21 @@ extension Account {
     public func fiveHourUsed(now: Double) -> Double {
         guard let window = fiveHour, window.resetsAt > now else { return 0 }
         return window.pct
+    }
+
+    /// The window nearer its limit, the 5 hours on a tie (they come back sooner).
+    public func closestLimit(now: Double) -> (pct: Double, window: UsageWindow) {
+        let five = fiveHourUsed(now: now)
+        guard let week = sevenDay, week.resetsAt > now, week.pct > five else { return (five, .fiveHour) }
+        return (week.pct, .sevenDay)
+    }
+}
+
+/// A project's name in a narrow row, beside a title that gives way first.
+public enum ProjectLabel {
+    /// Up to 16 characters, else its first 15 and "…".
+    public static func short(_ name: String) -> String {
+        name.count > 16 ? name.prefix(15) + "…" : name
     }
 }
 
@@ -100,6 +120,8 @@ public enum ResetClock {
             return "tomorrow at \(clock)"
         }
         let weekday = weekdays[((parts.weekday ?? 1) - 1) % 7]
-        return "\(weekday) at \(clock)"
+        // A week from now falls on today's weekday: said plainly, it would read as today.
+        let sameWeekday = calendar.component(.weekday, from: now) == parts.weekday
+        return "\(sameWeekday ? "next " : "")\(weekday) at \(clock)"
     }
 }

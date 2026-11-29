@@ -12,9 +12,13 @@ struct ControlPanel: View {
     /// The counter whose popup is up: the list knows it is covered.
     @Binding var glance: ControlKind?
     let answers: [String: AnswerFeedback]
+    /// Where the list ends on screen, in the window: with the counters' bottom, the room a popup has under them.
+    let listBottom: CGFloat
     let answer: (Session, PermissionChoice) -> Void
     let enter: (String) -> Void
     let openAccount: (String) -> Void
+    /// The counters' bottom edge, in the window.
+    @State private var countersBottom: CGFloat = 0
     @AppStorage(Self.accountsOpenKey) private var accountsOpen = false
     @Environment(\.dynamicTypeSize) private var typeSize
     /// Where the phone remembers the accounts row unfolded.
@@ -35,6 +39,7 @@ struct ControlPanel: View {
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { countersBottom = $0 }
             AccountsSection(accounts: connection.accounts, open: $accountsOpen, openAccount: openAccount)
         }
         .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
@@ -65,13 +70,19 @@ struct ControlPanel: View {
             .popover(isPresented: Binding(get: { glance == kind }, set: { if !$0, glance == kind { glance = nil } }),
                      arrowEdge: .top) {
                 GlancePopover(kind: kind, sessions: sessions, projects: connection.projects, answers: answers,
-                              asSheet: typeSize.isAccessibilitySize, answer: answer, open: open)
+                              asSheet: typeSize.isAccessibilitySize, rowsRoom: rowsRoom, answer: answer, open: open)
                     // A popup by the counter on a phone too; at the accessibility sizes a sheet, which has the room.
                     .presentationCompactAdaptation(typeSize.isAccessibilitySize ? .sheet : .popover)
                     .presentationDetents([.medium, .large])
                     .presentationBackground(Aurora.bg1)
                     .wornScheme()
             }
+    }
+
+    /// The height a popup's rows may take: the screen below the counters, less the popup's arrow, title and margins.
+    /// Never under three rows' worth, should the list not be measured yet.
+    private var rowsRoom: CGFloat {
+        max(listBottom - countersBottom - 76, 200)
     }
 
     /// The popup goes first, then the session opens: a push under a popup still leaving would start under it. Not if
@@ -162,8 +173,17 @@ private struct GlancePopover: View {
     let answers: [String: AnswerFeedback]
     /// Shown as a sheet (the accessibility sizes): the whole width, its rows scrolling.
     let asSheet: Bool
+    /// The height its rows may take on this screen; taller, they scroll.
+    let rowsRoom: CGFloat
     let answer: (Session, PermissionChoice) -> Void
     let open: (String) -> Void
+    /// The rows' height as laid out; until then, `estimatedHeight`.
+    @State private var rowsHeight: CGFloat?
+
+    /// A row, plus a permission's buttons under it: the popup's first height, before the rows are measured.
+    private var estimatedHeight: CGFloat {
+        sessions.reduce(0) { $0 + 63 + ($1.answerableWait != nil ? 60 : 0) }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -189,14 +209,16 @@ private struct GlancePopover: View {
             .padding(.horizontal, 16)
             .padding(.top, 14)
             .padding(.bottom, 8)
-            // Up to four rows show whole; more scroll inside the popup, as a sheet's always do.
+            // The rows show whole while they fit in the screen below the counter; taller (many, or a small phone),
+            // they scroll inside the popup, as a sheet's always do.
             if asSheet {
                 ScrollView { rows }
-            } else if sessions.count > 4 {
-                ScrollView { rows }
-                    .frame(height: 420)
             } else {
-                rows
+                ScrollView {
+                    rows.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowsHeight = $0 }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: min(rowsHeight ?? estimatedHeight, rowsRoom))
             }
         }
         .frame(width: asSheet ? nil : 350)
@@ -322,7 +344,7 @@ private struct GlanceRow: View {
     @ViewBuilder
     private var projectName: some View {
         if let project {
-            Text(Self.short(project.name))
+            Text(ProjectLabel.short(project.name))
                 .font(AuroraFont.ui(13, .medium, relativeTo: .footnote))
                 .foregroundStyle(Aurora.projectName(project.color, else: Aurora.text3))
                 .lineLimit(1)
@@ -332,11 +354,6 @@ private struct GlanceRow: View {
     @ViewBuilder
     private var ago: some View {
         if let last = session.lastMessageAt { AgoText(at: last) }
-    }
-
-    /// A project's name as the row shows it: up to 16 characters, else its first 15 and "…".
-    static func short(_ name: String) -> String {
-        name.count > 16 ? name.prefix(15) + "…" : name
     }
 
     private var accessibilityLabel: String {
@@ -356,6 +373,7 @@ private struct AccountsSection: View {
     let accounts: [Account]
     @Binding var open: Bool
     let openAccount: (String) -> Void
+    @Environment(\.motionReduced) private var reduced
 
     var body: some View {
         // Every 30 s (the times to reset count in minutes), and as each window resets.
@@ -367,7 +385,7 @@ private struct AccountsSection: View {
                     header(headline, now: now)
                     if open {
                         tiles(now: now)
-                            .transition(.opacity.combined(with: .move(edge: .top)))
+                            .transition(reduced ? .opacity : .opacity.combined(with: .move(edge: .top)))
                     }
                 }
             }
@@ -425,7 +443,8 @@ private struct AccountsSection: View {
             }
             .foregroundStyle(Aurora.textError)
             .lineLimit(1)
-        case .busiest(let account, let pct):
+            .layoutPriority(1)
+        case .busiest(let account, let pct, let window):
             if open, let updated = accounts.compactMap(\.updatedAt).max() {
                 Text("Updated " + AgoText.text(updated, now: Date(timeIntervalSince1970: now / 1000)))
                     .font(AuroraFont.ui(12.5, relativeTo: .caption))
@@ -442,7 +461,15 @@ private struct AccountsSection: View {
                         .font(AuroraFont.mono(13, .medium, relativeTo: .footnote))
                         .foregroundStyle(pct >= 80 ? Aurora.usageTone(pct) : Aurora.text)
                         .fixedSize()
+                    // The week is the closer limit: said, since the ring would otherwise read as the 5 hours.
+                    if window == .sevenDay {
+                        Text("week")
+                            .font(AuroraFont.ui(12, .medium, relativeTo: .caption))
+                            .foregroundStyle(Aurora.text4)
+                            .fixedSize()
+                    }
                 }
+                .layoutPriority(1)
             }
         }
     }
@@ -451,8 +478,8 @@ private struct AccountsSection: View {
         switch headline {
         case .atLimit(let account, let resetsAt):
             "\(account.name) at its limit, back in \(UsageFormat.untilReset(resetsAt, now: now, spoken: true))"
-        case .busiest(let account, let pct):
-            "\(account.name) at \(Int(pct.rounded())) percent of 5 hours"
+        case .busiest(let account, let pct, let window):
+            "\(account.name) at \(Int(pct.rounded())) percent of \(window == .fiveHour ? "5 hours" : "7 days")"
         }
     }
 
@@ -619,6 +646,9 @@ private struct AccountTile: View {
 
     private var accessibilityLabel: String {
         var parts = [account.name + (account.isDefault ? ", default" : "")]
+        if let limit {
+            parts.append("at its limit, back in " + UsageFormat.untilReset(limit.resetsAt, now: now, spoken: true))
+        }
         if let five {
             parts.append("5 hours: \(Int(five.pct.rounded())) percent, resets in "
                          + UsageFormat.untilReset(five.resetsAt, now: now, spoken: true))

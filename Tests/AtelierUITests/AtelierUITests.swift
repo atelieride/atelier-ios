@@ -268,9 +268,11 @@ final class AtelierUITests: AtelierUITestCase {
         waitFor(popup)
         let rows = ["s-refactor", "s-migrate", "s-question", "s-pairing"].map { element("glance-row-\($0)") }
         XCTAssertTrue(rows.allSatisfy(\.exists), "rows: \(rows.map(\.exists))")
-        // Waits before the error, below the counter.
+        // Waits before the error, below the counter; with the room this phone has, all of them in sight, none hidden
+        // in the popup's scroll.
         XCTAssertLessThan(rows[2].frame.minY, rows[3].frame.minY)
         XCTAssertGreaterThan(rows[0].frame.minY, element("counter-needs").frame.maxY)
+        XCTAssertLessThanOrEqual(rows[3].frame.maxY, popup.frame.maxY + 1, "the last row is cut: \(rows[3].frame)")
         shot("08e-need-you")
         element("glance-allow-s-refactor").tap()
         // The computer works on: the session leaves the popup, and the counter follows.
@@ -417,6 +419,9 @@ final class AtelierUITests: AtelierUITestCase {
         let ids = ["a-me", "a-work", "a-acme", "a-studio", "a-research", "a-side"]
         waitFor(element("account-tile-a-side"))
         XCTAssertTrue(ids.allSatisfy { self.element("account-tile-\($0)").exists })
+        // VoiceOver says which one is spent, and when it comes back.
+        let acme = element("account-tile-a-acme").label
+        XCTAssertTrue(acme.contains("at its limit, back in"), acme)
         // Three to a row.
         XCTAssertEqual(element("account-tile-a-studio").frame.minX, element("account-tile-a-me").frame.minX, accuracy: 1)
         XCTAssertGreaterThan(element("account-tile-a-studio").frame.minY, element("account-tile-a-me").frame.maxY)

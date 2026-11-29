@@ -64,10 +64,13 @@ struct ControlCenterTests {
                 sevenDay: seven.map { Account.Window(pct: $0, resetsAt: sevenResets) })
     }
 
-    @Test("the headline is an account at its limit, else the busiest five hours")
+    @Test("the headline is an account at its limit, else the one closest to a limit, its week counted too")
     func headline() {
-        let calm = [Self.account("a", five: 34, seven: 90), Self.account("b", five: 82)]
-        #expect(AccountsHeadline.of(calm, now: Self.now) == .busiest(calm[1], pct: 82))
+        let calm = [Self.account("a", five: 34, seven: 70), Self.account("b", five: 82)]
+        #expect(AccountsHeadline.of(calm, now: Self.now) == .busiest(calm[1], pct: 82, window: .fiveHour))
+        // A week nearly used up counts as much as five hours: it is the closer limit here.
+        let week = [Self.account("a", five: 34, seven: 95), Self.account("b", five: 82)]
+        #expect(AccountsHeadline.of(week, now: Self.now) == .busiest(week[0], pct: 95, window: .sevenDay))
 
         // A week at its limit counts as much as five hours at theirs; the soonest back comes first.
         let spent = [Self.account("a", five: 62),
@@ -96,6 +99,15 @@ struct ControlCenterTests {
         #expect(ResetClock.text(at(0, 16, 40), now: now, calendar: calendar) == "at 16:40")
         #expect(ResetClock.text(at(1, 9, 5), now: now, calendar: calendar) == "tomorrow at 09:05")
         #expect(ResetClock.text(at(3, 9, 0), now: now, calendar: calendar) == "Sunday at 09:00")
+        // A week from now falls on today's weekday: "next", so it doesn't read as today.
+        #expect(ResetClock.text(at(7, 9, 0), now: now, calendar: calendar) == "next Thursday at 09:00")
+    }
+
+    @Test("a project's name in a narrow row: whole up to 16 characters, else cut with an ellipsis")
+    func shortProjectName() {
+        #expect(ProjectLabel.short("aurora-web") == "aurora-web")
+        #expect(ProjectLabel.short("sixteen-chars-ok") == "sixteen-chars-ok")
+        #expect(ProjectLabel.short("a-very-long-project-name") == "a-very-long-pro…")
     }
 
     @Test("no headline when no account has a live window")
@@ -104,8 +116,8 @@ struct ControlCenterTests {
         #expect(AccountsHeadline.of(gone, now: Self.now) == nil)
         #expect(gone[0].limit(now: Self.now) == nil)
         #expect(AccountsHeadline.of([], now: Self.now) == nil)
-        // Only the week still running: the busiest is the one with five hours to show, else the week.
+        // Only the week still running (the five hours reset, so a new window starts empty): the week is the closer.
         let weekOnly = [Self.account("a", five: 90, seven: 30, fiveResets: Self.now - 1)]
-        #expect(AccountsHeadline.of(weekOnly, now: Self.now) == .busiest(weekOnly[0], pct: 0))
+        #expect(AccountsHeadline.of(weekOnly, now: Self.now) == .busiest(weekOnly[0], pct: 30, window: .sevenDay))
     }
 }

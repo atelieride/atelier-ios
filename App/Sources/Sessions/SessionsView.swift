@@ -324,6 +324,8 @@ struct SessionsView: View {
     @State private var toast: Toast?
     /// The control center's counter whose popup is up.
     @State private var glance: ControlKind?
+    /// Where the list ends on screen, in the window: the room a counter's popup has below it.
+    @State private var listBottom: CGFloat = 0
 
     private var online: Bool { connection.status == .online }
 
@@ -354,7 +356,10 @@ struct SessionsView: View {
         }
         .listStyle(.plain)
         // Its visible part, below the bar: where a new session's dot may land.
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { spark?.list = $0 }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            spark?.list = frame
+            listBottom = frame.maxY
+        }
         .overlay { if isSplit { SelectionGlideOverlay(glide: glide) } }
         .onAppear { selectionOwner = router.openSessionID }
         // What the list presents covers the terminal beside it too: the router knows.
@@ -682,7 +687,8 @@ struct SessionsView: View {
     }
 
     private var controlPanel: some View {
-        ControlPanel(connection: connection, counts: counts, glance: $glance, answers: answers) { session, choice in
+        ControlPanel(connection: connection, counts: counts, glance: $glance, answers: answers,
+                     listBottom: listBottom) { session, choice in
             answer(session, choice)
         } enter: { id in
             enter(id)

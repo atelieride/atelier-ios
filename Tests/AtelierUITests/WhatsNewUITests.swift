@@ -32,13 +32,13 @@ final class WhatsNewUITests: AtelierUITestCase {
         // About is the last section: the lazy list lays its rows out only once they come near.
         scrollTo("settings-whats-new", in: list).tap()
         waitFor(element("whats-new-page"))
-        // The page shows every build up to the app's own: the newest section of the shipped notes, whichever it is,
-        // comes first and open; 222 is folded under it once a newer build has notes.
+        // The page shows the six newest builds of the shipped notes, whichever they are: the newest first and open,
+        // the others folded under it. (Pinning a build here broke once newer notes pushed it out of the six.)
         let builds = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH %@", "whats-new-build-"))
         XCTAssertEqual(builds.firstMatch.value as? String, "Open")
-        waitFor(element("whats-new-build-222"))
-        waitFor(element("whats-new-build-214"))
+        waitUntil({ builds.count == 6 }, "the page shows \(builds.count) builds, not the six newest")
+        XCTAssertEqual(builds.element(boundBy: 5).value as? String, "Folded")
         shot("whats-new-settings")
     }
 }
