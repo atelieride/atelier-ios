@@ -8,6 +8,15 @@ commit count of HEAD).
 Each change is a bullet, `**what**` first. A change whose computer side isn't in an Atelier release yet starts with
 `[Atelier > <the last release without it>]`: the app marks it until the computer runs a newer Atelier.
 
+## 245
+
+- **The accounts row counts the week too**: folded, it names the account closest to a limit, whether its 5 hours or
+  its week, and says "week" when it is the week.
+- **Popups fit the screen**: a counter's popup shows all its sessions when there is room, and scrolls on a small
+  phone instead of running off the screen.
+- **Small touches**: an account at its limit says so to VoiceOver, a reset a week away reads "next Thursday", and
+  under Reduce Motion the accounts' rings fade in without sliding.
+
 ## 243
 
 - **A control center on the home**: under the computer's name, three counters say how many sessions need you, are
