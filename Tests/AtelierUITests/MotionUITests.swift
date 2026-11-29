@@ -600,13 +600,21 @@ final class MotionUITests: AtelierUITestCase {
         launchList(scale: scale, extra: ["-ForceSplit", "YES"] + extra)
         waitFor(element("split-placeholder"))
         let polish = element("session-s-polish")
+        let dev = element("session-s-dev")
         let list = app.collectionViews.firstMatch
         // From near the list's bottom, so the drag ends inside it; held at the end, so the list stops there.
         let grip = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.92))
-        let lift = element("open-settings").frame.maxY + 16 - polish.frame.minY
-        grip.press(forDuration: 0.05, thenDragTo: grip.withOffset(CGVector(dx: 0, dy: lift)), withVelocity: .slow,
-                   thenHoldForDuration: 0.4)
-        let dev = element("session-s-dev")
+        let top = element("open-settings").frame.maxY + 16
+        // The list can take only part of a drag: on a loaded Mac it may stand still as the finger sets off and follow
+        // only the rest, leaving "dev server" below the edge. While that row isn't on screen, drag again for what is
+        // left, measured from where the list is now.
+        for _ in 0..<3 {
+            if dev.exists && dev.isHittable { break }
+            let lift = top - polish.frame.minY
+            if lift >= 0 { break }
+            grip.press(forDuration: 0.05, thenDragTo: grip.withOffset(CGVector(dx: 0, dy: lift)), withVelocity: .slow,
+                       thenHoldForDuration: 0.4)
+        }
         waitUntil({ polish.isHittable && dev.isHittable }, "the two rows aren't both on screen")
         return (polish, dev)
     }

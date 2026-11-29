@@ -120,9 +120,10 @@ Pairing by account was set aside for later; QR and typed code first (decided wit
   after a minute in the background; a privacy cover hides content in the app switcher. No terminal content in logs.
 - Screens: Welcome (Scan QR / Enter code) → Pairing (waiting for "Allow" on the computer) → Sessions (projects with
   their color, sessions with state dot and label, waiting ones stand out; computer name and connection state on
-  top; "+" for New session: project + Claude or Terminal) → Terminal (SwiftTerm full screen, Aurora colors, JetBrains
-  Mono, accessory bar Esc · Tab · Ctrl · arrows · ⇧⏎ · paste; "Fit to iPhone" when another view owns the size) →
-  Settings (paired computers and Unpair, app lock, about; Debug builds: relay override).
+  top; the bar's "+" opens the New session sheet already filled, a window's, workspace's or activity's own "+" starts
+  a Claude session there at once) → Terminal (SwiftTerm full screen, Aurora colors, JetBrains Mono, accessory bar
+  Esc · Tab · Ctrl · arrows · ⇧⏎ · paste; "Fit to iPhone" when another view owns the size) → Settings (paired
+  computers and Unpair, app lock, about; Debug builds: relay override).
 - Default relay: Release `https://relay.useatelier.dev`; Debug `http://localhost:8787`. ATS exceptions for local
   networking only in Debug.
 - Tests: unit tests for Noise (cacophony + interop vectors), code derivation, framing and message coding; UI tests
@@ -157,8 +158,9 @@ about sessions, arranged as the desktop arranges it, plus push notifications, be
   account, Plan/Bypass, subagents, ports, the pull request and its checks, cost, "28m ago"; and on top the 5-hour and
   7-day limits of each Claude account with the time to reset.
 - **Actions**: Allow / Deny a permission straight from the row (acted on only while that same request is still
-  pending), Resume and Dismiss, Rename, Close (confirmed on the phone), New session inside a workspace or activity with
-  a choice of account.
+  pending), Resume and Dismiss, Rename, Close (confirmed on the phone), New session inside a workspace or activity:
+  its "+" starts one at once on the account its sessions share (else the default), held it offers another account, a
+  terminal or the sheet.
 - **Push notifications** with the app closed: a session waiting, finished, stopped with an error. The phone rings
   **only while the user is away from the Mac** (the Mac idle for 2 minutes or its screen locked); Settings › iPhone in
   Atelier chooses the events (all three on by default; "finished" honours Atelier's "only after working for") and can
@@ -299,13 +301,13 @@ open on the Mac, and nothing could be folded, closed or opened.
   It reads as a level above its workspaces, whose heads keep their place and glyph, and it wears no dot of its own:
   on the list, dots are states. A window with no color gets the band in `--text-4`.
 - **Off the list, a project is its name in its color**, 60 % of the way to it (no band carries the color there), and
-  nothing beside it: a session's header, the New session sheet's projects, the answer and move sheets, a new or
-  renamed workspace's or activity's sheet. Dots are for states only, everywhere. A project with no color (project
-  colors off on the Mac) keeps the tone of the line it is on, never louder than it.
+  nothing beside it: a session's header, the New session sheet's places (only a window glyph, in that tone), the
+  answer and move sheets, a new or renamed workspace's or activity's sheet. Dots are for states only, everywhere. A
+  project with no color (project colors off on the Mac) keeps the tone of the line it is on, never louder than it.
 - **Swipe left to close** a window, a workspace or an activity, confirmed on the phone with the choices the Mac gives:
   a window with work going on keeps it running or stops it; a workspace's or an activity's rows move (to the workspace
   above, or the activity's workspace) or stop, Claude sessions under Resume. The last workspace stays.
-- **+ › Open Window** lists the windows the Mac knows but hasn't open (its recent projects, and closed ones still
+- **+ held › Open Window** lists the windows the Mac knows but hasn't open (its recent projects, and closed ones still
   running something, with how many); choosing one opens it on the Mac. A session started on the phone in a closed
   project opens its window there too.
 
@@ -630,3 +632,33 @@ Asked by the product owner: a session could look idle in its conversation while 
   monitors, tasks, then the wake-ups; each row says what it is (its command in the code font), how it runs (waiting on
   its shell, past 30 min, a watcher, a server and its ports) and for how long, or a wake-up's next time. View only: no
   output, no stopping from the phone. With an older Atelier the pill shows the counts and isn't a button.
+
+## v1.11: a quick new session
+
+Asked by the product owner: starting a session meant three lists in the New session sheet (project, place, account)
+and four to six taps, with a weak preselection (spec: `docs/superpowers/specs/2026-11-29-quick-new-session-design.md`).
+
+### Decisions
+
+- No protocol change: `create` already takes the project, kind, place and account.
+- **A head's "+"** (a window, workspace or activity) starts a Claude session there at once; a window with workspaces
+  starts in its workspace in front. The "+" spins until the computer answers, a second tap meanwhile starts nothing,
+  and the session opens with its spark only if the person stayed, as from the sheet; a refusal is a toast with the
+  computer's words. Held, it offers New Session (with the account a tap uses), New Session as each other account, New
+  Terminal, More Options… (the sheet for that place), then New Workspace… or New Activity….
+- **The bar's "+"** opens the sheet already filled; held, it keeps its menu (New Session, New Terminal, New
+  Workspace…, Open Window). The sheet shows the place and the account as two rows, each saying why it was chosen and
+  opening its picker inside the sheet; then Start ("Start in <place>"), and up to three other recent places as pills
+  that start at once.
+- **The place**: one given (a link, More Options…) wins; then where the person was last, if it still exists in an
+  open window; then the first open window and its workspace in front. Once shown it holds still while the sheet is
+  open: a session elsewhere answering never moves a pill under a tap.
+- **The account**: the one every Claude session of that place shares, when it isn't the default ("like the other
+  sessions here"); else the default. One picked by hand stays when the place changes. Places are read as the sidebar
+  arranges them, Atelier's Activities switch included.
+- **Near the limit** (90% or more of the chosen account's 5 hours, another account under 90%): an amber line with
+  "Use <other>". The account never changes by itself.
+- **Where the person was last** is this phone's own memory, the last 8 places per computer, kept like the list's
+  folds: each session opened on the phone, and each one started from it once the computer created it. It is written
+  only when it changes: a write as each session opened delayed taps during the split's selection glide.
+- UI tests: `-FakeHostWorkFiveHour <pct>`, `-FakeHostOneAccount YES`, `-FakeHostRefusesCreate YES`.
