@@ -8,6 +8,14 @@ commit count of HEAD).
 Each change is a bullet, `**what**` first. A change whose computer side isn't in an Atelier release yet starts with
 `[Atelier > <the last release without it>]`: the app marks it until the computer runs a newer Atelier.
 
+## 243
+
+- **A control center on the home**: under the computer's name, three counters say how many sessions need you, are
+  working, or wait to be reviewed. A tap opens them by the counter: answer a permission right there, or tap a session
+  to open it. It takes the place of the "waiting for you" banner.
+- **Every Claude account at a glance**: the accounts fold into one row that names the one closest to its limits. Open
+  it for a usage ring per account; a ring shows that account's limits, when they reset and the sessions running on it.
+
 ## 236
 
 - **Closing asks beside the row**: the question that confirms closing a session or a terminal now points at its row,
