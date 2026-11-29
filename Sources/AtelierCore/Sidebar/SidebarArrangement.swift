@@ -223,9 +223,14 @@ public enum SidebarArrangement {
             shownActivities.filter { $0.parent == workspace }
         }
 
+        /// A place as the sidebar shows it: itself, its workspace when activities are hidden, nil when it doesn't exist.
+        func shownPlace(_ id: String) -> String? {
+            Self.resolve(id, shown: shown, parents: parents)
+        }
+
         /// The group a row is in: its place when that place exists, otherwise the place in front.
         func home(of id: String) -> String {
-            members[id].flatMap { Self.resolve($0, shown: shown, parents: parents) } ?? active
+            members[id].flatMap(shownPlace) ?? active
         }
     }
 
