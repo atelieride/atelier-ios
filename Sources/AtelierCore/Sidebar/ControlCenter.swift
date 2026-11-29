@@ -85,3 +85,21 @@ extension Account {
         return window.pct
     }
 }
+
+/// When a limit resets, by the clock: "at 16:40" today, "tomorrow at 09:05", then the weekday ("Sunday at 09:00").
+/// English words and a 24-hour clock, as the rows' wake-up times.
+public enum ResetClock {
+    private static let weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+
+    public static func text(_ resetsAt: Double, now: Date, calendar: Calendar = .current) -> String {
+        let date = Date(timeIntervalSince1970: resetsAt / 1000)
+        let parts = calendar.dateComponents([.hour, .minute, .weekday], from: date)
+        let clock = String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+        if calendar.isDate(date, inSameDayAs: now) { return "at \(clock)" }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(date, inSameDayAs: tomorrow) {
+            return "tomorrow at \(clock)"
+        }
+        let weekday = weekdays[((parts.weekday ?? 1) - 1) % 7]
+        return "\(weekday) at \(clock)"
+    }
+}

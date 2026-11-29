@@ -62,6 +62,17 @@ struct SessionsStack: View {
                     if let connection = model.selectedConnection {
                         AccountsUsageSheet(accounts: connection.accounts, current: current)
                     }
+                case .account(let id):
+                    if let connection = model.selectedConnection {
+                        AccountSheet(connection: connection, accountID: id) { session in
+                            router.sheet = nil
+                            Task {
+                                // Let the sheet go before showing the session.
+                                try? await Task.sleep(for: .milliseconds(350))
+                                router.openSession(session)
+                            }
+                        }
+                    }
                 case .sessionUsage(let session):
                     if let connection = model.selectedConnection {
                         SessionUsageSheet(connection: connection, shown: session)
@@ -655,6 +666,8 @@ struct SessionsView: View {
                 answer(session, choice)
             } enter: { id in
                 enter(id)
+            } openAccount: { id in
+                router.sheet = .account(id)
             }
             .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 6, trailing: 16))
             let items = SidebarItems(connection: connection, folds: router.folds)

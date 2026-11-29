@@ -78,6 +78,22 @@ struct ControlCenterTests {
         #expect(spent[0].limit(now: Self.now) == nil)
     }
 
+    @Test("a reset's clock time: today's alone, then tomorrow, then the weekday, in English and 24 hours")
+    func resetClock() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "Europe/Rome"))
+        // Thursday 2026-11-26, 10:00 in Rome.
+        let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 11, day: 26, hour: 10)))
+        func at(_ days: Int, _ hour: Int, _ minute: Int) -> Double {
+            let day = calendar.date(byAdding: .day, value: days, to: now)!
+            let date = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day)!
+            return date.timeIntervalSince1970 * 1000
+        }
+        #expect(ResetClock.text(at(0, 16, 40), now: now, calendar: calendar) == "at 16:40")
+        #expect(ResetClock.text(at(1, 9, 5), now: now, calendar: calendar) == "tomorrow at 09:05")
+        #expect(ResetClock.text(at(3, 9, 0), now: now, calendar: calendar) == "Sunday at 09:00")
+    }
+
     @Test("no headline when no account has a live window")
     func noHeadline() {
         let gone = [Self.account("a", five: 100, seven: 50, fiveResets: Self.now - 1, sevenResets: Self.now - 1)]

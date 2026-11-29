@@ -42,6 +42,8 @@ public final class FakeHost {
         public var fullScreenClaude = false
         /// A wake-up and an account's limits fall due seconds after the start (`FakeWorld`'s `dueSoon`).
         public var dueSoon = false
+        /// Six Claude accounts, one at its 5-hour limit (`FakeWorld`'s `manyAccounts`).
+        public var manyAccounts = false
         /// The "Mac"'s switches: Workspaces in every project, Activities inside workspaces. Only it turns them on.
         public var workspacesEverywhere = false
         public var activities = true
@@ -205,7 +207,7 @@ public final class FakeHost {
         self.name = name
         self.options = options
         let now = Date().timeIntervalSince1970 * 1000
-        let world = FakeWorld(now: now, dueSoon: options.dueSoon)
+        let world = FakeWorld(now: now, dueSoon: options.dueSoon, manyAccounts: options.manyAccounts)
         projects = options.projectColors ? world.projects : world.projects.map { project in
             var colorless = project
             colorless.color = nil

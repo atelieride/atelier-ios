@@ -21,6 +21,7 @@ import UIKit
 ///   -FakeHostFullScreenClaude YES   the fake Claude sessions draw as Claude Code's full-screen renderer, which tracks
 ///                               the mouse (scrolling it by the wheel)
 ///   -FakeHostDueSoon YES        a session's wake-up and the Personal account's limits fall due 12 s after launch
+///   -FakeHostManyAccounts YES   six Claude accounts, one at its 5-hour limit
 ///   -FakeHostWorkspacesEverywhere YES   the fake computer has Workspaces in every project on
 ///   -FakeHostActivitiesOff YES  the fake computer has Activities inside workspaces off
 ///   -FakeHostProjectColorsOff YES   the fake computer has project colors off: every project comes without one
@@ -103,6 +104,7 @@ struct LaunchOptions {
     var fakeHostUnreachable = false
     var fakeHostFullScreenClaude = false
     var fakeHostDueSoon = false
+    var fakeHostManyAccounts = false
     var fakeHostWorkspacesEverywhere = false
     var fakeHostActivitiesOff = false
     var fakeHostProjectColorsOff = false
@@ -186,6 +188,7 @@ struct LaunchOptions {
         options.fakeHostUnreachable = defaults.bool(forKey: "FakeHostUnreachable")
         options.fakeHostFullScreenClaude = defaults.bool(forKey: "FakeHostFullScreenClaude")
         options.fakeHostDueSoon = defaults.bool(forKey: "FakeHostDueSoon")
+        options.fakeHostManyAccounts = defaults.bool(forKey: "FakeHostManyAccounts")
         options.fakeHostWorkspacesEverywhere = defaults.bool(forKey: "FakeHostWorkspacesEverywhere")
         options.fakeHostActivitiesOff = defaults.bool(forKey: "FakeHostActivitiesOff")
         options.fakeHostProjectColorsOff = defaults.bool(forKey: "FakeHostProjectColorsOff")
@@ -339,6 +342,7 @@ enum AppServices {
         hostOptions.unreachable = options.fakeHostUnreachable
         hostOptions.fullScreenClaude = options.fakeHostFullScreenClaude
         hostOptions.dueSoon = options.fakeHostDueSoon
+        hostOptions.manyAccounts = options.fakeHostManyAccounts
         hostOptions.workspacesEverywhere = options.fakeHostWorkspacesEverywhere
         hostOptions.activities = !options.fakeHostActivitiesOff
         hostOptions.projectColors = !options.fakeHostProjectColorsOff

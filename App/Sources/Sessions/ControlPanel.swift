@@ -4,7 +4,8 @@ import SwiftUI
 /// The home's control center, under the computer's name: three counters (the Claude sessions that need the person,
 /// that work, that are done and unread), then the Claude accounts folded into one row. Nothing of the sessions shows
 /// by itself: a tap on a counter opens a popup by it with its sessions, where a permission is answered and a tap
-/// opens a session. A counter at zero stays grey and takes no tap.
+/// opens a session. A counter at zero stays grey and takes no tap. The accounts row unfolds into a usage ring per
+/// account (the phone remembers which way it was left); a ring opens that account's details.
 struct ControlPanel: View {
     let connection: ComputerConnection
     let counts: ControlCounts
@@ -13,6 +14,8 @@ struct ControlPanel: View {
     let answers: [String: AnswerFeedback]
     let answer: (Session, PermissionChoice) -> Void
     let enter: (String) -> Void
+    let openAccount: (String) -> Void
+    @AppStorage("controlPanelAccountsOpen") private var accountsOpen = false
 
     private static let radius = Aurora.radiusLarge
     // Read each time: it follows the look worn.
@@ -29,6 +32,7 @@ struct ControlPanel: View {
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
+            AccountsSection(accounts: connection.accounts, open: $accountsOpen, openAccount: openAccount)
         }
         .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
         // As the launch lands, the panel's content rises over its background, which stays put if a plate landed on it.
@@ -301,5 +305,298 @@ private struct GlanceRow: View {
         parts.append(detail)
         if let last = session.lastMessageAt { parts.append(AgoText.text(last, now: Date())) }
         return parts.joined(separator: ", ")
+    }
+}
+
+// MARK: Claude accounts
+
+/// The Claude accounts under the counters: folded, one row with each account's dot and the headline (one at its
+/// limit, else the busiest 5 hours); unfolded, a usage ring per account. Gone while no account has a limit running.
+private struct AccountsSection: View {
+    let accounts: [Account]
+    @Binding var open: Bool
+    let openAccount: (String) -> Void
+
+    var body: some View {
+        // Every 30 s (the times to reset count in minutes), and as each window resets.
+        TimelineView(MomentsSchedule(moments: accounts.flatMap(\.resets), every: 30)) { context in
+            let now = context.date.timeIntervalSince1970 * 1000
+            if let headline = AccountsHeadline.of(accounts, now: now) {
+                VStack(spacing: 0) {
+                    Rectangle().fill(Aurora.lineSoft).frame(height: 1)
+                    header(headline, now: now)
+                    if open {
+                        tiles(now: now)
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
+                }
+            }
+        }
+    }
+
+    private func header(_ headline: AccountsHeadline, now: Double) -> some View {
+        Button {
+            withAnimation(Aurora.slow) { open.toggle() }
+        } label: {
+            HStack(spacing: 10) {
+                Text("Claude accounts")
+                    .font(AuroraFont.ui(14, .semibold, relativeTo: .subheadline))
+                    .foregroundStyle(Aurora.text2)
+                    .lineLimit(1)
+                if open {
+                    Text("\(accounts.count)")
+                        .font(AuroraFont.mono(11.5, .medium, relativeTo: .caption))
+                        .foregroundStyle(Aurora.text3)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(Aurora.bg3))
+                } else {
+                    AccountDots(accounts: accounts)
+                }
+                Spacer(minLength: 8)
+                summary(headline, now: now)
+                Image(systemName: open ? "chevron.up" : "chevron.down")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Aurora.text4)
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 46)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(HeadButtonStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Claude accounts. " + Self.spoken(headline, now: now))
+        .accessibilityValue(open ? "unfolded" : "folded")
+        .accessibilityHint(open ? "Hides each account's usage" : "Shows each account's usage")
+        .accessibilityIdentifier("accounts-row")
+    }
+
+    /// The right of the row: the worst case. Unfolded with nobody at a limit, when the computer last read them.
+    @ViewBuilder
+    private func summary(_ headline: AccountsHeadline, now: Double) -> some View {
+        switch headline {
+        case .atLimit(let account, let resetsAt):
+            HStack(spacing: 6) {
+                Circle().fill(Aurora.error).frame(width: 6, height: 6)
+                Text("\(account.name) at limit · ")
+                    .font(AuroraFont.ui(13, .semibold, relativeTo: .footnote))
+                + Text(UsageFormat.untilReset(resetsAt, now: now))
+                    .font(AuroraFont.mono(12.5, .medium, relativeTo: .footnote))
+            }
+            .foregroundStyle(Aurora.textError)
+            .lineLimit(1)
+        case .busiest(let account, let pct):
+            if open, let updated = accounts.compactMap(\.updatedAt).max() {
+                Text("Updated " + AgoText.text(updated, now: Date(timeIntervalSince1970: now / 1000)))
+                    .font(AuroraFont.ui(12.5, relativeTo: .caption))
+                    .foregroundStyle(Aurora.text4)
+                    .lineLimit(1)
+            } else if !open {
+                HStack(spacing: 7) {
+                    ProgressRing(pct: pct, tint: UsageTone.ring(pct), size: 16, lineWidth: 2.4)
+                    Text(account.name)
+                        .font(AuroraFont.ui(13.5, .medium, relativeTo: .footnote))
+                        .foregroundStyle(Aurora.text3)
+                        .lineLimit(1)
+                    Text("\(Int(pct.rounded()))%")
+                        .font(AuroraFont.mono(13, .medium, relativeTo: .footnote))
+                        .foregroundStyle(pct >= 80 ? Aurora.usageTone(pct) : Aurora.text)
+                        .fixedSize()
+                }
+            }
+        }
+    }
+
+    static func spoken(_ headline: AccountsHeadline, now: Double) -> String {
+        switch headline {
+        case .atLimit(let account, let resetsAt):
+            "\(account.name) at its limit, back in \(UsageFormat.untilReset(resetsAt, now: now, spoken: true))"
+        case .busiest(let account, let pct):
+            "\(account.name) at \(Int(pct.rounded())) percent of 5 hours"
+        }
+    }
+
+    /// Up to three accounts: large rings, one column each. More: small rings, three to a row.
+    private func tiles(now: Double) -> some View {
+        let large = accounts.count <= 3
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: min(max(accounts.count, 1), 3))
+        return LazyVGrid(columns: columns, spacing: 8) {
+            ForEach(accounts) { account in
+                AccountTile(account: account, now: now, large: large) { openAccount(account.id) }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 12)
+    }
+}
+
+/// The ring's tint: the brand while there is headroom, then amber from 80%, rose from 95%.
+enum UsageTone {
+    static func ring(_ pct: Double) -> Color {
+        pct >= 80 ? Aurora.usageTone(pct) : Aurora.brand
+    }
+}
+
+/// Each account's dot, overlapping, in its person color: who the accounts are, folded.
+private struct AccountDots: View {
+    let accounts: [Account]
+
+    var body: some View {
+        HStack(spacing: -2) {
+            ForEach(accounts.prefix(6)) { account in
+                Circle()
+                    .fill(Aurora.personColor(account.color))
+                    .frame(width: 8, height: 8)
+                    .background(Circle().fill(Aurora.bg2).padding(-2))
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// One account unfolded: its 5 hours as a ring, its name, then (large) the 5 hours' reset and the week as a bar, or
+/// (small) the week, or the reset when it is near or at its limit. Tinted amber near the limit, rose at it.
+private struct AccountTile: View {
+    let account: Account
+    let now: Double
+    let large: Bool
+    let open: () -> Void
+
+    private var live: Bool { account.hasUsage(at: now) }
+    private var five: Account.Window? { account.fiveHour.flatMap { $0.resetsAt > now ? $0 : nil } }
+    private var week: Account.Window? { account.sevenDay.flatMap { $0.resetsAt > now ? $0 : nil } }
+    private var limit: Account.Window? { account.limit(now: now) }
+    /// 5 hours used: 0 once its window reset while the week runs; unknown with nothing running.
+    private var pct: Double? { live ? account.fiveHourUsed(now: now) : nil }
+
+    private var tint: Color? {
+        if limit != nil { return Aurora.error }
+        if let pct, pct >= 80 { return Aurora.waiting }
+        return nil
+    }
+
+    var body: some View {
+        Button(action: open) {
+            VStack(spacing: large ? 7 : 6) {
+                ring
+                HStack(spacing: 6) {
+                    Circle().fill(Aurora.personColor(account.color)).frame(width: 7, height: 7)
+                    Text(account.name)
+                        .font(AuroraFont.ui(large ? 14 : 13, .semibold, relativeTo: .footnote))
+                        .foregroundStyle(Aurora.text)
+                        .lineLimit(1)
+                }
+                if large {
+                    resetLine
+                    weekBar
+                } else if limit != nil || tint != nil {
+                    resetLine
+                } else {
+                    Text(week.map { "7d \(Int($0.pct.rounded()))%" } ?? "7d —")
+                        .font(AuroraFont.mono(11, relativeTo: .caption2))
+                        .foregroundStyle(Aurora.text4)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 8)
+            .padding(.vertical, large ? 12 : 10)
+            .background {
+                RoundedRectangle(cornerRadius: Aurora.radiusCard, style: .continuous)
+                    .fill(tint.map { $0.opacity(0.06) } ?? Aurora.bg3.opacity(0.45))
+                    .overlay(RoundedRectangle(cornerRadius: Aurora.radiusCard, style: .continuous)
+                        .strokeBorder(tint.map { $0.opacity(0.3) } ?? Aurora.lineSoft, lineWidth: 1))
+            }
+            .contentShape(RoundedRectangle(cornerRadius: Aurora.radiusCard, style: .continuous))
+        }
+        .buttonStyle(HeadButtonStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityHint("Shows its limits and sessions")
+        .accessibilityIdentifier("account-tile-\(account.id)")
+    }
+
+    private var ring: some View {
+        let size: CGFloat = large ? 60 : 44
+        return ZStack {
+            ProgressRing(pct: pct, tint: limit != nil ? Aurora.error : UsageTone.ring(pct ?? 0), size: size,
+                         lineWidth: large ? 5 : 4)
+            VStack(spacing: 1) {
+                Text(pct.map { "\(Int($0.rounded()))" + (large ? "%" : "") } ?? "—")
+                    .font(AuroraFont.mono(large ? 15 : 12, .medium, relativeTo: .footnote))
+                    .foregroundStyle(tint ?? Aurora.text)
+                if large {
+                    Text("5h")
+                        .font(AuroraFont.ui(10, .semibold, relativeTo: .caption2))
+                        .foregroundStyle(Aurora.text4)
+                }
+            }
+        }
+        .frame(width: size, height: size)
+    }
+
+    /// When the 5 hours come back: rose "back in" at the limit, amber near it.
+    @ViewBuilder
+    private var resetLine: some View {
+        if let limit {
+            Text("back in " + UsageFormat.untilReset(limit.resetsAt, now: now))
+                .font(AuroraFont.mono(11.5, .medium, relativeTo: .caption2))
+                .foregroundStyle(Aurora.textError)
+                .lineLimit(1)
+        } else if let five {
+            Label(UsageFormat.untilReset(five.resetsAt, now: now), systemImage: "arrow.clockwise")
+                .labelStyle(TightLabel())
+                .font(AuroraFont.mono(11.5, relativeTo: .caption2))
+                .foregroundStyle(tint ?? Aurora.text4)
+                .lineLimit(1)
+        } else {
+            Text(" ").font(AuroraFont.mono(11.5, relativeTo: .caption2))
+        }
+    }
+
+    private var weekBar: some View {
+        HStack(spacing: 6) {
+            Text("7d")
+                .font(AuroraFont.ui(11, .semibold, relativeTo: .caption2))
+                .foregroundStyle(Aurora.text4)
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Aurora.bg3)
+                    if let week {
+                        Capsule()
+                            .fill(week.pct >= 80 ? Aurora.usageTone(week.pct) : Aurora.violetSoft)
+                            .frame(width: max(proxy.size.width * min(week.pct, 100) / 100, 4))
+                    }
+                }
+            }
+            .frame(height: 4)
+            Text(week.map { "\(Int($0.pct.rounded()))%" } ?? "—")
+                .font(AuroraFont.mono(11, relativeTo: .caption2))
+                .foregroundStyle(Aurora.text3)
+                .fixedSize()
+        }
+        .padding(.horizontal, 4)
+    }
+
+    private var accessibilityLabel: String {
+        var parts = [account.name + (account.isDefault ? ", default" : "")]
+        if let five {
+            parts.append("5 hours: \(Int(five.pct.rounded())) percent, resets in "
+                         + UsageFormat.untilReset(five.resetsAt, now: now, spoken: true))
+        }
+        if let week {
+            parts.append("7 days: \(Int(week.pct.rounded())) percent")
+        }
+        if !live { parts.append("no limits known yet") }
+        return parts.joined(separator: ". ")
+    }
+}
+
+/// An icon and its text close together, the icon small.
+private struct TightLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 3) {
+            configuration.icon.imageScale(.small)
+            configuration.title
+        }
     }
 }

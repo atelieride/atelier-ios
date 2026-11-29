@@ -28,8 +28,9 @@ struct FakeWorld {
     let noPlainYes: Set<String>
 
     /// `dueSoon`: s-tests' wake-up and the Personal account's limits fall due 12 seconds from `now`, to see them leave
-    /// the screen while nothing else changes.
-    init(now: Double, dueSoon: Bool = false) {
+    /// the screen while nothing else changes. `manyAccounts`: four more Claude accounts after Personal and Work, one
+    /// of them (Acme) at its 5-hour limit, back in 38 minutes.
+    init(now: Double, dueSoon: Bool = false, manyAccounts: Bool = false) {
         let minute = 60_000.0
         let hour = 60 * minute
         let due = dueSoon ? now + 12_000 : nil
@@ -139,7 +140,20 @@ struct FakeWorld {
             Account(id: "a-work", name: "Work", color: 5,
                     fiveHour: Account.Window(pct: 82, resetsAt: now + 47 * minute),
                     sevenDay: Account.Window(pct: 40, resetsAt: now + 120 * hour), updatedAt: now - 2 * minute),
-        ]
+        ] + (manyAccounts ? [
+            Account(id: "a-acme", name: "Acme", color: 3,
+                    fiveHour: Account.Window(pct: 100, resetsAt: now + 38 * minute),
+                    sevenDay: Account.Window(pct: 71, resetsAt: now + 50 * hour), updatedAt: now - minute),
+            Account(id: "a-studio", name: "Studio", color: 4,
+                    fiveHour: Account.Window(pct: 23, resetsAt: now + 4 * hour),
+                    sevenDay: Account.Window(pct: 9, resetsAt: now + 140 * hour), updatedAt: now - minute),
+            Account(id: "a-research", name: "Research", color: 6,
+                    fiveHour: Account.Window(pct: 5, resetsAt: now + 4 * hour + 30 * minute),
+                    sevenDay: Account.Window(pct: 3, resetsAt: now + 100 * hour), updatedAt: now - minute),
+            Account(id: "a-side", name: "Side project", color: 7,
+                    fiveHour: Account.Window(pct: 41, resetsAt: now + 3 * hour),
+                    sevenDay: Account.Window(pct: 20, resetsAt: now + 90 * hour), updatedAt: now - minute),
+        ] : [])
     }
 }
 #endif

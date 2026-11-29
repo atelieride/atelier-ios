@@ -298,6 +298,81 @@ final class AtelierUITests: AtelierUITestCase {
         waitFor(app.collectionViews["conversation-list"], timeout: 10)
     }
 
+    /// The accounts row starts folded on the shared simulator, whatever an earlier test left (the phone remembers).
+    private func foldAccounts() {
+        let row = element("accounts-row")
+        waitFor(row)
+        if row.value as? String == "unfolded" {
+            row.tap()
+            waitUntil({ row.value as? String == "folded" }, "the accounts row didn't fold")
+        }
+    }
+
+    /// Folded, the Claude accounts take one row: each account's dot and the busiest one. A tap unfolds a usage ring
+    /// per account, and the phone remembers it unfolded.
+    func testAccountsUnfoldIntoRings() {
+        openSessions()
+        foldAccounts()
+        let row = element("accounts-row")
+        XCTAssertTrue(row.label.contains("Work at 82 percent of 5 hours"), row.label)
+        XCTAssertFalse(element("account-tile-a-work").exists)
+        row.tap()
+        waitFor(element("account-tile-a-work"))
+        XCTAssertTrue(element("account-tile-a-me").exists)
+        XCTAssertTrue(element("account-tile-a-me").label.contains("5 hours: 34 percent"), element("account-tile-a-me").label)
+        XCTAssertEqual(row.value as? String, "unfolded")
+        shot("08g-accounts")
+        app.terminate()
+        openSessions()
+        waitFor(element("account-tile-a-work"))
+        foldAccounts()
+        XCTAssertFalse(element("account-tile-a-work").exists)
+    }
+
+    /// An account's tile opens its details: both limits and when they reset, then the sessions on it, each opening.
+    func testAccountSheetShowsLimitsAndSessions() {
+        openSessions()
+        foldAccounts()
+        element("accounts-row").tap()
+        element("account-tile-a-work").tap()
+        waitFor(element("account-sheet"))
+        let five = element("account-limit-5h")
+        XCTAssertTrue(five.label.contains("82 percent"), five.label)
+        XCTAssertTrue(five.label.contains("resets in 47 minutes"), five.label)
+        XCTAssertTrue(element("account-limit-7d").label.contains("40 percent"))
+        XCTAssertTrue(element("account-session-s-refactor").exists)
+        XCTAssertFalse(element("account-session-s-polish").exists, "a default-account session listed under Work")
+        shot("08h-account")
+        element("account-session-s-limits").tap()
+        waitFor(app.collectionViews["conversation-list"], timeout: 10)
+        XCTAssertFalse(element("account-sheet").exists)
+        foldAccountsAfterLeaving()
+    }
+
+    /// Back on the list, the row folded again for the tests after this one.
+    private func foldAccountsAfterLeaving() {
+        back()
+        foldAccounts()
+    }
+
+    /// With more than three accounts the rings shrink, three to a row, and the row names the worst case: an account
+    /// at its limit, in rose, with when it comes back.
+    func testManyAccountsShowTheWorstCase() {
+        openSessions(extra: ["-FakeHostManyAccounts", "YES"])
+        foldAccounts()
+        let row = element("accounts-row")
+        XCTAssertTrue(row.label.contains("Acme at its limit, back in 38 minutes"), row.label)
+        row.tap()
+        let ids = ["a-me", "a-work", "a-acme", "a-studio", "a-research", "a-side"]
+        waitFor(element("account-tile-a-side"))
+        XCTAssertTrue(ids.allSatisfy { self.element("account-tile-\($0)").exists })
+        // Three to a row.
+        XCTAssertEqual(element("account-tile-a-studio").frame.minX, element("account-tile-a-me").frame.minX, accuracy: 1)
+        XCTAssertGreaterThan(element("account-tile-a-studio").frame.minY, element("account-tile-a-me").frame.maxY)
+        shot("08i-many-accounts")
+        foldAccounts()
+    }
+
     func testScannerWithoutCameraOffersTheCode() {
         launch(paired: false)
         waitFor(element("welcome-scan"))

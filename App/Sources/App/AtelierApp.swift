@@ -249,6 +249,8 @@ final class Router {
         case settings
         /// Every account's limits; the account the screen shows is marked.
         case usage(String?)
+        /// One Claude account's limits and sessions (its ring in the control center), by id.
+        case account(String)
         /// One session's context and its account's limits (the ring beside ··· in its conversation), as it was shown.
         case sessionUsage(Session)
         /// What runs in one session's background, item by item (its background pill), as it was shown.
@@ -263,6 +265,7 @@ final class Router {
             case .newSession: "new-session"
             case .settings: "settings"
             case .usage: "usage"
+            case .account(let id): "account-\(id)"
             case .sessionUsage(let session): "session-usage-\(session.id)"
             case .background(let session): "background-\(session.id)"
             case .answer(let request): "answer-\(request.id)"
