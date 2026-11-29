@@ -30,6 +30,9 @@ struct AtelierApp: App {
         PhotoPicks.fixtures = options.fakePhotoPicks
         ComposerTextView.exposesPlaceholder = options.exposeMotion
         WhatsNewSeen.buildOverride = options.whatsNewBuild
+        if let unfolded = options.accountsUnfolded {
+            UserDefaults.standard.set(unfolded, forKey: ControlPanel.accountsOpenKey)
+        }
         #if DEBUG
         // The gallery draws without a model: it wears the fake "Mac"'s theme itself.
         if options.widgetGallery, let theme = options.fakeHostTheme {

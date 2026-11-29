@@ -15,7 +15,9 @@ struct ControlPanel: View {
     let answer: (Session, PermissionChoice) -> Void
     let enter: (String) -> Void
     let openAccount: (String) -> Void
-    @AppStorage("controlPanelAccountsOpen") private var accountsOpen = false
+    @AppStorage(Self.accountsOpenKey) private var accountsOpen = false
+    /// Where the phone remembers the accounts row unfolded.
+    static let accountsOpenKey = "controlPanelAccountsOpen"
 
     private static let radius = Aurora.radiusLarge
     // Read each time: it follows the look worn.

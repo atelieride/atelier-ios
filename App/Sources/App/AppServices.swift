@@ -22,6 +22,9 @@ import UIKit
 ///                               the mouse (scrolling it by the wheel)
 ///   -FakeHostDueSoon YES        a session's wake-up and the Personal account's limits fall due 12 s after launch
 ///   -FakeHostManyAccounts YES   six Claude accounts, one at its 5-hour limit
+///   -AccountsUnfolded YES|NO    the control center's accounts row starts unfolded or folded, whatever the phone
+///                               remembered (spelled apart from the setting's key: an argument under that name would
+///                               shadow every write the row makes)
 ///   -FakeHostWorkspacesEverywhere YES   the fake computer has Workspaces in every project on
 ///   -FakeHostActivitiesOff YES  the fake computer has Activities inside workspaces off
 ///   -FakeHostProjectColorsOff YES   the fake computer has project colors off: every project comes without one
@@ -105,6 +108,7 @@ struct LaunchOptions {
     var fakeHostFullScreenClaude = false
     var fakeHostDueSoon = false
     var fakeHostManyAccounts = false
+    var accountsUnfolded: Bool?
     var fakeHostWorkspacesEverywhere = false
     var fakeHostActivitiesOff = false
     var fakeHostProjectColorsOff = false
@@ -189,6 +193,9 @@ struct LaunchOptions {
         options.fakeHostFullScreenClaude = defaults.bool(forKey: "FakeHostFullScreenClaude")
         options.fakeHostDueSoon = defaults.bool(forKey: "FakeHostDueSoon")
         options.fakeHostManyAccounts = defaults.bool(forKey: "FakeHostManyAccounts")
+        if defaults.object(forKey: "AccountsUnfolded") != nil {
+            options.accountsUnfolded = defaults.bool(forKey: "AccountsUnfolded")
+        }
         options.fakeHostWorkspacesEverywhere = defaults.bool(forKey: "FakeHostWorkspacesEverywhere")
         options.fakeHostActivitiesOff = defaults.bool(forKey: "FakeHostActivitiesOff")
         options.fakeHostProjectColorsOff = defaults.bool(forKey: "FakeHostProjectColorsOff")

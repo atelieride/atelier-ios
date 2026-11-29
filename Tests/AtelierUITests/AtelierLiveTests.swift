@@ -118,8 +118,8 @@ final class AtelierLiveTests: XCTestCase {
         XCTAssertTrue(element("deny-\(current.claude)").exists, "no Deny on the waiting row")
         XCTAssertTrue(scrollTo("session-\(current.terminal)").label.hasPrefix("Terminal "))
         scrollToTop()
-        waitUntil(timeout: 30, { self.element("usage-summary").exists && self.element("usage-summary").label.contains("42 percent") },
-                  "no usage: \(element("usage-summary").exists ? element("usage-summary").label : "none")")
+        waitUntil(timeout: 30, { self.element("accounts-row").exists && self.element("accounts-row").label.contains("42 percent") },
+                  "no usage: \(element("accounts-row").exists ? element("accounts-row").label : "none")")
         // Atelier wears Daylight there: the phone dresses like it.
         waitUntil(timeout: 30, { self.app.backgroundLevel() > 200 }, "the phone isn't in the computer's Daylight")
         shot("phone-4-sidebar")

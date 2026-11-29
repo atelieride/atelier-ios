@@ -298,22 +298,12 @@ final class AtelierUITests: AtelierUITestCase {
         waitFor(app.collectionViews["conversation-list"], timeout: 10)
     }
 
-    /// The accounts row starts folded on the shared simulator, whatever an earlier test left (the phone remembers).
-    private func foldAccounts() {
-        let row = element("accounts-row")
-        waitFor(row)
-        if row.value as? String == "unfolded" {
-            row.tap()
-            waitUntil({ row.value as? String == "folded" }, "the accounts row didn't fold")
-        }
-    }
-
     /// Folded, the Claude accounts take one row: each account's dot and the busiest one. A tap unfolds a usage ring
     /// per account, and the phone remembers it unfolded.
     func testAccountsUnfoldIntoRings() {
         openSessions()
-        foldAccounts()
         let row = element("accounts-row")
+        XCTAssertEqual(row.value as? String, "folded")
         XCTAssertTrue(row.label.contains("Work at 82 percent of 5 hours"), row.label)
         XCTAssertFalse(element("account-tile-a-work").exists)
         row.tap()
@@ -323,17 +313,16 @@ final class AtelierUITests: AtelierUITestCase {
         XCTAssertEqual(row.value as? String, "unfolded")
         shot("08g-accounts")
         app.terminate()
-        openSessions()
+        openSessions(accountsUnfolded: nil)
         waitFor(element("account-tile-a-work"))
-        foldAccounts()
-        XCTAssertFalse(element("account-tile-a-work").exists)
+        row.tap()
+        waitUntil({ !self.element("account-tile-a-work").exists }, "the accounts row didn't fold")
+        XCTAssertEqual(row.value as? String, "folded")
     }
 
     /// An account's tile opens its details: both limits and when they reset, then the sessions on it, each opening.
     func testAccountSheetShowsLimitsAndSessions() {
-        openSessions()
-        foldAccounts()
-        element("accounts-row").tap()
+        openSessions(accountsUnfolded: true)
         element("account-tile-a-work").tap()
         waitFor(element("account-sheet"))
         let five = element("account-limit-5h")
@@ -346,20 +335,12 @@ final class AtelierUITests: AtelierUITestCase {
         element("account-session-s-limits").tap()
         waitFor(app.collectionViews["conversation-list"], timeout: 10)
         XCTAssertFalse(element("account-sheet").exists)
-        foldAccountsAfterLeaving()
-    }
-
-    /// Back on the list, the row folded again for the tests after this one.
-    private func foldAccountsAfterLeaving() {
-        back()
-        foldAccounts()
     }
 
     /// With more than three accounts the rings shrink, three to a row, and the row names the worst case: an account
     /// at its limit, in rose, with when it comes back.
     func testManyAccountsShowTheWorstCase() {
         openSessions(extra: ["-FakeHostManyAccounts", "YES"])
-        foldAccounts()
         let row = element("accounts-row")
         XCTAssertTrue(row.label.contains("Acme at its limit, back in 38 minutes"), row.label)
         row.tap()
@@ -370,7 +351,6 @@ final class AtelierUITests: AtelierUITestCase {
         XCTAssertEqual(element("account-tile-a-studio").frame.minX, element("account-tile-a-me").frame.minX, accuracy: 1)
         XCTAssertGreaterThan(element("account-tile-a-studio").frame.minY, element("account-tile-a-me").frame.maxY)
         shot("08i-many-accounts")
-        foldAccounts()
     }
 
     func testScannerWithoutCameraOffersTheCode() {
@@ -806,24 +786,28 @@ final class AtelierUITests: AtelierUITestCase {
     }
 
     /// A wake-up's time and an account's limits that fall due while nothing else changes (the computer asleep, say)
-    /// leave the screen on their own: the row stops showing a time that has passed, the usage card moves on to the
-    /// account that still has limits running.
+    /// leave the screen on their own: the row stops showing a time that has passed, the account's ring lets its
+    /// limits go.
     func testWhatFallsDueLeavesTheScreen() {
-        openSessions(extra: ["-FakeHostDueSoon", "YES"])
-        XCTAssertTrue(element("usage-summary").label.hasPrefix("Usage of Personal"))
+        openSessions(accountsUnfolded: true, extra: ["-FakeHostDueSoon", "YES"])
+        let personal = element("account-tile-a-me")
+        waitFor(personal)
+        XCTAssertTrue(personal.label.contains("5 hours: 34 percent"), personal.label)
         let tests = scrollTo("session-s-tests")
         XCTAssertTrue(tests.label.contains("wakes at "))
         waitUntil(timeout: 25, { !tests.label.contains("wakes at ") }, "the passed wake-up time is still shown")
         XCTAssertTrue(tests.label.contains("a wake-up set"))
         scrollToTop()
-        waitUntil(timeout: 4, { self.element("usage-summary").label.hasPrefix("Usage of Work") },
-                  "the usage card kept the expired account: \(element("usage-summary").label)")
+        waitUntil(timeout: 4, { personal.label.contains("no limits known yet") },
+                  "the ring kept the expired limits: \(personal.label)")
+        XCTAssertTrue(element("accounts-row").label.contains("Work at 82 percent"), element("accounts-row").label)
         shot("08d-usage-moved-on")
     }
 
-    func testUsageOfEveryAccount() {
+    /// A widget's usage link opens every account's limits.
+    func testUsageOfEveryAccount() throws {
         openSessions()
-        element("usage-summary").tap()
+        app.open(try XCTUnwrap(URL(string: "atelier://usage")))
         waitFor(element("usage-sheet"))
         XCTAssertTrue(app.staticTexts["Personal"].exists)
         XCTAssertTrue(app.staticTexts["Work"].exists)
@@ -3035,7 +3019,7 @@ final class AtelierUITests: AtelierUITestCase {
         let settings = element("open-settings").frame
         let plus = element("new-session").frame
         // The header's pill: its frame is its own (a row's spans the list's cell).
-        let row = element("usage-summary").frame
+        let row = element("control-center").frame
         if hasActionRail {
             XCTAssertGreaterThan(settings.minX, row.maxX, "settings isn't in the rail")
             XCTAssertGreaterThan(plus.minY, settings.maxY, "the rail isn't vertical")

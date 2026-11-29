@@ -14,9 +14,10 @@ class AtelierUITestCase: XCTestCase {
     /// `launchAnimation`: the opening animation plays (off by default, so tests don't wait for it); `extra` adds
     /// launch arguments. `appLock`: the lock stays on, answered by the stand-in for Face ID (it cancels the lock
     /// screen's own ask and approves a tap on Unlock), and it locks again after a second in the background instead
-    /// of a minute.
+    /// of a minute. `accountsUnfolded`: how the control center's accounts row starts (folded, whatever an earlier
+    /// test left on the shared simulator); nil keeps what the phone remembered.
     func launch(paired: Bool, notifications: Bool = false, appLock: Bool = false, launchAnimation: Bool = false,
-                extra: [String] = []) {
+                accountsUnfolded: Bool? = false, extra: [String] = []) {
         app = XCUIApplication()
         app.launchArguments = ["-UseFakeHost", "YES", "-FakeHostFast", "YES"]
         if paired { app.launchArguments += ["-FakeHostPaired", "YES"] }
@@ -25,6 +26,7 @@ class AtelierUITestCase: XCTestCase {
             app.launchArguments += ["-FakeHostAppLock", "YES", "-FakeAuthentication", "YES", "-AppLockRelockAfter", "1"]
         }
         app.launchArguments += ["-LaunchAnimation", launchAnimation ? "YES" : "NO"]
+        if let accountsUnfolded { app.launchArguments += ["-AccountsUnfolded", accountsUnfolded ? "YES" : "NO"] }
         app.launchArguments += extra
         app.launch()
     }
@@ -98,8 +100,8 @@ class AtelierUITestCase: XCTestCase {
     }
 
     /// The sessions screen, online; `extra` adds launch arguments.
-    func openSessions(extra: [String] = []) {
-        launch(paired: true, extra: extra)
+    func openSessions(accountsUnfolded: Bool? = false, extra: [String] = []) {
+        launch(paired: true, accountsUnfolded: accountsUnfolded, extra: extra)
         waitFor(element("session-s-polish"), timeout: 10)
         waitUntil({ self.element("connection-status").label.contains("Online") }, "not online")
         // A folded iPhone Duo: the trailing safe area holds the system's status column, and the toolbar's actions
