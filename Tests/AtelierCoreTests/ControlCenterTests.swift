@@ -1,0 +1,91 @@
+import Foundation
+import Testing
+@testable import AtelierCore
+
+@Suite("Control center: the counters' sessions and the accounts' headline")
+struct ControlCenterTests {
+    static func session(_ id: String, project: String = "p1", claude: Bool = true, state: SessionState,
+                        waitingFor: WaitingFor? = nil, unread: Bool = false, last: Double? = nil,
+                        created: Double = 0) -> Session {
+        Session(id: id, project: project, title: id, claude: claude, state: state, waitingFor: waitingFor,
+                createdAt: created, unread: unread, lastMessageAt: last)
+    }
+
+    static func ids(_ sessions: [Session]) -> [String] { sessions.map(\.id) }
+
+    @Test("counts Claude sessions of open windows by section")
+    func bySection() {
+        let sessions = [
+            Self.session("wait", state: .waiting, waitingFor: .permission),
+            Self.session("fail", state: .error),
+            Self.session("run", state: .running),
+            Self.session("done", state: .done, unread: true),
+            Self.session("seen", state: .done),
+            Self.session("idle", state: .idle),
+            Self.session("shell", claude: false, state: .running),
+            Self.session("closed", project: "p2", state: .waiting, waitingFor: .question),
+        ]
+        let counts = ControlCounts(sessions: sessions, open: ["p1"])
+        #expect(Set(Self.ids(counts[.needs])) == ["wait", "fail"])
+        #expect(Self.ids(counts[.working]) == ["run"])
+        #expect(Self.ids(counts[.review]) == ["done"])
+    }
+
+    @Test("needs puts waits before errors, the longest waiting first")
+    func needsOrder() {
+        let sessions = [
+            Self.session("error-old", state: .error, last: 10),
+            Self.session("question-new", state: .waiting, waitingFor: .question, last: 300),
+            Self.session("permission-old", state: .waiting, waitingFor: .permission, last: 100),
+            Self.session("no-time", state: .waiting, waitingFor: .permission, created: 200),
+        ]
+        let counts = ControlCounts(sessions: sessions, open: ["p1"])
+        #expect(Self.ids(counts[.needs]) == ["permission-old", "no-time", "question-new", "error-old"])
+    }
+
+    @Test("working and review put the newest activity first")
+    func newestFirst() {
+        let sessions = [
+            Self.session("run-old", state: .running, last: 10),
+            Self.session("run-new", state: .running, last: 50),
+            Self.session("done-old", state: .done, unread: true, last: 5),
+            Self.session("done-new", state: .done, unread: true, created: 40),
+        ]
+        let counts = ControlCounts(sessions: sessions, open: ["p1"])
+        #expect(Self.ids(counts[.working]) == ["run-new", "run-old"])
+        #expect(Self.ids(counts[.review]) == ["done-new", "done-old"])
+    }
+
+    static let now = 1_000_000.0
+
+    static func account(_ id: String, five: Double?, seven: Double? = nil, fiveResets: Double = now + 3_600_000,
+                        sevenResets: Double = now + 86_400_000) -> Account {
+        Account(id: id, name: id, fiveHour: five.map { Account.Window(pct: $0, resetsAt: fiveResets) },
+                sevenDay: seven.map { Account.Window(pct: $0, resetsAt: sevenResets) })
+    }
+
+    @Test("the headline is an account at its limit, else the busiest five hours")
+    func headline() {
+        let calm = [Self.account("a", five: 34, seven: 90), Self.account("b", five: 82)]
+        #expect(AccountsHeadline.of(calm, now: Self.now) == .busiest(calm[1], pct: 82))
+
+        // A week at its limit counts as much as five hours at theirs; the soonest back comes first.
+        let spent = [Self.account("a", five: 62),
+                     Self.account("b", five: 40, seven: 100, sevenResets: Self.now + 7_200_000),
+                     Self.account("c", five: 100, fiveResets: Self.now + 2_280_000)]
+        #expect(AccountsHeadline.of(spent, now: Self.now) == .atLimit(spent[2], resetsAt: Self.now + 2_280_000))
+        #expect(spent[1].limit(now: Self.now)?.resetsAt == Self.now + 7_200_000)
+        #expect(spent[0].limit(now: Self.now) == nil)
+    }
+
+    @Test("no headline when no account has a live window")
+    func noHeadline() {
+        let gone = [Self.account("a", five: 100, seven: 50, fiveResets: Self.now - 1, sevenResets: Self.now - 1)]
+        #expect(AccountsHeadline.of(gone, now: Self.now) == nil)
+        #expect(gone[0].limit(now: Self.now) == nil)
+        #expect(AccountsHeadline.of([], now: Self.now) == nil)
+        // Only the week still running: the busiest is the one with five hours to show, else the week.
+        let weekOnly = [Self.account("a", five: 90, seven: 30, fiveResets: Self.now - 1)]
+        #expect(AccountsHeadline.of(weekOnly, now: Self.now) == .busiest(weekOnly[0], pct: 0))
+    }
+}
