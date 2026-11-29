@@ -138,7 +138,11 @@ public struct NewSessionContext: Sendable {
     public func suggestedAccount(for ref: PlaceRef) -> SuggestedAccount? {
         guard let fallback = defaultAccount else { return nil }
         let place = resolved(ref) ?? ref
-        let used = Set(sessions.filter { $0.claude && home(of: $0) == place }.map { $0.account ?? fallback.id })
+        // Only the place's own project has sessions there: its places are worked out once, for its sessions alone.
+        let places = SidebarArrangement.Places(layouts[place.project]?.workspaces)
+        let used = Set(sessions.lazy
+            .filter { $0.claude && $0.project == place.project && places?.home(of: $0.id) == place.place }
+            .map { $0.account ?? fallback.id })
         if used.count == 1, let id = used.first, id != fallback.id, let shared = accounts.first(where: { $0.id == id }) {
             return SuggestedAccount(account: shared, reason: .sharedHere)
         }

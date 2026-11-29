@@ -8,8 +8,9 @@ struct NewSessionTarget: Hashable {
     var place: String?
     /// What the menu item chose: a Claude session or a terminal.
     var kind: SessionKind = .claude
-    /// The accessibility identifier of the head's "+" that opened the sheet, where the new session's dot sets off;
-    /// none for the toolbar's, a link or a head's context menu (the dot leaves from the toolbar's).
+    /// The accessibility identifier of the head's "+" where the new session's dot sets off: the one that opened the
+    /// sheet (More Options…), or the one a session started at once from; none for the toolbar's, a link or a head's
+    /// context menu (the dot leaves from the toolbar's).
     var origin: String?
     /// For a session started at once from a head (its "+", or the head's context menu): that head's "+", busy until
     /// the computer answers.
@@ -36,7 +37,10 @@ struct NewSessionSheet: View {
     /// shows in the sheet alone.
     let onCreated: (String, PlaceRef) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(Router.self) private var router
     @State private var kind = SessionKind.claude
+    /// The computer's accounts came, or a link's wait went by without them (a computer that lists none).
+    @State private var accountsWaitOver = false
     /// The place picked in its picker; nil: the one the sheet chose (`chosenPlace`).
     @State private var pickedPlace: PlaceRef?
     /// The place the sheet chose and the recent places it offered, as first shown. They hold still while the sheet is
@@ -68,6 +72,11 @@ struct NewSessionSheet: View {
     }
 
     private var online: Bool { connection.status == .online }
+
+    /// A Claude session waits for the computer's accounts, which come with `usage` after the state: until then the
+    /// place's account can't be told, and Start and the recent places would start it on the default one. A computer
+    /// that lists none within a link's wait is taken to have none. A terminal never waits.
+    private var accountsDue: Bool { kind == .claude && connection.accounts.isEmpty && !accountsWaitOver }
 
     /// The place a new session starts in now: the one picked, else the one the sheet chose as it came up.
     private func place(in context: NewSessionContext) -> PlaceRef? {
@@ -109,7 +118,7 @@ struct NewSessionSheet: View {
     }
 
     /// The account a Claude session in `place` runs as: the one picked by hand, else the one the place suggests. nil
-    /// for a terminal, or before the computer has listed its accounts.
+    /// for a terminal, or before the computer has listed its accounts (nothing starts then: `accountsDue`).
     private func account(for place: PlaceRef, in context: NewSessionContext) -> Account? {
         guard kind == .claude else { return nil }
         if let pickedAccount, let picked = connection.accounts.first(where: { $0.id == pickedAccount }) {
@@ -135,15 +144,12 @@ struct NewSessionSheet: View {
                             .transition(.opacity)
                         }
                         startButton(facts, context: context)
+                        // Right under Start and above the recent places, next to what was tapped: below the pills
+                        // it would fall under the half-height sheet's edge.
+                        refusal
                         recents(excluding: place, context: context)
-                    }
-                    if let error {
-                        Label(error, systemImage: "exclamationmark.triangle.fill")
-                            .font(AuroraFont.ui(15, relativeTo: .footnote))
-                            .foregroundStyle(Aurora.textError)
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(error)
-                            .transition(.opacity)
+                    } else {
+                        refusal
                     }
                 }
                 .padding(16)
@@ -184,6 +190,10 @@ struct NewSessionSheet: View {
                 }
             }
         }
+        // A refusal is said aloud as it shows: VoiceOver may be elsewhere in the sheet.
+        .onChange(of: error) { _, error in
+            if let error { AccessibilityNotification.Announcement(error).post() }
+        }
         .sheetDepth(detents: [.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(Aurora.bg1)
@@ -191,6 +201,10 @@ struct NewSessionSheet: View {
         .onAppear(perform: settle)
         .onChange(of: connection.projects) { settle() }
         .onChange(of: connection.layouts) { settle() }
+        .task {
+            _ = await router.waitForAccounts(on: connection, until: ContinuousClock.now + router.linkWait)
+            accountsWaitOver = true
+        }
         .sensoryFeedback(.selection, trigger: kind)
         .sensoryFeedback(.selection, trigger: pickedPlace)
         .sensoryFeedback(.selection, trigger: pickedAccount)
@@ -285,6 +299,20 @@ struct NewSessionSheet: View {
 
     // MARK: Starting
 
+    /// Why the computer didn't start it, in its own words.
+    @ViewBuilder
+    private var refusal: some View {
+        if let error {
+            Label(error, systemImage: "exclamationmark.triangle.fill")
+                .font(AuroraFont.ui(15, relativeTo: .footnote))
+                .foregroundStyle(Aurora.textError)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(error)
+                .accessibilityIdentifier("new-session-error")
+                .transition(.opacity)
+        }
+    }
+
     private func startButton(_ facts: PlaceFacts, context: NewSessionContext) -> some View {
         Button { start(in: facts.ref, from: .sheet, context: context) } label: {
             HStack(spacing: 10) {
@@ -304,7 +332,7 @@ struct NewSessionSheet: View {
             .padding(.horizontal, 12)
         }
         .buttonStyle(PrimaryButtonStyle())
-        .disabled(starting != nil || !online)
+        .disabled(starting != nil || !online || accountsDue)
         .accessibilityIdentifier("new-session-start")
     }
 
@@ -325,7 +353,7 @@ struct NewSessionSheet: View {
                         RecentPill(facts: facts, starting: starting == .recent(facts.ref)) {
                             start(in: facts.ref, from: .recent(facts.ref), context: context)
                         }
-                        .disabled(starting != nil || !online)
+                        .disabled(starting != nil || !online || accountsDue)
                         .sheetCascade(step: 3 + index)
                     }
                 }
@@ -335,7 +363,7 @@ struct NewSessionSheet: View {
 
     /// Starts `kind` in `place`, from `source`: a Claude session on the account the place takes (`account(for:)`).
     private func start(in place: PlaceRef, from source: Starting, context: NewSessionContext) {
-        guard starting == nil else { return }
+        guard starting == nil, !accountsDue else { return }
         let kind = self.kind
         // The default account is what Atelier uses anyway: only another one is named.
         let named = account(for: place, in: context).flatMap { $0.isDefault ? nil : $0.id }

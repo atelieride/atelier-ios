@@ -22,9 +22,10 @@ final class NewSessionUITests: AtelierUITestCase {
     }
 
     /// Waits for the new session's conversation, checking at every look that no sheet or menu came up instead.
-    private func waitForTheNewConversation(file: StaticString = #filePath, line: UInt = #line) {
+    private func waitForTheNewConversation(timeout: TimeInterval = 10, file: StaticString = #filePath,
+                                           line: UInt = #line) {
         let title = element("conversation-title")
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(timeout)
         while !(title.exists && title.label.contains("New session")), Date() < deadline {
             XCTAssertFalse(element("new-session-start").exists, "the New session sheet came up", file: file, line: line)
             XCTAssertFalse(app.buttons["New Terminal"].exists, "a menu came up", file: file, line: line)
@@ -58,6 +59,39 @@ final class NewSessionUITests: AtelierUITestCase {
         back()
         let created = scrollTo("session-s-new-101")
         XCTAssertTrue(created.label.contains("account Work"), created.label)
+    }
+
+    /// The accounts come with the usage, here long after the sessions: a tap on Sidebar v2's "+" before then waits for
+    /// them, the "+" saying it is starting, and the session starts on Work, the account Sidebar v2's sessions share,
+    /// not on the default one for want of a list.
+    func testATapBeforeTheAccountsComeWaitsForThem() {
+        openSessions(extra: ["-FakeHostUsageLag", "30000", "-LinkWaitSeconds", "90"])
+        let sidebar = plus("plus-w-sidebar")
+        sidebar.tap()
+        // Checked after the tap: a test too slow for the usage's lag fails here rather than test nothing. The control
+        // center's accounts row shows once the accounts have come.
+        XCTAssertFalse(element("accounts-row").exists, "the accounts came before the tap")
+        XCTAssertEqual(sidebar.value as? String, "Starting", "the + doesn't say the session is starting")
+        XCTAssertFalse(element("session-s-new-101").exists, "the session started before the accounts came")
+        waitFor(element("accounts-row"), timeout: 40)
+        waitForTheNewConversation(timeout: 15)
+        back()
+        let created = scrollTo("session-s-new-101")
+        XCTAssertTrue(created.label.contains("account Work"), created.label)
+    }
+
+    /// A computer that lists no accounts within a link's wait (3 s here) isn't waited for any longer: a tap's session
+    /// starts then, on the default account, and the sheet's Start comes within as long.
+    func testNoAccountsAreWaitedForLongerThanALink() {
+        openSessions(extra: ["-FakeHostUsageLag", "600000", "-LinkWaitSeconds", "3"])
+        plus("plus-w-sidebar").tap()
+        waitForTheNewConversation(timeout: 15)
+        back()
+        let created = scrollTo("session-s-new-101")
+        XCTAssertFalse(created.label.contains("account"), created.label)
+        scrollToTop()
+        openTheSheet()
+        XCTAssertFalse(element("new-session-account").exists, "an account row without accounts")
     }
 
     // MARK: Held
@@ -222,15 +256,17 @@ final class NewSessionUITests: AtelierUITestCase {
         scrollTo("session-s-new-101")
     }
 
-    /// The computer refuses: a toast says what it said, and nothing opens.
+    /// The computer refuses: a toast says what it said, nothing opens, and the "+" is free again.
     func testARefusedStartSaysWhy() {
         openSessions(extra: ["-FakeHostRefusesCreate", "YES"])
-        plus("plus-w-main").tap()
+        let main = plus("plus-w-main")
+        main.tap()
         let toast = element("toast")
         waitFor(toast, timeout: 10)
         XCTAssertTrue(toast.label.contains("The project's folder is missing."), toast.label)
         XCTAssertFalse(aSessionShows, "a session opened")
         XCTAssertFalse(element("session-s-new-101").exists, "a session started")
+        waitUntil({ main.value as? String != "Starting" }, "the + still says starting")
     }
 
     // MARK: The bar's "+"
@@ -325,6 +361,108 @@ final class NewSessionUITests: AtelierUITestCase {
         back()
         let created = scrollTo("session-s-new-101")
         XCTAssertTrue(created.label.contains("account Work"), created.label)
+    }
+
+    /// An account picked by hand stays when the place changes: Work picked in Sidebar v2 (where it is also the one
+    /// suggested), then Main, whose sessions would take the default one. The session starts in Main on Work.
+    func testAnAccountPickedByHandStaysAcrossPlaces() {
+        openSessions()
+        let start = openTheSheet()
+        let account = element("new-session-account")
+        waitFor(account)
+        account.tap()
+        let work = element("account-a-work")
+        waitFor(work)
+        work.tap()
+        waitUntil({ account.exists && account.label.contains("Work") }, "Work wasn't chosen")
+        element("new-session-place").tap()
+        let main = element("place-w-main")
+        waitFor(main)
+        main.tap()
+        let place = element("new-session-place")
+        waitUntil({ place.exists && place.label.contains("Main") }, "Main wasn't chosen")
+        XCTAssertTrue(account.label.contains("Work"), account.label)
+        XCTAssertEqual(start.label, "Start in Main")
+        start.tap()
+        waitForItsConversation()
+        back()
+        let created = scrollTo("session-s-new-101")
+        XCTAssertTrue(created.label.contains("account Work"), created.label)
+    }
+
+    /// The accounts come with the usage, here long after the sessions: until then the sheet starts no Claude session
+    /// (Start and the recent places wait), since it can't tell which account the place takes. A terminal needs none.
+    /// Once they come, the account row shows Work and Start is there.
+    func testTheSheetWaitsForTheAccounts() {
+        openSessions(extra: ["-FakeHostUsageLag", "30000", "-LinkWaitSeconds", "90"])
+        barsPlus().tap()
+        let start = element("new-session-start")
+        let relay = element("new-session-recent-p-relay")
+        waitFor(start)
+        waitFor(relay)
+        // Checked once the sheet is up: a test too slow for the usage's lag fails here rather than test nothing.
+        XCTAssertFalse(element("new-session-account").exists, "the accounts came before the sheet")
+        XCTAssertFalse(start.isEnabled, "Start doesn't wait for the accounts")
+        XCTAssertFalse(relay.isEnabled, "a recent place doesn't wait for the accounts")
+        element("kind-terminal").tap()
+        waitUntil({ start.isEnabled && relay.isEnabled }, "a terminal waits for the accounts")
+        element("kind-claude").tap()
+        waitUntil({ !start.isEnabled }, "Start doesn't wait for the accounts")
+        let account = element("new-session-account")
+        waitFor(account, timeout: 40)
+        XCTAssertTrue(account.label.contains("Work"), account.label)
+        waitUntil({ start.isEnabled && relay.isEnabled }, "Start didn't come with the accounts")
+    }
+
+    /// The refusal under Start or a recent place, within the sheet's visible part; the sheet stays and nothing opens.
+    private func expectTheRefusalInView(file: StaticString = #filePath, line: UInt = #line) {
+        let error = element("new-session-error")
+        waitFor(error, timeout: 10, file: file, line: line)
+        XCTAssertEqual(error.label, "The project's folder is missing.", file: file, line: line)
+        let visible = app.scrollViews.firstMatch.frame.intersection(app.windows.firstMatch.frame)
+        waitUntil({ error.isHittable && visible.contains(error.frame) },
+                  "the refusal is out of view: \(error.frame) in \(visible)", file: file, line: line)
+        XCTAssertTrue(element("new-session-start").exists, "the sheet went", file: file, line: line)
+        XCTAssertFalse(aSessionShows, "a session opened", file: file, line: line)
+        XCTAssertFalse(element("session-s-new-101").exists, "a session started", file: file, line: line)
+    }
+
+    /// The computer refuses what the sheet starts: its words show right under Start, in view even with the warning
+    /// above it (the half-height sheet's longest case), and the sheet stays. A recent place refused says so the same
+    /// way, in a sheet opened again.
+    func testARefusedStartInTheSheetSaysWhy() {
+        openSessions(extra: ["-FakeHostRefusesCreate", "YES", "-FakeHostWorkFiveHour", "93"])
+        let start = openTheSheet()
+        waitFor(element("new-session-warning"))
+        start.tap()
+        expectTheRefusalInView()
+        shot("24o-new-session-refused")
+        app.buttons["Cancel"].tap()
+        waitUntil({ !self.element("new-session-start").exists }, "the sheet stayed")
+        openTheSheet()
+        XCTAssertFalse(element("new-session-error").exists, "a new sheet shows the last one's refusal")
+        let relay = element("new-session-recent-p-relay")
+        waitFor(relay)
+        // Wholly in sight, as a person sees it before a tap: the sheet pulled up while the pills are under its edge.
+        let window = app.windows.firstMatch.frame
+        for _ in 0..<4 where !(relay.isHittable && window.contains(relay.frame)) {
+            app.scrollViews.firstMatch.swipeUp(velocity: .slow)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+        }
+        XCTAssertTrue(window.contains(relay.frame), "relay's pill never came into view: \(relay.frame)")
+        relay.tap()
+        expectTheRefusalInView()
+        shot("24p-new-session-refused-recent")
+    }
+
+    /// The largest text, Start reached by scrolling: the refusal still shows in view under it.
+    func testARefusedStartAtTheLargestTextSaysWhy() {
+        openSessions(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+                             "-FakeHostRefusesCreate", "YES", "-FakeHostWorkFiveHour", "93"])
+        openTheSheet()
+        scrollTo("new-session-start", in: app.scrollViews.firstMatch).tap()
+        expectTheRefusalInView()
+        shot("24q-new-session-refused-large-text")
     }
 
     /// Or start in: the places of the most recently active sessions, never the one chosen; a tap on one starts there

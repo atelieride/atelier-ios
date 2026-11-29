@@ -142,21 +142,29 @@ struct SessionsStack: View {
     /// A session or terminal a head started at once (`StartSessionAction`): the head's "+" busy (a second start from it
     /// does nothing) until the computer answers; then its place remembered and the arrival the sheet's Start gets, if
     /// the person stayed: nothing new over the screen they tapped on, and the same computer shown. A refusal is a
-    /// toast, and leaves the memory as it was.
+    /// toast, and leaves the memory as it was. A Claude session whose account the place chooses waits, the "+" busy,
+    /// for the computer's accounts if they haven't come yet, as a link's does and for as long at most.
     private func start(_ target: NewSessionTarget, account: Account?) {
         guard let connection = model.selectedConnection, let project = target.project else { return }
         if let plus = target.plus, router.startingPluses.contains(plus) { return }
-        let context = NewSessionContext(connection)
         let asked = PlaceRef(project: project, place: target.place)
-        // A window with workspaces: its workspace in front, as the sheet chooses.
-        let place = context.resolved(asked) ?? asked
-        // The default account is what Atelier uses anyway: only another one is named.
-        let chosen = target.kind == .claude ? account ?? context.suggestedAccount(for: place)?.account : nil
-        let named = chosen.flatMap { $0.isDefault ? nil : $0.id }
+        // A window with workspaces: its workspace in front at the tap, as the sheet chooses.
+        let place = NewSessionContext(connection).resolved(asked) ?? asked
         let origin = router.currentOrigin
         if let plus = target.plus { router.startingPluses.insert(plus) }
         Task {
             defer { if let plus = target.plus { router.startingPluses.remove(plus) } }
+            // The accounts come with `usage`, after the state: without them the place's account can't be told, and
+            // the session would start on the default one.
+            if target.kind == .claude, account == nil, connection.accounts.isEmpty {
+                _ = await router.waitForAccounts(on: connection, until: ContinuousClock.now + router.linkWait)
+                // Another computer shown meanwhile: nothing goes.
+                guard model.selectedConnection === connection else { return }
+            }
+            // The default account is what Atelier uses anyway: only another one is named.
+            let chosen = target.kind == .claude
+                ? account ?? NewSessionContext(connection).suggestedAccount(for: place)?.account : nil
+            let named = chosen.flatMap { $0.isDefault ? nil : $0.id }
             do {
                 let id = try await connection.create(project: project, kind: target.kind, place: place.place,
                                                      account: named)
@@ -743,9 +751,11 @@ struct SessionsView: View {
         } else {
             controlPanel
             let items = SidebarItems(connection: connection, folds: router.folds)
+            // Once per pass, for every head's "+" (`startAccounts`).
+            let context = NewSessionContext(connection)
             ForEach(Array(items.items.enumerated()), id: \.element.id) { index, item in
                 let step = Self.firstRowStep + index
-                rising(item, step: step)
+                rising(item, step: step, context: context)
                     .listRowInsets(EdgeInsets(top: item.spacing.top, leading: 16 + item.indent,
                                               bottom: item.spacing.bottom, trailing: item.band == nil ? 16 : 20))
                     .listRowBackground(ItemBackground(item: item, step: step))
@@ -772,21 +782,23 @@ struct SessionsView: View {
     /// A row rising as the launch lands, as one: rows are flat, with no surface of their own to stay put. A Claude
     /// session raises its parts itself, over its permission card should a plate have landed there.
     @ViewBuilder
-    private func rising(_ item: SidebarItem, step: Int) -> some View {
+    private func rising(_ item: SidebarItem, step: Int, context: NewSessionContext) -> some View {
         if case .row(.session(let session, _)) = item.content, session.claude {
-            row(item).launchStep(step)
+            row(item, context: context).launchStep(step)
         } else {
-            row(item).listRowRise(step: step)
+            row(item, context: context).listRowRise(step: step)
         }
     }
 
+    /// `context`: the new session's choices over this pass of the list, which every head's "+" shares.
     @ViewBuilder
-    private func row(_ item: SidebarItem) -> some View {
+    private func row(_ item: SidebarItem, context: NewSessionContext) -> some View {
         switch item.content {
         case .projectHead(let project, let dot, let folded):
             let here = NewSessionTarget(project: project.id)
             ProjectHeadRow(project: project, dot: dot, folded: folded, canCreate: online,
-                           canNewWorkspace: connection.offersWorkspace(in: project), accounts: startAccounts(here)) {
+                           canNewWorkspace: connection.offersWorkspace(in: project),
+                           accounts: startAccounts(here, in: context)) {
                 toggle(item.foldKey, folded: folded)
             } newSession: { plus, account in
                 start(here, head: project.id, from: plus, account: account)
@@ -811,7 +823,8 @@ struct SessionsView: View {
             let request = closeRequest(group, project: project)
             let here = NewSessionTarget(project: project.id, place: place.id)
             WorkspaceHeadRow(group: group, place: place, folded: folded, canCreate: online, canClose: request != nil,
-                             canNewActivity: connection.offersActivity(in: project), accounts: startAccounts(here)) {
+                             canNewActivity: connection.offersActivity(in: project),
+                             accounts: startAccounts(here, in: context)) {
                 toggle(item.foldKey, folded: folded)
             } newSession: { plus, account in
                 start(here, head: place.id, from: plus, account: account)
@@ -832,7 +845,7 @@ struct SessionsView: View {
             let request = closeRequest(group, project: project)
             let here = NewSessionTarget(project: project.id, place: place.id)
             ActivityHeadRow(group: group, place: place, folded: folded, canCreate: online,
-                            accounts: startAccounts(here)) {
+                            accounts: startAccounts(here, in: context)) {
                 toggle(item.foldKey, folded: folded)
             } newSession: { plus, account in
                 start(here, head: place.id, from: plus, account: account)
@@ -1023,12 +1036,12 @@ struct SessionsView: View {
         startSession?(target, account: account)
     }
 
-    /// The accounts a head's "+" offers: with one account, nothing to choose or name.
-    private func startAccounts(_ target: NewSessionTarget) -> StartAccounts {
-        let accounts = connection.accounts
+    /// The accounts a head's "+" offers, as `context` (this pass of the list) suggests them: with one account, nothing
+    /// to choose or name.
+    private func startAccounts(_ target: NewSessionTarget, in context: NewSessionContext) -> StartAccounts {
+        let accounts = context.accounts
         guard accounts.count > 1, let project = target.project else { return StartAccounts() }
-        let automatic = NewSessionContext(connection)
-            .suggestedAccount(for: PlaceRef(project: project, place: target.place))?.account
+        let automatic = context.suggestedAccount(for: PlaceRef(project: project, place: target.place))?.account
         return StartAccounts(automatic: automatic, others: accounts.filter { $0.id != automatic?.id })
     }
 

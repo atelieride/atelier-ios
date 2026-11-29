@@ -24,4 +24,9 @@ public struct RecentPlacesStore: @unchecked Sendable {
         guard let data = try? JSONEncoder().encode(Array(kept.prefix(Self.limit))) else { return }
         defaults.set(data, forKey: Self.key(computer))
     }
+
+    /// Drops every place of `computer`: it was unpaired, and the device keeps nothing of it.
+    public func forget(_ computer: UUID) {
+        defaults.removeObject(forKey: Self.key(computer))
+    }
 }

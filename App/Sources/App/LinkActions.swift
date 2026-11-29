@@ -99,6 +99,13 @@ extension Router {
         return !Task.isCancelled
     }
 
+    /// Waits for `connection`'s Claude accounts, which come with `usage` after the state, until `deadline`: a computer
+    /// that lists none by then is taken to have none, never waited for longer. Whether they came; false too when a
+    /// newer link took over.
+    func waitForAccounts(on connection: ComputerConnection, until deadline: ContinuousClock.Instant) async -> Bool {
+        await wait(until: deadline, for: { !connection.accounts.isEmpty })
+    }
+
     /// Whether `condition` came true before `deadline`; false too when a newer link took over.
     private func wait(until deadline: ContinuousClock.Instant, for condition: () -> Bool) async -> Bool {
         while !condition() {
@@ -135,7 +142,7 @@ extension Router {
         if kind == .claude, let account {
             // The accounts come with `usage`, after the state: they are waited for within the same time.
             if connection.accounts.isEmpty {
-                _ = await wait(until: deadline, for: { !connection.accounts.isEmpty })
+                _ = await waitForAccounts(on: connection, until: deadline)
                 guard !Task.isCancelled, model.selectedConnection === connection else { return }
             }
             // Another account than the one asked for would start the session elsewhere: refused, not replaced.

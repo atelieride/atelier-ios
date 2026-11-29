@@ -78,7 +78,7 @@ struct ChoiceTile<Glyph: View>: View {
     @ViewBuilder let glyph: Glyph
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 11, style: .continuous)
+        RoundedRectangle(cornerRadius: Aurora.radius, style: .continuous)
             .fill(color.opacity(0.16))
             .frame(width: 38, height: 38)
             .overlay { glyph }

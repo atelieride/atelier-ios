@@ -150,13 +150,15 @@ public final class AppModel {
         if isActive { selectedConnection?.resume() }
     }
 
-    /// Forgets a computer on this device: closes its connection and deletes its key. The computer keeps listing the
-    /// device until removed there (the protocol has no device-side unpair).
+    /// Forgets a computer on this device: closes its connection, deletes its key, and drops what the device kept of it
+    /// (its look, the places the person was in there). The computer keeps listing the device until removed there (the
+    /// protocol has no device-side unpair).
     public func unpair(_ id: UUID) {
         connections[id]?.stop()
         connections[id] = nil
         computers.removeAll { $0.id == id }
         looks.forget(id)
+        recentPlaces.forget(id)
         do {
             try environment.vault.delete(id)
             try environment.pushKeys.delete(for: id)

@@ -649,16 +649,20 @@ and four to six taps, with a weak preselection (spec: `docs/superpowers/specs/20
 - **The bar's "+"** opens the sheet already filled; held, it keeps its menu (New Session, New Terminal, New
   Workspace…, Open Window). The sheet shows the place and the account as two rows, each saying why it was chosen and
   opening its picker inside the sheet; then Start ("Start in <place>"), and up to three other recent places as pills
-  that start at once.
+  that start at once. A refusal shows right under Start, above the pills, and is said aloud.
 - **The place**: one given (a link, More Options…) wins; then where the person was last, if it still exists in an
   open window; then the first open window and its workspace in front. Once shown it holds still while the sheet is
   open: a session elsewhere answering never moves a pill under a tap.
 - **The account**: the one every Claude session of that place shares, when it isn't the default ("like the other
   sessions here"); else the default. One picked by hand stays when the place changes. Places are read as the sidebar
-  arranges them, Atelier's Activities switch included.
+  arranges them, Atelier's Activities switch included. The accounts come with `usage`, after the state: until they
+  do, a Claude session waits for them as a link's does, and for as long at most (the link's wait), so it never starts
+  on the default account for want of a list. A head's "+" spins meanwhile; the sheet's Start and pills wait. A
+  terminal never waits.
 - **Near the limit** (90% or more of the chosen account's 5 hours, another account under 90%): an amber line with
   "Use <other>". The account never changes by itself.
 - **Where the person was last** is this phone's own memory, the last 8 places per computer, kept like the list's
   folds: each session opened on the phone, and each one started from it once the computer created it. It is written
-  only when it changes: a write as each session opened delayed taps during the split's selection glide.
+  only when it changes: a write as each session opened delayed taps during the split's selection glide. Unpairing a
+  computer forgets its places, with its look.
 - UI tests: `-FakeHostWorkFiveHour <pct>`, `-FakeHostOneAccount YES`, `-FakeHostRefusesCreate YES`.

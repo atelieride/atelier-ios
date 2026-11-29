@@ -163,6 +163,24 @@ struct NewSessionContextTests {
         #expect(withTerminal.suggestedAccount(for: Self.ref("p-aurora", "w-sidebar"))?.account.id == "a-work")
     }
 
+    @Test("only the place's own window's sessions count: another window's, all on one account, don't")
+    func otherWindowsDontCount() {
+        let projects = [Project(id: "p1", name: "one", color: 1, open: true),
+                        Project(id: "p2", name: "two", color: 2, open: true),
+                        Project(id: "p3", name: "three", color: 3, open: true)]
+        let sessions = [Session(id: "s1", project: "p1", title: "one", claude: true, state: .idle,
+                                createdAt: Self.now, section: .idle, account: "a-work")]
+        // p3 has workspaces: a session its layout doesn't list would be in its workspace in front.
+        let layouts = ["p3": Layout(workspaces: Layout.Workspaces(
+            active: "w3", activities: false, places: [Layout.Place(id: "w3", name: "Three", color: 3, open: true)]))]
+        let context = NewSessionContext(projects: projects, layouts: layouts, sessions: sessions,
+                                        accounts: Self.accounts(10, 10))
+        #expect(context.suggestedAccount(for: Self.ref("p1"))?.reason == .sharedHere)
+        #expect(context.suggestedAccount(for: Self.ref("p2"))?.reason == .defaultAccount)
+        #expect(context.suggestedAccount(for: Self.ref("p3"))?.reason == .defaultAccount)
+        #expect(context.suggestedAccount(for: Self.ref("p3", "w3"))?.reason == .defaultAccount)
+    }
+
     @Test("with activities hidden, an activity's sessions count for its workspace")
     func hiddenActivitiesCount() {
         let world = FakeWorld(now: Self.now)

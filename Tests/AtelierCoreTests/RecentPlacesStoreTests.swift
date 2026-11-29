@@ -53,4 +53,28 @@ struct RecentPlacesStoreTests {
         defaults.set(Data("not json".utf8), forKey: "recentPlaces.\(computer.uuidString)")
         #expect(RecentPlacesStore(defaults: defaults).places(for: computer).isEmpty)
     }
+
+    @Test("forgetting a computer drops its places and keeps the other computers'")
+    func forget() throws {
+        let defaults = try #require(UserDefaults(suiteName: "tests.\(UUID().uuidString)"))
+        let store = RecentPlacesStore(defaults: defaults)
+        let gone = UUID(), kept = UUID()
+        store.record(Self.ref("p1", "w1"), for: gone)
+        store.record(Self.ref("p2"), for: kept)
+        store.forget(gone)
+        #expect(store.places(for: gone).isEmpty)
+        #expect(defaults.object(forKey: "recentPlaces.\(gone.uuidString)") == nil)
+        #expect(store.places(for: kept) == [Self.ref("p2")])
+    }
+
+    @MainActor
+    @Test("unpairing a computer leaves nothing of where the device was on it")
+    func unpairForgets() throws {
+        let defaults = try #require(UserDefaults(suiteName: "tests.\(UUID().uuidString)"))
+        let model = AppModelLookTests.model(ScriptedLinkFactory(), defaults: defaults)
+        let id = ComputerConnectionTests.computer.id
+        model.recentPlaces.record(Self.ref("p1", "w1"), for: id)
+        model.unpair(id)
+        #expect(defaults.object(forKey: "recentPlaces.\(id.uuidString)") == nil)
+    }
 }
