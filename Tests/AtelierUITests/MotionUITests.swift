@@ -1342,6 +1342,16 @@ final class MotionUITests: AtelierUITestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN %@", stateCues))
     }
 
+    /// The state cues playing on the element `id`, from one snapshot. Another row's cue may be playing as well: a
+    /// session that starts waiting on screen breathes for a good while in slowed motion.
+    private func cuesPlaying(on id: String) -> Int {
+        let seen = seenNow()
+        let frame = element(id).frame
+        return stateCues.reduce(0) { count, probe in
+            count + (seen[probe] ?? []).filter { frame.intersects($0.frame) }.count
+        }
+    }
+
     /// The probe's middle lies on the element `id`: both read at the same instant, in the first snapshot (within a
     /// second or two) that has the probe.
     private func expect(_ probe: String, on id: String, file: StaticString = #filePath, line: UInt = #line) {
@@ -1424,7 +1434,7 @@ final class MotionUITests: AtelierUITestCase {
         waitFor(wave, timeout: 12)
         expect("motion-wave", on: "session-s-tests")
         XCTAssertTrue(element("motion-ring-draw").exists, "the avatar's ring didn't draw itself")
-        waitUntil(timeout: 10, { self.stateCueProbes.count == 0 }, "the cue never ended")
+        waitUntil(timeout: 10, { self.cuesPlaying(on: "session-s-tests") == 0 }, "the cue never ended")
         XCTAssertTrue(row.label.contains("done"), "the row doesn't show the session done: \(row.label)")
         expectAbsent("motion-wave", for: 2)
     }
@@ -1465,7 +1475,7 @@ final class MotionUITests: AtelierUITestCase {
         back()
         waitFor(wave, timeout: 6)
         expect("motion-wave", on: "session-s-tests")
-        waitUntil(timeout: 10, { self.stateCueProbes.count == 0 }, "the row's cue never ended")
+        waitUntil(timeout: 10, { self.cuesPlaying(on: "session-s-tests") == 0 }, "the row's cue never ended")
         // Played: scrolled away and back, the row doesn't play it again.
         let list = app.collectionViews.firstMatch
         for _ in 0..<3 { list.swipeUp(velocity: .fast) }
@@ -1593,7 +1603,7 @@ final class MotionUITests: AtelierUITestCase {
         let wave = element("motion-wave")
         waitFor(wave, timeout: 6)
         expect("motion-wave", on: "session-s-tests")
-        waitUntil(timeout: 10, { self.stateCueProbes.count == 0 }, "the cue never ended")
+        waitUntil(timeout: 10, { self.cuesPlaying(on: "session-s-tests") == 0 }, "the cue never ended")
     }
 
     /// A confirmation over the list (here Rename's alert): the cue of a session that finishes meanwhile stays owed,
@@ -1604,9 +1614,10 @@ final class MotionUITests: AtelierUITestCase {
         launchStates(scale: 3, delay: 1000)
         let row = scrollTo("session-s-tests")
         XCTAssertTrue(row.label.contains("working"), "the session finished before the alert was up: \(row.label)")
-        element("session-s-polish").swipeLeft()
-        waitFor(element("swipe-rename-s-polish"))
-        element("swipe-rename-s-polish").tap()
+        // Its own Rename: the row is on screen for sure, the alert covers the list all the same.
+        row.swipeLeft()
+        waitFor(element("swipe-rename-s-tests"))
+        element("swipe-rename-s-tests").tap()
         // An alert's text field drops its identifier: the alert itself says it is up.
         waitFor(app.alerts.firstMatch)
         startScript()
@@ -1615,7 +1626,7 @@ final class MotionUITests: AtelierUITestCase {
         let wave = element("motion-wave")
         waitFor(wave, timeout: 6)
         expect("motion-wave", on: "session-s-tests")
-        waitUntil(timeout: 10, { self.stateCueProbes.count == 0 }, "the cue never ended")
+        waitUntil(timeout: 10, { self.cuesPlaying(on: "session-s-tests") == 0 }, "the cue never ended")
     }
 
     /// On a phone, a session that has worked a long while with its terminal open (well past the working dot's eight
