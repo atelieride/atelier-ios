@@ -219,7 +219,7 @@ final class AtelierLiveTests: XCTestCase {
         waitUntil(timeout: 10, { !fit.exists && conversation.exists }, "the terminal didn't go back to the conversation")
         backToList()
 
-        // A terminal started from the activity's "+": the sheet has that activity chosen.
+        // A terminal started at once from the activity's "+", held: it opens, and its row is in that activity.
         scrollToTop()
         let activityID = String(activity.identifier.dropFirst("activity-".count))
         if activity.value as? String == "folded" {
@@ -227,17 +227,11 @@ final class AtelierLiveTests: XCTestCase {
             waitUntil(timeout: 10, { activity.value as? String == "open" }, "\(current.activity) didn't open")
         }
         let before = rowIDs()
-        // The head's "+" is a menu (a pop-up button to XCUITest): found by its identifier, whatever its type.
-        element("plus-\(activityID)").tap()
+        // The head's "+" is a menu with a tap of its own: found by its identifier, whatever its type; held, its menu.
+        element("plus-\(activityID)").press(forDuration: 1)
         waitFor(app.buttons["New Terminal"])
-        app.buttons["New Terminal"].tap()
-        waitFor(element("new-session-start"))
-        let place = element("place-\(activityID)")
-        waitFor(place)
-        XCTAssertTrue(place.isSelected, "\(current.activity) isn't the chosen place")
-        XCTAssertTrue(element("kind-terminal").isSelected, "the menu didn't choose a terminal")
         shot("phone-7-new-terminal")
-        element("new-session-start").tap()
+        app.buttons["New Terminal"].tap()
         let opened = element("terminal")
         waitFor(opened, timeout: 30)
         waitUntil(timeout: 60, { !((opened.value as? String) ?? "").isEmpty }, "the new terminal stayed empty")

@@ -70,6 +70,7 @@ AREAS = [
                       "App/Sources/Debug/FakeHostProbe.swift"), CONVERSATION_TESTS),
     ("sessions", ("App/Sources/Sessions/", "Sources/AtelierCore/Sidebar/"), (
         "AtelierUITests",
+        "NewSessionUITests",
         "MotionUITests/Row|Cue|NewSession|Spark|Wave|Waiting|Breathe|Selector|Pill|Sheet|Split|State|Rise|Turn|Glide",
         "WidgetLinkUITests/NewSession|Answer|Allow|Deny",
         "LookUITests/DressesLikeTheComputer",

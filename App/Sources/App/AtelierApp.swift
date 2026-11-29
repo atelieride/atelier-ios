@@ -361,6 +361,9 @@ final class Router {
     @ObservationIgnored var starting: AtelierLink?
     /// Where `starting` last took the screen over: its session opens only if nothing new has come over it since.
     @ObservationIgnored var startingOrigin: Origin?
+    /// The heads' "+" (by identifier) whose session is being started at once (`StartSessionAction`): each spins, and
+    /// starts nothing more, until the computer answers.
+    var startingPluses: Set<String> = []
     /// The explanation before asking for notification permission, after the first pairing.
     var notificationIntro = false
     /// A sheet, alert or confirmation the sessions list presents of its own (rename, move, close, place names).

@@ -11,6 +11,9 @@ struct NewSessionTarget: Hashable {
     /// The accessibility identifier of the head's "+" that opened the sheet, where the new session's dot sets off;
     /// none for the toolbar's, a link or a head's context menu (the dot leaves from the toolbar's).
     var origin: String?
+    /// For a session started at once from a head (its "+", or the head's context menu): that head's "+", busy until
+    /// the computer answers.
+    var plus: String?
 }
 
 /// "+": project, then workspace or activity, then Claude session or Terminal, then account; started exactly as

@@ -70,6 +70,9 @@ public final class AppModel {
     public private(set) var phoneLook: PhoneLook
 
     @ObservationIgnored public let environment: AppEnvironment
+    /// The places this device started or opened sessions in, per computer, in the model's defaults (the fake host's
+    /// are emptied at each launch).
+    @ObservationIgnored public let recentPlaces: RecentPlacesStore
     @ObservationIgnored private let looks: LookCache
     @ObservationIgnored private var isActive = true
 
@@ -78,6 +81,7 @@ public final class AppModel {
 
     public init(environment: AppEnvironment) {
         self.environment = environment
+        recentPlaces = RecentPlacesStore(defaults: environment.defaults)
         looks = LookCache(defaults: environment.defaults)
         phoneLook = looks.phone
         do {

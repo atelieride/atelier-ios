@@ -16,12 +16,17 @@ struct ProjectHeadRow: View {
     let canCreate: Bool
     /// Atelier has workspaces on in this project (only the computer turns them on).
     let canNewWorkspace: Bool
+    /// The accounts its "+" offers.
+    let accounts: StartAccounts
     let toggle: () -> Void
-    /// Told the "+" the choice came from (nil: the context menu).
-    let newSession: (String?) -> Void
+    /// A Claude session at once, told the "+" the choice came from (nil: the context menu) and the account (nil: the
+    /// one a tap uses); a terminal at once; the New session sheet for this window.
+    let newSession: (String?, Account?) -> Void
     let newTerminal: (String?) -> Void
+    let moreOptions: (String?) -> Void
     let newWorkspace: () -> Void
     let closeWindow: () -> Void
+    @Environment(Router.self) private var router
 
     var body: some View {
         HStack(spacing: 10) {
@@ -53,8 +58,12 @@ struct ProjectHeadRow: View {
             .accessibilityActions {
                 if canCreate { Button("Close Window", action: closeWindow) }
             }
-            PlusMenu(label: "New in \(project.name)", id: plus) { items(from: plus) }
-                .disabled(!canCreate)
+            PlusMenu(label: "New session in \(project.name)", id: plus, busy: router.startingPluses.contains(plus)) {
+                newSession(plus, nil)
+            } items: {
+                items(from: plus)
+            }
+            .disabled(!canCreate)
         }
         .padding(.vertical, 5)
         .contextMenu {
@@ -67,10 +76,11 @@ struct ProjectHeadRow: View {
         .accessibilityIdentifier("project-head-\(project.id)")
     }
 
-    private var plus: String { "plus-\(project.id)" }
+    private var plus: String { NewSessionTarget.plus(of: project.id) }
 
     private func items(from plus: String?) -> NewItems {
-        NewItems(newSession: { newSession(plus) }, newTerminal: { newTerminal(plus) },
+        NewItems(startSession: { newSession(plus, nil) }, account: accounts.automatic, otherAccounts: accounts.others,
+                 startAs: { newSession(plus, $0) }, newTerminal: { newTerminal(plus) }, moreOptions: { moreOptions(plus) },
                  newPlace: canNewWorkspace ? ("New Workspace…", "square.on.square", newWorkspace) : nil)
     }
 
@@ -91,13 +101,18 @@ struct WorkspaceHeadRow: View {
     let canClose: Bool
     /// Atelier has activities on (only the computer turns them on).
     let canNewActivity: Bool
+    /// The accounts its "+" offers.
+    let accounts: StartAccounts
     let toggle: () -> Void
-    /// Told the "+" the choice came from (nil: the context menu).
-    let newSession: (String?) -> Void
+    /// A Claude session at once, told the "+" the choice came from (nil: the context menu) and the account (nil: the
+    /// one a tap uses); a terminal at once; the New session sheet for this workspace.
+    let newSession: (String?, Account?) -> Void
     let newTerminal: (String?) -> Void
+    let moreOptions: (String?) -> Void
     let newActivity: () -> Void
     let rename: () -> Void
     let close: () -> Void
+    @Environment(Router.self) private var router
 
     var body: some View {
         let color = Aurora.projectColor(place.color)
@@ -139,8 +154,12 @@ struct WorkspaceHeadRow: View {
                 if canCreate { Button("Rename", action: rename) }
                 if canCreate, canClose { Button("Close Workspace", action: close) }
             }
-            PlusMenu(label: "New in \(place.name)", id: plus) { items(from: plus) }
-                .disabled(!canCreate)
+            PlusMenu(label: "New session in \(place.name)", id: plus, busy: router.startingPluses.contains(plus)) {
+                newSession(plus, nil)
+            } items: {
+                items(from: plus)
+            }
+            .disabled(!canCreate)
         }
         .contextMenu {
             Button("Rename…", systemImage: "pencil", action: rename)
@@ -155,10 +174,11 @@ struct WorkspaceHeadRow: View {
         }
     }
 
-    private var plus: String { "plus-\(place.id)" }
+    private var plus: String { NewSessionTarget.plus(of: place.id) }
 
     private func items(from plus: String?) -> NewItems {
-        NewItems(newSession: { newSession(plus) }, newTerminal: { newTerminal(plus) },
+        NewItems(startSession: { newSession(plus, nil) }, account: accounts.automatic, otherAccounts: accounts.others,
+                 startAs: { newSession(plus, $0) }, newTerminal: { newTerminal(plus) }, moreOptions: { moreOptions(plus) },
                  newPlace: canNewActivity ? ("New Activity…", "rectangle.stack", newActivity) : nil)
     }
 
@@ -176,12 +196,17 @@ struct ActivityHeadRow: View {
     let place: AtelierCore.Layout.Place
     let folded: Bool
     let canCreate: Bool
+    /// The accounts its "+" offers.
+    let accounts: StartAccounts
     let toggle: () -> Void
-    /// Told the "+" the choice came from (nil: the context menu).
-    let newSession: (String?) -> Void
+    /// A Claude session at once, told the "+" the choice came from (nil: the context menu) and the account (nil: the
+    /// one a tap uses); a terminal at once; the New session sheet for this activity.
+    let newSession: (String?, Account?) -> Void
     let newTerminal: (String?) -> Void
+    let moreOptions: (String?) -> Void
     let rename: () -> Void
     let close: () -> Void
+    @Environment(Router.self) private var router
 
     var body: some View {
         let color = Aurora.projectColor(place.color)
@@ -216,8 +241,13 @@ struct ActivityHeadRow: View {
                     Button("Close Activity", action: close)
                 }
             }
-            PlusMenu(label: "New in \(place.name)", id: plus, size: 28) { items(from: plus) }
-                .disabled(!canCreate)
+            PlusMenu(label: "New session in \(place.name)", id: plus, size: 28,
+                     busy: router.startingPluses.contains(plus)) {
+                newSession(plus, nil)
+            } items: {
+                items(from: plus)
+            }
+            .disabled(!canCreate)
         }
         .padding(.leading, 4)
         .contextMenu {
@@ -231,10 +261,11 @@ struct ActivityHeadRow: View {
         }
     }
 
-    private var plus: String { "plus-\(place.id)" }
+    private var plus: String { NewSessionTarget.plus(of: place.id) }
 
     private func items(from plus: String?) -> NewItems {
-        NewItems(newSession: { newSession(plus) }, newTerminal: { newTerminal(plus) })
+        NewItems(startSession: { newSession(plus, nil) }, account: accounts.automatic, otherAccounts: accounts.others,
+                 startAs: { newSession(plus, $0) }, newTerminal: { newTerminal(plus) }, moreOptions: { moreOptions(plus) })
     }
 }
 

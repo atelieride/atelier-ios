@@ -2621,11 +2621,12 @@ final class AtelierUITests: AtelierUITestCase {
         scrollTo("session-s-new-101")
     }
 
+    /// More Options…, held on a workspace's "+": the New session sheet for it; another place and account picked there.
     func testNewSessionInAWorkspaceWithAnAccount() {
         openSessions()
-        scrollTo("plus-w-sidebar").tap()
-        waitFor(app.buttons["New Activity…"])
-        app.buttons["New Session"].tap()
+        scrollTo("plus-w-sidebar").press(forDuration: 1)
+        waitFor(app.buttons["More Options…"])
+        app.buttons["More Options…"].tap()
         waitFor(element("new-session-start"))
         // The workspace whose "+" opened it is chosen; the account is the default one until another is picked.
         waitFor(element("place-w-sidebar"))
@@ -2756,7 +2757,7 @@ final class AtelierUITests: AtelierUITestCase {
     func testASlowNewSessionLeavesTheNamingSheetUp() {
         startSlowSession()
         cancelStartingSheet()
-        element("plus-w-main").tap()
+        element("plus-w-main").press(forDuration: 1)
         waitFor(app.buttons["New Activity…"])
         app.buttons["New Activity…"].tap()
         waitFor(placeName)
@@ -2818,18 +2819,19 @@ final class AtelierUITests: AtelierUITestCase {
     /// Workspace…, one whose workspaces are on does.
     func testNoNewWorkspaceWhereAtelierHasThemOff() {
         openSessions()
-        scrollTo("plus-p-relay").tap()
+        scrollTo("plus-p-relay").press(forDuration: 1)
         waitFor(app.buttons["New Terminal"])
-        XCTAssertTrue(app.buttons["New Session"].exists)
+        // relay's sessions aren't all on one account: a tap's is the default one.
+        XCTAssertTrue(app.buttons["New Session, Personal"].exists)
         XCTAssertFalse(app.buttons["New Workspace…"].exists)
         shot("41-project-plus-menu-workspaces-off")
-        app.buttons["New Terminal"].tap()
+        app.buttons["More Options…"].tap()
         waitFor(element("new-session-start"))
         app.buttons["Cancel"].tap()
         waitUntil({ !self.element("new-session-start").exists }, "the new session sheet stayed")
         // aurora-web is the first project, above relay.
         scrollToTop()
-        scrollTo("plus-p-aurora").tap()
+        scrollTo("plus-p-aurora").press(forDuration: 1)
         waitFor(app.buttons["New Workspace…"])
     }
 
@@ -2838,9 +2840,9 @@ final class AtelierUITests: AtelierUITestCase {
     /// empty.
     func testNewWorkspaceWithWorkspacesInEveryProject() {
         openSessions(extra: ["-FakeHostWorkspacesEverywhere", "YES"])
-        scrollTo("plus-p-relay").tap()
+        scrollTo("plus-p-relay").press(forDuration: 1)
         waitFor(app.buttons["New Workspace…"])
-        XCTAssertTrue(app.buttons["New Session"].exists)
+        XCTAssertTrue(app.buttons["New Session, Personal"].exists)
         XCTAssertTrue(app.buttons["New Terminal"].exists)
         shot("41-project-plus-menu")
         app.buttons["New Workspace…"].tap()
@@ -2888,12 +2890,13 @@ final class AtelierUITests: AtelierUITestCase {
     /// Activities off in Atelier: none shows, and a workspace's "+" offers no New Activity….
     func testNoNewActivityWhileAtelierHasThemOff() {
         openSessions(extra: ["-FakeHostActivitiesOff", "YES"])
-        scrollTo("plus-w-sidebar").tap()
+        scrollTo("plus-w-sidebar").press(forDuration: 1)
         waitFor(app.buttons["New Terminal"])
-        XCTAssertTrue(app.buttons["New Session"].exists)
+        // Review's session (the default account) counts for Sidebar v2 now, beside Refactor's (Work): no one account.
+        XCTAssertTrue(app.buttons["New Session, Personal"].exists)
         XCTAssertFalse(app.buttons["New Activity…"].exists)
         shot("46-workspace-plus-menu-activities-off")
-        app.buttons["New Terminal"].tap()
+        app.buttons["More Options…"].tap()
         waitFor(element("new-session-start"))
         app.buttons["Cancel"].tap()
         waitUntil({ !self.element("new-session-start").exists }, "the new session sheet stayed")
@@ -2905,7 +2908,7 @@ final class AtelierUITests: AtelierUITestCase {
     /// A new activity in a workspace, named; renamed from its head's menu; then a session swiped into it.
     func testNewActivityRenameItAndMoveASessionIntoIt() {
         openSessions()
-        element("plus-w-main").tap()
+        element("plus-w-main").press(forDuration: 1)
         waitFor(app.buttons["New Activity…"])
         app.buttons["New Activity…"].tap()
         waitFor(placeName)
@@ -2925,7 +2928,8 @@ final class AtelierUITests: AtelierUITestCase {
         // Rename, from the head's long-press.
         activity.press(forDuration: 1.2)
         waitFor(app.buttons["Rename…"])
-        XCTAssertTrue(app.buttons["New Session"].exists)
+        // Nothing in it yet: a tap's account is the default one.
+        XCTAssertTrue(app.buttons["New Session, Personal"].exists)
         app.buttons["Rename…"].tap()
         waitFor(placeName)
         XCTAssertEqual(placeName.value as? String, "Hotfix")

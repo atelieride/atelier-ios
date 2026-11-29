@@ -407,44 +407,94 @@ private struct TrailingIconLabelStyle: LabelStyle {
 
 // MARK: The "+" menus
 
-/// "+" on a head: a menu of what can start there.
+/// "+" on a head: a tap starts a Claude session there at once (`primary`); held, a menu of the rest (`items`). While
+/// the session it started is being created (`busy`) it spins, and a tap starts nothing more.
 struct PlusMenu<Items: View>: View {
     let label: String
     let id: String
     var size: CGFloat = 32
+    var busy = false
+    let primary: () -> Void
     @ViewBuilder let items: Items
+    @Environment(SparkCoordinator.self) private var spark: SparkCoordinator?
 
     var body: some View {
         Menu {
             items
         } label: {
-            Image(systemName: "plus")
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(Aurora.text3)
-                .frame(width: size, height: size)
-                .background(Circle().fill(Aurora.bg3.opacity(0.8)))
-                .overlay(Circle().strokeBorder(Aurora.line, lineWidth: 1))
-                .contentShape(Circle())
+            ZStack {
+                if busy {
+                    BrandSpinner(size: size * 0.45, lineWidth: 2)
+                        .transition(.opacity)
+                } else {
+                    Image(systemName: "plus")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Aurora.text3)
+                        .transition(.opacity)
+                }
+            }
+            .frame(width: size, height: size)
+            .background(Circle().fill(Aurora.bg3.opacity(0.8)))
+            .overlay(Circle().strokeBorder(Aurora.line, lineWidth: 1))
+            .contentShape(Circle())
+            .background {
+                // While its session starts, it says where it is: the dot sets off from it even when a tap was too
+                // short for the pressed style to note it, or the list moved meanwhile.
+                if busy {
+                    Color.clear.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                        spark?.origin(id, frame: frame)
+                    }
+                }
+            }
+            .animation(Aurora.fast, value: busy)
+        } primaryAction: {
+            guard !busy else { return }
+            primary()
         }
         .menuStyle(.button)
-        // Dims while pressed, as the heads do; pressed, it notes where a new session's dot sets off.
+        // The items stay in the order written, whichever way the menu opens.
+        .menuOrder(.fixed)
+        // Dims while pressed, as the heads do; pressed (held for its menu), it notes where a new session's dot sets off.
         .buttonStyle(PlusButtonStyle(id: id))
         .accessibilityLabel(label)
+        .accessibilityValue(busy ? "Starting" : "")
+        .accessibilityHint("Hold for more choices")
         .accessibilityIdentifier(id)
     }
 }
 
-/// What the "+" menus and the heads' context menus offer, in this order.
+/// The accounts a head's "+" offers: the one a tap starts with (named only when there is a choice) and the others.
+struct StartAccounts {
+    var automatic: Account?
+    var others: [Account] = []
+}
+
+/// What a head's "+" held and the head's context menu offer, in this order: what a tap on the "+" does (the account
+/// it uses under it, when there is a choice), the same on each other account, a terminal, the New session sheet for
+/// that place, then a new place in it.
 struct NewItems: View {
-    let newSession: () -> Void
+    let startSession: () -> Void
+    /// The account `startSession` uses, named when there are others.
+    var account: Account? = nil
+    var otherAccounts: [Account] = []
+    let startAs: (Account) -> Void
     let newTerminal: () -> Void
+    let moreOptions: () -> Void
     /// "New Workspace…" (a project) or "New Activity…" (a workspace); none for an activity.
     var newPlace: (title: String, symbol: String, action: () -> Void)? = nil
 
     var body: some View {
-        Button("New Session", systemImage: "sparkle", action: newSession)
+        Button(action: startSession) {
+            Label("New Session", systemImage: "sparkle")
+            if let account { Text(account.name) }
+        }
+        ForEach(otherAccounts) { other in
+            Button("New Session as \(other.name)", systemImage: "person.crop.circle") { startAs(other) }
+        }
         Button("New Terminal", systemImage: "terminal", action: newTerminal)
+        Button("More Options…", systemImage: "slider.horizontal.3", action: moreOptions)
         if let newPlace {
+            Divider()
             Button(newPlace.title, systemImage: newPlace.symbol, action: newPlace.action)
         }
     }

@@ -37,12 +37,16 @@ struct SessionsStack: View {
         // A new session's dot, over the list and the toolbar alike.
         .overlay { SparkLayer(spark: spark) }
         .environment(spark)
+        // What a head's "+" starts at once.
+        .environment(\.startSession, StartSessionAction { target, account in start(target, account: account) })
         .background { StateCuesFeed(cues: cues, connection: model.selectedConnection) }
         .environment(cues)
-        // A terminal opened while a new session arrives: another session's (a tap, a notification), or the new one's
-        // own row tapped while its dot flies. Going back or closing a terminal is no reason to stop it.
         .onChange(of: router.openSessionID) { _, id in
-            if let id { spark.terminalOpened(id) }
+            guard let id else { return }
+            // A terminal opened while a new session arrives: another session's (a tap, a notification), or the new
+            // one's own row tapped while its dot flies. Going back or closing a terminal is no reason to stop it.
+            spark.terminalOpened(id)
+            remember(id)
         }
         .sheet(item: Binding(get: { router.sheet }, set: { router.sheet = $0 })) { sheet in
             Group {
@@ -132,8 +136,64 @@ struct SessionsStack: View {
         arrive(id, from: plus)
     }
 
-    /// A session just created from the sheet opened by the "+" `plus`: its spark, then its terminal. On a phone a row
-    /// the spark landed on is entered as a tap enters it: lit through the push, letting go on the way back.
+    /// A session or terminal a head started at once (`StartSessionAction`): the head's "+" busy (a second start from it
+    /// does nothing) until the computer answers; then its place remembered and the arrival the sheet's Start gets, if
+    /// the person stayed: nothing new over the screen they tapped on, and the same computer shown. A refusal is a
+    /// toast, and leaves the memory as it was.
+    private func start(_ target: NewSessionTarget, account: Account?) {
+        guard let connection = model.selectedConnection, let project = target.project else { return }
+        if let plus = target.plus, router.startingPluses.contains(plus) { return }
+        let context = NewSessionContext(connection)
+        let asked = PlaceRef(project: project, place: target.place)
+        // A window with workspaces: its workspace in front, as the sheet chooses.
+        let place = context.resolved(asked) ?? asked
+        // The default account is what Atelier uses anyway: only another one is named.
+        let chosen = target.kind == .claude ? account ?? context.suggestedAccount(for: place)?.account : nil
+        let named = chosen.flatMap { $0.isDefault ? nil : $0.id }
+        let origin = router.currentOrigin
+        if let plus = target.plus { router.startingPluses.insert(plus) }
+        Task {
+            defer { if let plus = target.plus { router.startingPluses.remove(plus) } }
+            do {
+                let id = try await connection.create(project: project, kind: target.kind, place: place.place,
+                                                     account: named)
+                remember(place, on: connection.id)
+                guard router.stayedForLinkSession(from: origin), model.selectedConnection === connection else { return }
+                arrive(id, from: target.origin)
+            } catch {
+                router.announce(Toast(symbol: "exclamationmark.triangle.fill", tint: Aurora.textError,
+                                      text: Self.startFailure(error, computer: connection.computer.name)))
+            }
+        }
+    }
+
+    /// What a refused start says: the computer's own words, else that it couldn't be reached.
+    static func startFailure(_ error: any Error, computer: String) -> String {
+        switch error {
+        case RequestError.host(_, let message) where !message.isEmpty: message
+        case RequestError.host: "The computer couldn't start it."
+        default: "Couldn't reach \(computer)."
+        }
+    }
+
+    /// A session opened on the phone: its place is where the person was last.
+    private func remember(_ session: String) {
+        guard let connection = model.selectedConnection,
+              let home = NewSessionContext(connection).home(ofSession: session) else { return }
+        remember(home, on: connection.id)
+    }
+
+    /// `place` becomes the most recent in `computer`'s memory. When it already is (another session of the same place),
+    /// nothing is written: switching between neighbouring sessions, the common case, writes no defaults while the
+    /// selection glides (a write there was enough to make a tap during the glide come late).
+    private func remember(_ place: PlaceRef, on computer: UUID) {
+        guard model.recentPlaces.places(for: computer).first != place else { return }
+        model.recentPlaces.record(place, for: computer)
+    }
+
+    /// A session just created from the sheet opened by the "+" `plus`, or started at once from it: its spark, then
+    /// its terminal. On a phone a row the spark landed on is entered as a tap enters it: lit through the push, letting
+    /// go on the way back.
     private func arrive(_ id: String, from plus: String?) {
         spark.arrive(id, from: plus, reduced: reduced) {
             // The list in sight: always beside the terminal; on a phone, with no terminal over it.
@@ -307,6 +367,7 @@ struct SessionsView: View {
     @Environment(\.motionReduced) private var reduced
     @Environment(SparkCoordinator.self) private var spark: SparkCoordinator?
     @Environment(LaunchCoordinator.self) private var launch: LaunchCoordinator?
+    @Environment(\.startSession) private var startSession
     /// Beside the terminal: the row that wears the selection, and the selection on its way to it from a tap.
     @State private var selectionOwner: String?
     @State private var glide = SelectionGlide()
@@ -717,13 +778,16 @@ struct SessionsView: View {
     private func row(_ item: SidebarItem) -> some View {
         switch item.content {
         case .projectHead(let project, let dot, let folded):
+            let here = NewSessionTarget(project: project.id)
             ProjectHeadRow(project: project, dot: dot, folded: folded, canCreate: online,
-                           canNewWorkspace: connection.offersWorkspace(in: project)) {
+                           canNewWorkspace: connection.offersWorkspace(in: project), accounts: startAccounts(here)) {
                 toggle(item.foldKey, folded: folded)
-            } newSession: { plus in
-                newSession(NewSessionTarget(project: project.id), from: plus)
+            } newSession: { plus, account in
+                start(here, head: project.id, from: plus, account: account)
             } newTerminal: { plus in
-                newSession(NewSessionTarget(project: project.id, kind: .terminal), from: plus)
+                start(here, .terminal, head: project.id, from: plus)
+            } moreOptions: { plus in
+                moreOptions(here, from: plus)
             } newWorkspace: {
                 newWorkspace(in: project)
             } closeWindow: {
@@ -739,13 +803,16 @@ struct SessionsView: View {
             .modifier(windowCloseDialog(project))
         case .workspaceHead(let group, let place, let project, let folded):
             let request = closeRequest(group, project: project)
+            let here = NewSessionTarget(project: project.id, place: place.id)
             WorkspaceHeadRow(group: group, place: place, folded: folded, canCreate: online, canClose: request != nil,
-                             canNewActivity: connection.offersActivity(in: project)) {
+                             canNewActivity: connection.offersActivity(in: project), accounts: startAccounts(here)) {
                 toggle(item.foldKey, folded: folded)
-            } newSession: { plus in
-                newSession(NewSessionTarget(project: project.id, place: place.id), from: plus)
+            } newSession: { plus, account in
+                start(here, head: place.id, from: plus, account: account)
             } newTerminal: { plus in
-                newSession(NewSessionTarget(project: project.id, place: place.id, kind: .terminal), from: plus)
+                start(here, .terminal, head: place.id, from: plus)
+            } moreOptions: { plus in
+                moreOptions(here, from: plus)
             } newActivity: {
                 naming = PlaceNaming(project: project, purpose: .newActivity(workspace: place))
             } rename: {
@@ -757,12 +824,16 @@ struct SessionsView: View {
             .modifier(placeCloseDialog(place))
         case .activityHead(let group, let place, let project, let folded):
             let request = closeRequest(group, project: project)
-            ActivityHeadRow(group: group, place: place, folded: folded, canCreate: online) {
+            let here = NewSessionTarget(project: project.id, place: place.id)
+            ActivityHeadRow(group: group, place: place, folded: folded, canCreate: online,
+                            accounts: startAccounts(here)) {
                 toggle(item.foldKey, folded: folded)
-            } newSession: { plus in
-                newSession(NewSessionTarget(project: project.id, place: place.id), from: plus)
+            } newSession: { plus, account in
+                start(here, head: place.id, from: plus, account: account)
             } newTerminal: { plus in
-                newSession(NewSessionTarget(project: project.id, place: place.id, kind: .terminal), from: plus)
+                start(here, .terminal, head: place.id, from: plus)
+            } moreOptions: { plus in
+                moreOptions(here, from: plus)
             } rename: {
                 naming = PlaceNaming(project: project, purpose: .rename(place))
             } close: {
@@ -926,11 +997,33 @@ struct SessionsView: View {
         selectionOwner = id
     }
 
-    /// New session for `target`, from the head's "+" `plus` (nil from its context menu): where its dot sets off.
-    private func newSession(_ target: NewSessionTarget, from plus: String?) {
+    /// The New session sheet for `target` (More Options…), from the head's "+" `plus` (nil from its context menu):
+    /// where its dot sets off.
+    private func moreOptions(_ target: NewSessionTarget, from plus: String?) {
         var target = target
         target.origin = plus
         router.sheet = .newSession(target)
+    }
+
+    /// A `kind` started at once in `target`, from the head of `head` (a project or a place): its "+" `plus`, where the
+    /// dot sets off, or its context menu (nil: the dot leaves from the bar's "+"). `account` nil: the one the place
+    /// suggests.
+    private func start(_ target: NewSessionTarget, _ kind: SessionKind = .claude, head: String, from plus: String?,
+                       account: Account? = nil) {
+        var target = target
+        target.kind = kind
+        target.origin = plus
+        target.plus = NewSessionTarget.plus(of: head)
+        startSession?(target, account: account)
+    }
+
+    /// The accounts a head's "+" offers: with one account, nothing to choose or name.
+    private func startAccounts(_ target: NewSessionTarget) -> StartAccounts {
+        let accounts = connection.accounts
+        guard accounts.count > 1, let project = target.project else { return StartAccounts() }
+        let automatic = NewSessionContext(connection)
+            .suggestedAccount(for: PlaceRef(project: project, place: target.place))?.account
+        return StartAccounts(automatic: automatic, others: accounts.filter { $0.id != automatic?.id })
     }
 
     // MARK: Workspaces and activities

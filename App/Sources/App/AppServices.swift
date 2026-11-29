@@ -79,6 +79,8 @@ import UIKit
 ///                               notification <name> is posted, as a computer slow to start it does (a UI test posts
 ///                               it once it has gone where it wanted); it posts <name>.held as it holds one
 ///   -FakeHostCreatedStateLag <ms>   with the fake host: a new session shows in the state that long after `created`
+///   -FakeHostRefusesCreate YES  with the fake host: it refuses every new session, saying the project's folder is
+///                               missing
 ///   -FakeHostScript states      with the fake host: a working session finishes 2 s after the first state, another
 ///                               starts waiting 2 s later (the state cues)
 ///   -FakeHostScript daylight    with the fake host: the computer turns to the Daylight theme 2 s after the first
@@ -157,6 +159,8 @@ struct LaunchOptions {
     var createSignal: String?
     /// Milliseconds between the fake host's `created` and the state with the new session.
     var createdStateLag: Int?
+    /// The fake host refuses every new session.
+    var fakeHostRefusesCreate = false
     /// The fake host's script, by name; nil plays none.
     var fakeHostScript: String?
     /// Milliseconds between the fake host's first state and its script's first change.
@@ -245,6 +249,7 @@ struct LaunchOptions {
         options.usageLag = defaults.string(forKey: "FakeHostUsageLag").flatMap(Int.init)
         options.createSignal = defaults.string(forKey: "FakeHostCreateSignal")
         options.createdStateLag = defaults.string(forKey: "FakeHostCreatedStateLag").flatMap(Int.init)
+        options.fakeHostRefusesCreate = defaults.bool(forKey: "FakeHostRefusesCreate")
         options.fakeHostScript = defaults.string(forKey: "FakeHostScript")
         options.fakeHostScriptDelay = defaults.string(forKey: "FakeHostScriptDelay").flatMap(Int.init)
         options.fakeHostScriptSignal = defaults.string(forKey: "FakeHostScriptSignal")
@@ -363,6 +368,7 @@ enum AppServices {
         if let lag = options.usageLag { hostOptions.usageLag = .milliseconds(lag) }
         hostOptions.createSignal = options.createSignal
         if let lag = options.createdStateLag { hostOptions.createdStateLag = .milliseconds(lag) }
+        hostOptions.refusesCreates = options.fakeHostRefusesCreate
         hostOptions.script = options.fakeHostScript.flatMap(FakeHost.Options.Script.init(rawValue:))
         if let delay = options.fakeHostScriptDelay { hostOptions.scriptDelay = .milliseconds(delay) }
         hostOptions.scriptSignal = options.fakeHostScriptSignal

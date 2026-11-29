@@ -38,6 +38,8 @@ public final class FakeHost {
         /// How long after answering `created` the new session shows in the state: a computer whose next state comes
         /// late (its terminal can be opened meanwhile).
         public var createdStateLag: Duration = .zero
+        /// The "Mac" refuses every new session, saying why, as Atelier does when it can't start one.
+        public var refusesCreates = false
         /// Claude sessions draw as Claude Code's full-screen renderer does, tracking the mouse.
         public var fullScreenClaude = false
         /// A wake-up and an account's limits fall due seconds after the start (`FakeWorld`'s `dueSoon`).
@@ -579,6 +581,7 @@ public final class FakeHost {
               projects.contains(where: { $0.id == project }) else {
             return refuse(rid, "not-found", "No such project.", link)
         }
+        if options.refusesCreates { return refuse(rid, "failed", "The project's folder is missing.", link) }
         nextSession += 1
         let claude = kind == "claude"
         // Only another account than the default one is named on a row.
