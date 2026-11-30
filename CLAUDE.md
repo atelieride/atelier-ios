@@ -376,3 +376,28 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
   `-MotionScale 4`), and a list that grows a little brings one on screen.
 - Settings › What's New shows the six newest builds (`WhatsNew.maxShown`): a UI test checks how many and which is
   open, never an older build by number, which newer notes push out.
+- A `Menu(content:label:primaryAction:)` (the bar's "+", each head's "+"): a UI test's `tap()` runs the primary action,
+  `press(forDuration: 1)` opens the menu. A menu item with a subtitle (a second `Text` in its label) reads as "Title,
+  Subtitle" to XCUITest and VoiceOver (`app.buttons["New Session, Work"]`). `.menuOrder(.fixed)` keeps the written
+  order when the menu opens upward.
+- A `ButtonStyle`'s `isPressed` doesn't reliably see a short tap on a `Menu` with a primary action: what must know a
+  head "+"'s frame after the tap (where the spark leaves from) reads it while the start is under way (`PlusMenu`'s
+  busy reporter, `onGeometryChange`).
+- Whatever reads places outside the sidebar reads them as the sidebar does: `NewSessionContext(connection)` applies
+  Atelier's Activities switch (`connection.features`) over the layouts, which can still say `activities: true` while
+  Atelier has them off.
+- A `UserDefaults` write each time a session opened shifted the timing of `testARetapMidGlideLeavesFromWhereThePillIs`
+  (the tap during the split's selection glide came late; the cause was never found): the recent places are written only
+  when the place changes. Opening a session in another place still writes during the glide: if that test goes red
+  again, look there first.
+- To leave a picker pushed inside a sheet, a UI test taps that picker's own bar
+  (`app.navigationBars["Start in"].buttons.firstMatch`): `app.navigationBars.buttons.element(boundBy: 0)` can resolve
+  to the list's bar behind the sheet.
+- A hyphenated phrase that must not break ("5-hour") takes a word joiner (U+2060) after the hyphen, with the plain
+  text as its accessibility label: a non-breaking hyphen (U+2011) may be missing from Instrument Sans.
+- On a loaded Mac a list can take only part of a UI test's drag (it stood still as the finger set off, then followed
+  the rest): `MotionUITests.launchSplit` checks the row it scrolled to is on screen and drags again for what is left
+  (at most 3 times). `launchSplitAtMain` still does a single drag; give it the same loop if it goes red.
+- A Claude session started on the phone waits for the computer's accounts (they come with `usage`, after the state),
+  within the link's wait: a UI test that starts one before the usage uses `-FakeHostUsageLag` with `-LinkWaitSeconds`
+  above it, and checks after the tap that the usage hadn't come yet.
