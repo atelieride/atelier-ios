@@ -19,16 +19,9 @@ final class NotificationService: UNNotificationServiceExtension {
         }
         bestAttempt = content
         let keys = KeychainPushKeyStore(accessGroup: SharedGroup.identifier)
-        if let opened = PushInbox.open(request.content.userInfo, keys: keys) {
-            content.title = opened.notice.title
-            content.subtitle = opened.notice.subtitle
-            content.body = opened.notice.body
-            content.threadIdentifier = opened.threadIdentifier
-            content.userInfo.merge(opened.routeInfo) { _, new in new }
-            if let category = opened.categoryIdentifier {
-                PushInbox.registerCategories()
-                content.categoryIdentifier = category
-            }
+        let opened = PushInbox.open(request.content.userInfo, keys: keys)
+        PushInbox.dress(content, with: opened)
+        if let opened {
             // Keeps the widgets and the Needs you control current while the app is closed; a failure here never costs
             // the notification.
             if let store = WidgetStore.shared,

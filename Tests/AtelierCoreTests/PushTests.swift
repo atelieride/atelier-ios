@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UserNotifications
 @testable import AtelierCore
 
 @Suite("Push notifications: keys, sealing, the keys' store (protocol §7)")
@@ -188,6 +189,35 @@ struct PushInboxTests {
         #expect(opened.categoryIdentifier == PushInbox.answerCategory)
         let route = try #require(PushInbox.route(opened.routeInfo))
         #expect(route == PushInbox.Route(computer: computer, terminal: "s-refactor", wait: "w-refactor-1"))
+    }
+
+    @Test("the extension trusts only what it opened: a relay's own category and route are dropped")
+    func dressTrustsOnlyTheOpenedNotice() throws {
+        // What a relay could put on a notification the extension can't open: buttons and a request of its choosing.
+        let forged: [AnyHashable: Any] = ["aps": ["category": "answer"],
+                                         "atelier": ["computer": UUID().uuidString, "id": "s-other", "wait": "w-forged"]]
+        let plain = UNMutableNotificationContent()
+        plain.userInfo = forged
+        plain.categoryIdentifier = PushInbox.answerCategory
+        PushInbox.dress(plain, with: nil, register: {})
+        #expect(plain.categoryIdentifier == "")
+        #expect(plain.userInfo["atelier"] == nil)
+        #expect(PushInbox.route(plain.userInfo) == nil)
+
+        let computer = UUID()
+        let opened = try Self.opened(Self.waitingWithKey, computer: computer)
+        let dressed = UNMutableNotificationContent()
+        dressed.userInfo = forged
+        var registered = false
+        PushInbox.dress(dressed, with: opened, register: { registered = true })
+        #expect(registered)
+        #expect(dressed.title == "Refactor the sidebar")
+        #expect(dressed.subtitle == "aurora-web")
+        #expect(dressed.body == "Needs permission · Bash npm test")
+        #expect(dressed.threadIdentifier == opened.threadIdentifier)
+        #expect(dressed.categoryIdentifier == PushInbox.answerCategory)
+        #expect(PushInbox.route(dressed.userInfo) == PushInbox.Route(computer: computer, terminal: "s-refactor",
+                                                                      wait: "w-refactor-1"))
     }
 
     @Test("no Allow and Deny without a wait, nor on a notice that isn't a wait: as before")

@@ -380,6 +380,28 @@ public enum PushInbox {
 }
 
 extension PushInbox {
+    /// Dresses a delivered notification from what the extension opened, and from nothing else: the relay is a blind
+    /// forwarder, so a category or route it put on the payload is dropped first. Nothing opened: the relay's generic
+    /// text, no buttons, and a tap that finds nothing to open. `register` makes Allow and Deny known before the
+    /// category that needs them is set.
+    public static func dress(_ content: UNMutableNotificationContent, with opened: Opened?,
+                             register: () -> Void = registerCategories) {
+        var info = content.userInfo
+        info[routeKey] = nil
+        content.userInfo = info
+        content.categoryIdentifier = ""
+        guard let opened else { return }
+        content.title = opened.notice.title
+        content.subtitle = opened.notice.subtitle
+        content.body = opened.notice.body
+        content.threadIdentifier = opened.threadIdentifier
+        content.userInfo.merge(opened.routeInfo) { _, new in new }
+        if let category = opened.categoryIdentifier {
+            register()
+            content.categoryIdentifier = category
+        }
+    }
+
     /// Allow and Deny on a permission request's notification (iOS shows them when it is pressed or pulled down).
     /// Both open the app, which asks Face ID for that very request before answering: nothing is answered from the
     /// notification itself.
