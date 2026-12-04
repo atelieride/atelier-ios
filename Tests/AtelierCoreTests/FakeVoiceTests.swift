@@ -65,7 +65,7 @@ struct FakeVoiceTests {
 
     @Test("takes the voice: the engine is prepared and started, the start cue plays, every view shows the phone")
     func takes() async throws {
-        let (_, engine, connection, _, model) = try await Self.live()
+        let (session, engine, connection, _, model) = try await Self.live()
         #expect(Array(engine.handled.prefix(2)) == [.prepare(locale: "en-US", words: ["Claude", "Atelier"]),
                                                     .start(voiceProcessing: true, eou: FakeHost.voiceEnd)])
         #expect(await eventually {
@@ -77,12 +77,13 @@ struct FakeVoiceTests {
         #expect(view.title == "Polish empty states")
         #expect(view.device == "iPhone")
         #expect(view.firstRun)
-        _ = model
+        // The voice session hears the computer through a weak reference: it must outlive the checks.
+        _ = (session, model)
     }
 
     @Test("a sentence: the computer thinks, the phone says the reply in its own voice, then listens again")
     func sentence() async throws {
-        let (_, engine, connection, _, model) = try await Self.live(lines: ["Check the empty states."])
+        let (session, engine, connection, _, model) = try await Self.live(lines: ["Check the empty states."])
         #expect(await eventually {
             connection.voice?.you == "Check the empty states." && connection.voice?.claude == FakeHost.voiceReply
         })
@@ -91,17 +92,19 @@ struct FakeVoiceTests {
             connection.voice?.phase == .listening && connection.voice?.firstRun == false
         })
         #expect(connection.voice?.saying == nil)
-        _ = model
+        // The voice session hears the computer through a weak reference: it must outlive the checks.
+        _ = (session, model)
     }
 
     @Test("a reply the computer made comes as audio: play, then playEnd")
     func plays() async throws {
-        let (_, engine, connection, _, model) = try await Self.live(Self.options { $0.voicePlays = true },
-                                                                    lines: ["Check."])
+        let (session, engine, connection, _, model) = try await Self.live(Self.options { $0.voicePlays = true },
+                                                                          lines: ["Check."])
         #expect(await eventually { engine.handled.contains(.playEnd(id: "r1")) })
         #expect(engine.handled.contains { if case .play("r1", _, _, false) = $0 { true } else { false } })
         #expect(await eventually { connection.voice?.phase == .listening && connection.voice?.firstRun == false })
-        _ = model
+        // The voice session hears the computer through a weak reference: it must outlive the checks.
+        _ = (session, model)
     }
 
     @Test("a permission the voice asks: a choice for another dialog does nothing, a tap on Yes answers it")
