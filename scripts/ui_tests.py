@@ -44,13 +44,15 @@ TERMINAL_TESTS = (
     "ImageUITests/Terminal",
 )
 # A Claude session's conversation: its rows, cards and composer in both styles, the older Atelier that opens the
-# terminal instead, and the new sessions that open on their conversation.
+# terminal instead, the new sessions that open on their conversation, and the ways into its changes (the files pill
+# in its bottom row, ··· › Changes).
 CONVERSATION_TESTS = (
     "AtelierUITests/Conversation|OlderAtelier|ToolRow|OlderPages|StatusBarTap|Prompt|StopWhile|NewMessages|TextLeft|"
     "Permission|Question|Card|RefusedRead|NewSession|TerminalStyle",
     "WidgetLinkUITests/Conversation",
     "ImageUITests",
     "ComposerUITests",
+    "ChangesUITests/Pill|Menu|CountsChange",
 )
 
 # Each area: the files it owns (path prefixes) and the UI tests that show it, as "Class" or "Class/pattern" (a regular
@@ -70,9 +72,11 @@ AREAS = [
                       "App/Sources/Debug/FakeHostProbe.swift"), CONVERSATION_TESTS),
     # A session's changed files and each file's lines; the scopes sit in the sidebar's folder, so this comes first.
     ("changes", ("App/Sources/Changes/", "Sources/AtelierCore/Sidebar/ChangeScope.swift"), ("ChangesUITests",)),
+    # The home and its control center (To review's files buttons open Changes).
     ("sessions", ("App/Sources/Sessions/", "Sources/AtelierCore/Sidebar/"), (
         "AtelierUITests",
         "NewSessionUITests",
+        "ChangesUITests/ToReview|NoPill",
         "MotionUITests/Row|Cue|NewSession|Spark|Wave|Waiting|Breathe|Selector|Pill|Sheet|Split|State|Rise|Turn|Glide",
         "WidgetLinkUITests/NewSession|Answer|Allow|Deny",
         "LookUITests/DressesLikeTheComputer",
