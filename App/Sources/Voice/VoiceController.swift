@@ -19,6 +19,10 @@ struct VoiceEngines {
             return VoiceEngines(available: true, make: { FakeSpeechEngine(lines: lines) }, microphone: { allowed })
         }
         #endif
+        if #available(iOS 26, *) {
+            return VoiceEngines(available: VoiceEngine.isSupported, make: { VoiceEngine() },
+                                microphone: { await Microphone.allowed() })
+        }
         return VoiceEngines(available: false, make: { nil }, microphone: { await Microphone.allowed() })
     }
 }
