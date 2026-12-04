@@ -4,7 +4,7 @@ import Foundation
 /// The fake host's fictional world, at a given time: one of everything Atelier's sidebar shows, so the UI tests and
 /// screenshots see it all.
 ///
-/// - aurora-web: workspaces (Main; Sidebar v2 with its folder and a Review activity; Docs, folded) and grouping by
+/// - aurora-web: changed files (`FakeChanges`: this session's 3, the project's 5), workspaces (Main; Sidebar v2 with its folder and a Review activity; Docs, folded) and grouping by
 ///   state: a permission wait, a working session in plan mode with subagents, one ready for review, a pinned idle
 ///   one in bypass mode, a dev server with a port, a session to resume.
 /// - relay: no layout yet (one group): a question, a session on the Work account with a pull request whose checks
@@ -36,7 +36,7 @@ struct FakeWorld {
         let due = dueSoon ? now + 12_000 : nil
 
         projects = [
-            Project(id: "p-aurora", name: "aurora-web", color: 1, open: true),
+            Project(id: "p-aurora", name: "aurora-web", color: 1, open: true, changes: FakeChanges.projectCounts),
             Project(id: "p-relay", name: "relay", color: 2, open: true),
             Project(id: "p-mobile", name: "mobile", color: 7, open: true),
             Project(id: "p-design", name: "design-system", color: 4, open: false),
@@ -51,7 +51,7 @@ struct FakeWorld {
                     lastMessageAt: now - 2 * minute, model: "Opus 5.5", contextPct: 64, account: "a-work",
                     folder: "sidebar-v2", worktree: true,
                     pr: PullRequest(number: 128, title: "Split the sidebar row", state: .draft, checks: .pending),
-                    ask: "a-refactor-1"),
+                    ask: "a-refactor-1", changes: FakeChanges.sessionCounts("s-refactor")),
             Session(id: "s-tests", project: "p-aurora", title: "Snapshot tests for rows", claude: true,
                     state: .running, createdAt: now - 40 * minute, section: .working, color: "#5EEAD4",
                     detail: "Edit SidebarRow.test.tsx", lastMessageAt: now - minute, model: "Sonnet 5",
@@ -62,7 +62,8 @@ struct FakeWorld {
                         .init(kind: .agent, label: "Write the error cases", since: now - 4 * minute),
                         .init(kind: .shell, label: "Run the row tests", command: "npx vitest --watch src/sidebar",
                               since: now - 12 * minute),
-                    ], wakes: [.init(label: "Nightly snapshot check", recurring: true, next: due ?? now + 3 * hour)])),
+                    ], wakes: [.init(label: "Nightly snapshot check", recurring: true, next: due ?? now + 3 * hour)]),
+                    changes: FakeChanges.sessionCounts("s-tests")),
             Session(id: "s-docs", project: "p-aurora", title: "Docs pass", claude: true, state: .done,
                     createdAt: now - 90 * minute, section: .review, color: "#F472B6", unread: true,
                     lastMessageAt: now - 28 * minute, model: "Haiku 5", contextPct: 22,

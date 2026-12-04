@@ -8,15 +8,19 @@ public struct Project: Codable, Sendable, Hashable, Identifiable {
     public var color: Int?
     /// Whether its window is open.
     public var open: Bool
+    /// What its changed files add up to; nil without an open window or without changes (absent from a computer older
+    /// than the changes view).
+    public var changes: ChangeCounts?
 
-    public init(id: String, name: String, color: Int?, open: Bool) {
+    public init(id: String, name: String, color: Int?, open: Bool, changes: ChangeCounts? = nil) {
         self.id = id
         self.name = name
         self.color = color
         self.open = open
+        self.changes = changes
     }
 
-    private enum CodingKeys: String, CodingKey { case id, name, color, open }
+    private enum CodingKeys: String, CodingKey { case id, name, color, open, changes }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -24,6 +28,7 @@ public struct Project: Codable, Sendable, Hashable, Identifiable {
         name = try c.decode(String.self, forKey: .name)
         color = Palette.place(try? c.decodeIfPresent(Int.self, forKey: .color))
         open = (try? c.decodeIfPresent(Bool.self, forKey: .open)) ?? false
+        changes = try? c.decodeIfPresent(ChangeCounts.self, forKey: .changes)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -32,6 +37,7 @@ public struct Project: Codable, Sendable, Hashable, Identifiable {
         try c.encode(name, forKey: .name)
         try c.encode(color, forKey: .color)
         try c.encode(open, forKey: .open)
+        try c.encodeIfPresent(changes, forKey: .changes)
     }
 }
 
@@ -428,6 +434,8 @@ public struct Session: Codable, Sendable, Hashable, Identifiable {
     public var ports: [ListeningPort]
     public var pr: PullRequest?
     public var cost: SessionCost?
+    /// What the changed files this Claude session is named on (sure or as a candidate) add up to; nil when none.
+    public var changes: ChangeCounts?
 
     public init(id: String, project: String, title: String, claude: Bool, state: SessionState,
                 waitingFor: WaitingFor? = nil, createdAt: Double, section: SessionSection? = nil,
@@ -437,7 +445,7 @@ public struct Session: Codable, Sendable, Hashable, Identifiable {
                 scheduled: Int? = nil, wakeAt: Double? = nil, profile: String? = nil, account: String? = nil,
                 folder: String? = nil, worktree: Bool = false, command: String? = nil, ports: [ListeningPort] = [],
                 pr: PullRequest? = nil, cost: SessionCost? = nil, ask: String? = nil,
-                background: BackgroundList? = nil) {
+                background: BackgroundList? = nil, changes: ChangeCounts? = nil) {
         self.id = id
         self.project = project
         self.title = title
@@ -470,12 +478,13 @@ public struct Session: Codable, Sendable, Hashable, Identifiable {
         self.cost = cost
         self.ask = ask
         self.background = background
+        self.changes = changes
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, project, title, claude, state, waitingFor, createdAt, section, color, starting, unread, detail,
              permission, wait, lastMessageAt, model, contextPct, mode, agents, work, scheduled, wakeAt, profile,
-             account, folder, worktree, command, ports, pr, cost, ask, background
+             account, folder, worktree, command, ports, pr, cost, ask, background, changes
     }
 
     public init(from decoder: any Decoder) throws {
@@ -514,6 +523,7 @@ public struct Session: Codable, Sendable, Hashable, Identifiable {
         ports = (try? c.decodeIfPresent(Lossy<ListeningPort>.self, forKey: .ports))?.items ?? []
         pr = try? c.decodeIfPresent(PullRequest.self, forKey: .pr)
         cost = try? c.decodeIfPresent(SessionCost.self, forKey: .cost)
+        changes = try? c.decodeIfPresent(ChangeCounts.self, forKey: .changes)
     }
 
     /// A string field, absent when empty or of another type.
@@ -555,6 +565,7 @@ public struct Session: Codable, Sendable, Hashable, Identifiable {
         if !ports.isEmpty { try c.encode(ports, forKey: .ports) }
         try c.encodeIfPresent(pr, forKey: .pr)
         try c.encodeIfPresent(cost, forKey: .cost)
+        try c.encodeIfPresent(changes, forKey: .changes)
     }
 
     /// The wait to repeat in `answer` while this session waits for a permission the list can grant or refuse.

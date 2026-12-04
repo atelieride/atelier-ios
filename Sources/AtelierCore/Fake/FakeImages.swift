@@ -25,7 +25,7 @@ extension FakeHost {
     static let imageBytesPerMinute = 12 * 1024 * 1024
 
     /// Why Atelier's strict schemas (zod `.strict()`, `src/main/remote/messages.ts`) would refuse a `say`, `image`,
-    /// `paste` or `context`; nil when they take it. Atelier answers a refused message "This message is not one Atelier
+    /// `paste`, `context`, `changes` or `diff`; nil when they take it. Atelier answers a refused message "This message is not one Atelier
     /// understands.", which the phone reads as an older Atelier: the fake refuses the same, so a phone that drifts from
     /// the schema fails its own tests.
     static func schemaProblem(_ message: [String: Any]) -> String? {
@@ -67,6 +67,15 @@ extension FakeHost {
         case "context":
             guard onlyKeys(["t", "rid", "id"]) else { return "an unknown field" }
             guard isRid(message["rid"]), isTerminal(message["id"]) else { return "its shape" }
+        case "changes":
+            guard onlyKeys(["t", "rid", "project"]) else { return "an unknown field" }
+            guard isRid(message["rid"]), isTerminal(message["project"]) else { return "its shape" }
+        case "diff":
+            guard onlyKeys(["t", "rid", "project", "key"]) else { return "an unknown field" }
+            guard isRid(message["rid"]), isTerminal(message["project"]), let key = message["key"] as? String,
+                  key.utf16.count == 22, key.unicodeScalars.allSatisfy({ scalar in
+                      scalar.isASCII && (CharacterSet.alphanumerics.contains(scalar) || scalar == "_" || scalar == "-")
+                  }) else { return "its shape" }
         case "paste":
             guard onlyKeys(["t", "rid", "id", "image"]) else { return "an unknown field" }
             guard isRid(message["rid"]), isTerminal(message["id"]), isReference(message["image"]) else {

@@ -106,6 +106,13 @@ public final class FakeHost {
         public var contextUsage = true
         /// How long an analysis takes, its steps spread over it.
         public var contextLag: Duration = .milliseconds(1200)
+        /// The computer's Atelier shows a project's changed files (`changes`, `diff`, and `changes` counts in `state`).
+        /// Off, it is older than that: the counts are left out and both requests are answered "This message is not one
+        /// Atelier understands.".
+        public var changes = true
+        /// The project's window is closed on the "Mac" while the phone asks: `changes` and `diff` are refused `invalid`
+        /// "Open this project's window on the computer to see its changes.", though `state` still carries the counts.
+        public var changesClosed = false
         /// The Atelier version `welcome` names.
         public var atelierVersion = "2.4.0"
         public init() {}
@@ -223,9 +230,14 @@ public final class FakeHost {
         }).map { project in
             var shown = project
             if options.noWindows { shown.open = false }
+            // A project without an open window has no changes to count, and an older Atelier counts none.
+            if options.noWindows || !options.changes { shown.changes = nil }
             return shown
         }
         var listed = world.sessions, ended = world.resumables, claudeAccounts = world.accounts
+        if !options.changes {
+            for index in listed.indices { listed[index].changes = nil }
+        }
         if options.oneAccount {
             claudeAccounts = claudeAccounts.filter(\.isDefault)
             for index in listed.indices { listed[index].account = nil }
@@ -552,6 +564,12 @@ public final class FakeHost {
         case "context":
             guard let rid else { return }
             receiveContext(id: id, rid: rid, link: link)
+        case "changes":
+            guard let rid else { return }
+            receiveChanges(message, rid: rid, link: link)
+        case "diff":
+            guard let rid else { return }
+            receiveDiff(message, rid: rid, link: link)
         default:
             break
         }

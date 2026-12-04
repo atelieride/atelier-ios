@@ -1,0 +1,141 @@
+import Foundation
+import Observation
+
+/// One file's diff as the Changes sheet shows it.
+public enum FileDiffState: Equatable, Sendable {
+    case loaded(FileDiff)
+    /// The file was committed or reverted since the list was read (the computer answered `not-found`).
+    case noLongerChanged
+    /// The project's window closed meanwhile.
+    case closedWindow
+    case failed(String)
+}
+
+/// What the Changes sheet of one session shows: a project's changed files, the scope they are narrowed to, and each
+/// file's diff on request. One per open sheet. The list is read again whenever the project's or the session's counts
+/// change in `state`, so the sheet follows the work while it is open.
+@MainActor
+@Observable
+public final class ChangesModel {
+    public enum State: Equatable, Sendable {
+        case loading
+        case loaded(ChangeList)
+        /// The project's window is closed on the computer: its changes can't be read, which is not "no changes".
+        case closedWindow
+        /// The computer's Atelier predates the changes view.
+        case needsUpdate
+        case failed(String)
+    }
+
+    /// What Atelier answers `changes` for a project whose window is closed.
+    static let closedWindowMessage = "Open this project's window on the computer to see its changes."
+
+    public let project: String
+    public let session: String
+    public private(set) var state: State = .loading
+    /// Starts on the session itself; the sheet doesn't keep the choice between openings.
+    public var scope: ChangeScope
+    @ObservationIgnored private weak var connection: ComputerConnection?
+
+    public init(connection: ComputerConnection, project: String, session: String) {
+        self.connection = connection
+        self.project = project
+        self.session = session
+        scope = .session(session)
+    }
+
+    /// The scopes this session offers on this computer.
+    public var choices: [ScopeChoice] {
+        guard let connection, let session = connection.sessions.first(where: { $0.id == session }) else {
+            return [ScopeChoice(scope: .session(session), title: ChangeScopes.sessionTitle),
+                    ScopeChoice(scope: .project, title: ChangeScopes.projectTitle)]
+        }
+        return ChangeScopes.offered(session: session, layout: connection.layouts[project], features: connection.features)
+    }
+
+    /// The files the chosen scope lists.
+    public var files: [ChangedFile] {
+        guard case .loaded(let list) = state, let connection else { return [] }
+        let live = Set(connection.sessions.filter(\.claude).map(\.id))
+        return ChangeScopes.files(list, scope: scope, layout: connection.layouts[project], liveSessions: live)
+    }
+
+    /// Reads the list. A list on screen stays while it is read again, and through a failure that says nothing about
+    /// the changes themselves (a dropped link); a closed window or an older computer replaces it.
+    public func load() async {
+        guard let connection else { return }
+        if connection.predatesChanges { return state = .needsUpdate }
+        if case .loaded = state {} else { state = .loading }
+        do {
+            state = .loaded(try await connection.changes(in: project))
+        } catch let error as RequestError {
+            if let refusal = Self.refusal(error, predates: connection.predatesChanges) { return state = refusal }
+            if case .loaded = state { return }
+            state = .failed(Self.describe(error))
+        } catch {
+            if case .loaded = state { return }
+            state = .failed("The changes couldn't be read.")
+        }
+    }
+
+    /// One file's diff, by the key the list gave it.
+    public func diff(_ key: String) async -> FileDiffState {
+        guard let connection else { return .failed("The computer isn't connected.") }
+        do {
+            return .loaded(try await connection.diff(in: project, key: key))
+        } catch let error as RequestError {
+            if case .host(.notFound, _) = error { return .noLongerChanged }
+            if case .host(.invalid, let message) = error, message == Self.closedWindowMessage { return .closedWindow }
+            return .failed(Self.describe(error))
+        } catch {
+            return .failed("The file couldn't be read.")
+        }
+    }
+
+    /// Keeps the list current: reads it again each time the project's or the session's counts change, until the task
+    /// is cancelled. Run it beside `load()` for as long as the sheet is open.
+    public func follow() async {
+        var seen = counts()
+        while !Task.isCancelled {
+            await nextChange()
+            let now = counts()
+            guard now != seen else { continue }
+            seen = now
+            await load()
+        }
+    }
+
+    private struct Counts: Equatable {
+        var project: ChangeCounts?
+        var session: ChangeCounts?
+    }
+
+    private func counts() -> Counts {
+        Counts(project: connection?.projects.first { $0.id == project }?.changes,
+               session: connection?.sessions.first { $0.id == session }?.changes)
+    }
+
+    /// Returns when anything `counts()` reads has changed.
+    private func nextChange() async {
+        await withCheckedContinuation { continuation in
+            withObservationTracking { _ = counts() } onChange: { continuation.resume() }
+        }
+    }
+
+    /// What a refused `changes` means for the sheet, when it means something other than a failure.
+    private static func refusal(_ error: RequestError, predates: Bool) -> State? {
+        guard case .host(let code, let message) = error else { return nil }
+        if code == .invalid, message == closedWindowMessage { return .closedWindow }
+        if error.needsNewerHost || (code == .invalid && predates) { return .needsUpdate }
+        return nil
+    }
+
+    private static func describe(_ error: RequestError) -> String {
+        switch error {
+        case .host(_, let message) where !message.isEmpty: message
+        case .notConnected, .connectionLost: "The computer isn't connected."
+        case .timedOut: "The computer didn't answer in time."
+        default: "The changes couldn't be read."
+        }
+    }
+}

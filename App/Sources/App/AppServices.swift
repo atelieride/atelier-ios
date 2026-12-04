@@ -35,6 +35,11 @@ import UIKit
 ///                               `paste` as messages it doesn't understand
 ///   -FakeHostPredatesContext YES   the fake computer's Atelier predates analysing a session's context: it refuses
 ///                               `context` as a message it doesn't understand
+///   -FakeHostChangesOlderAtelier YES   the fake computer's Atelier predates the changes view (version 0.2.0-beta.37
+///                               unless -FakeHostAtelierVersion says another): its state carries no `changes`, and
+///                               `changes` and `diff` are refused as messages it doesn't understand
+///   -FakeHostChangesClosed YES   the fake computer refuses `changes` and `diff` as a project whose window is closed
+///                               does, though its state still counts the changes
 ///   -FakeHostContextLag <ms>    how long the fake computer's analysis of a session's context takes (1200 by default)
 ///   -FakeClipboardImages <n>    a paste finds that many fixture images and no text, in place of the system
 ///                               pasteboard (UI tests never touch the real one, which a simulator can share with the Mac)
@@ -132,6 +137,8 @@ struct LaunchOptions {
     var fakeHostOldAtelier = false
     var fakeHostPredatesImages = false
     var fakeHostPredatesContext = false
+    var fakeHostChangesOlderAtelier = false
+    var fakeHostChangesClosed = false
     var fakeHostContextLag: Duration?
     /// The fixture images a paste finds instead of the system pasteboard's; nil reads the pasteboard.
     var fakeClipboardImages: Int?
@@ -223,6 +230,8 @@ struct LaunchOptions {
         options.fakeHostOldAtelier = defaults.bool(forKey: "FakeHostOldAtelier")
         options.fakeHostPredatesImages = defaults.bool(forKey: "FakeHostPredatesImages")
         options.fakeHostPredatesContext = defaults.bool(forKey: "FakeHostPredatesContext")
+        options.fakeHostChangesOlderAtelier = defaults.bool(forKey: "FakeHostChangesOlderAtelier")
+        options.fakeHostChangesClosed = defaults.bool(forKey: "FakeHostChangesClosed")
         if let milliseconds = defaults.string(forKey: "FakeHostContextLag").flatMap(Double.init) {
             options.fakeHostContextLag = .milliseconds(milliseconds)
         }
@@ -398,6 +407,10 @@ enum AppServices {
         hostOptions.startOverSignal = options.fakeHostStartOverSignal
         hostOptions.olderPageSignal = options.fakeHostOlderPageSignal
         if let gap = options.fakeHostQuestionGap { hostOptions.questionGap = gap }
+        hostOptions.changes = !options.fakeHostChangesOlderAtelier
+        hostOptions.changesClosed = options.fakeHostChangesClosed
+        // An Atelier without the changes view is the last release that had none, unless a version is given.
+        if options.fakeHostChangesOlderAtelier { hostOptions.atelierVersion = ComputerConnection.lastWithoutChanges }
         if let version = options.fakeHostAtelierVersion { hostOptions.atelierVersion = version }
         let host = FakeHost(options: hostOptions)
         fakeHost = host
