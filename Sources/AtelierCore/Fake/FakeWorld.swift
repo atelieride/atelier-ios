@@ -4,9 +4,10 @@ import Foundation
 /// The fake host's fictional world, at a given time: one of everything Atelier's sidebar shows, so the UI tests and
 /// screenshots see it all.
 ///
-/// - aurora-web: changed files (`FakeChanges`: this session's 3, the project's 5), workspaces (Main; Sidebar v2 with its folder and a Review activity; Docs, folded) and grouping by
-///   state: a permission wait, a working session in plan mode with subagents, one ready for review, a pinned idle
-///   one in bypass mode, a dev server with a port, a session to resume.
+/// - aurora-web: changed files (`FakeChanges`: Refactor the sidebar's 3, the project's 7), workspaces (Main; Sidebar
+///   v2 with its folder and a Review activity; Docs, folded) and grouping by state: a permission wait, a working
+///   session in plan mode with subagents, one ready for review, a pinned idle one in bypass mode, a dev server with a
+///   port, a session to resume.
 /// - relay: no layout yet (one group): a question, a session on the Work account with a pull request whose checks
 ///   pass, a finished one, a terminal with a port, a session to resume.
 /// - mobile: not grouping by state: an error, a permission wait whose row is a step behind the Mac (answering it says

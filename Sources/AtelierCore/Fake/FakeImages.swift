@@ -25,9 +25,9 @@ extension FakeHost {
     static let imageBytesPerMinute = 12 * 1024 * 1024
 
     /// Why Atelier's strict schemas (zod `.strict()`, `src/main/remote/messages.ts`) would refuse a `say`, `image`,
-    /// `paste`, `context`, `changes` or `diff`; nil when they take it. Atelier answers a refused message "This message is not one Atelier
-    /// understands.", which the phone reads as an older Atelier: the fake refuses the same, so a phone that drifts from
-    /// the schema fails its own tests.
+    /// `paste`, `context`, `changes` or `diff`; nil when they take it. Atelier answers a refused message "This message
+    /// is not one Atelier understands.", which the phone reads as an older Atelier: the fake refuses the same, so a
+    /// phone that drifts from the schema fails its own tests.
     static func schemaProblem(_ message: [String: Any]) -> String? {
         func isRid(_ value: Any?) -> Bool { (value as? Int).map { (1...Int(Int32.max)).contains($0) } ?? false }
         func isTerminal(_ value: Any?) -> Bool { (value as? String).map { (1...64).contains($0.utf16.count) } ?? false }
