@@ -43,6 +43,8 @@ WORSE_BY=1
 
 fail() { echo "error: $*" >&2; exit 1; }
 say() { echo "$*" >&2; }
+# shellcheck source=scripts/devices.sh
+source scripts/devices.sh
 
 device=""
 simulator=0
@@ -251,44 +253,14 @@ fi
 
 provisioning=()
 if [[ -n "$device" ]]; then
-  # The signing team: Config/Local.xcconfig (git-ignored), never the example's placeholder.
-  # `|| true`: without the file, sed fails and pipefail would end the script before the message below.
-  team=$(sed -n 's/^[[:space:]]*DEVELOPMENT_TEAM[[:space:]]*=[[:space:]]*\([A-Z0-9]\{10\}\).*/\1/p' \
-    Config/Local.xcconfig 2>/dev/null | tail -1 || true)
-  [[ -n "$team" && "$team" != ABCDE12345 ]] \
+  team=$(signing_team)
+  [[ -n "$team" ]] \
     || fail "No signing team: copy Config/Local.xcconfig.example to Config/Local.xcconfig and set DEVELOPMENT_TEAM."
-  # A device by its UDID (00008110-001A2B3C4D5E801E, or 40 hex digits on older iPhones) or its name, which is
-  # looked up in CoreDevice's list (only read) and turned into that one iPhone's UDID: two named alike are refused
-  # rather than one picked. platform=iOS with an id never matches a simulator, and xcodebuild touches only the
-  # device it names.
+  # platform=iOS with an id never matches a simulator, and xcodebuild touches only the device it names.
   where="\"$device\""
-  if [[ ! "$device" =~ ^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}$ && ! "$device" =~ ^[0-9A-Fa-f]{40}$ ]]; then
-    mkdir -p "$OUT"
-    xcrun devicectl list devices --quiet --timeout 30 --json-output "$OUT/devices.json" >/dev/null 2>&1 \
-      || fail "devicectl couldn't list the devices: pass the iPhone's UDID (Xcode › Devices) with --device."
-    resolved=$(/usr/bin/python3 -I - "$OUT/devices.json" "$device" <<'PY'
-import json, sys
-
-path, wanted = sys.argv[1:3]
-with open(path) as f:
-    devices = json.load(f).get("result", {}).get("devices", [])
-found = []
-for device in devices:
-    # The `properties` dictionary, or the older keys it replaces.
-    props = device.get("properties") or {}
-    hardware = props.get("hardware") or device.get("hardwareProperties") or {}
-    name = (props.get("state") or {}).get("name") or (device.get("deviceProperties") or {}).get("name") or ""
-    if hardware.get("reality") == "physical" and hardware.get("platform") == "iOS" \
-            and name.casefold() == wanted.casefold() and hardware.get("udid"):
-        found.append(hardware["udid"])
-if len(found) != 1:
-    print("error: " + (f"no iPhone named \"{wanted}\" is known to this Mac" if not found else
-                       f"{len(found)} iPhones are named \"{wanted}\" ({', '.join(found)}): pass one's UDID"),
-          file=sys.stderr)
-    sys.exit(1)
-print(found[0])
-PY
-    ) || fail "Which iPhone? --device <UDID or name> (as Xcode › Devices shows it)."
+  resolved=$(device_udid "$device" "$OUT") \
+    || fail "Which iPhone? --device <UDID or name> (as Xcode › Devices shows it)."
+  if [[ "$resolved" != "$device" ]]; then
     say "\"$device\" is the iPhone $resolved."
     where="\"$device\" ($resolved)"
     device="$resolved"
