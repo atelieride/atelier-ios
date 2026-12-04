@@ -64,6 +64,7 @@ import UIKit
 ///                               argument under that name would shadow every write Settings makes)
 ///   -LinkWaitSeconds <s>        how long a link from outside waits for its computer, instead of 15 seconds
 ///   -OpenLinkAtLaunch <url>     a link handed over as the app starts, as when a widget's tap launches it
+///   -OpenChangesAtLaunch <session id>   the Changes sheet of that session, opened once the computer's state lists it
 ///   -RunStartSessionIntent <project>   runs Start a session (Claude) in that project id as the app starts, as when
 ///                               Shortcuts, a control or the Action button launches it
 ///   -NotificationActionAtLaunch allow|deny|open   with the fake host: as when Allow, Deny or a tap on the
@@ -155,6 +156,8 @@ struct LaunchOptions {
     var claudeSessionStyle: String?
     var linkWait = Router.linkWait
     var openLinkAtLaunch: URL?
+    /// The session whose Changes sheet opens as the app starts; nil opens none.
+    var openChangesAtLaunch: String?
     var runStartSessionIntent: String?
     var notificationActionAtLaunch: String?
     var widgetGallery = false
@@ -253,6 +256,7 @@ struct LaunchOptions {
             options.linkWait = .seconds(seconds)
         }
         options.openLinkAtLaunch = defaults.string(forKey: "OpenLinkAtLaunch").flatMap(URL.init(string:))
+        options.openChangesAtLaunch = defaults.string(forKey: "OpenChangesAtLaunch")
         options.runStartSessionIntent = defaults.string(forKey: "RunStartSessionIntent")
         options.notificationActionAtLaunch = defaults.string(forKey: "NotificationActionAtLaunch")
         options.widgetGallery = defaults.bool(forKey: "WidgetGallery")

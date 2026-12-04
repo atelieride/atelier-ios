@@ -68,6 +68,10 @@ AREAS = [
     # read it).
     ("conversation", ("App/Sources/Conversation/", "Sources/AtelierCore/Conversation/",
                       "App/Sources/Debug/FakeHostProbe.swift"), CONVERSATION_TESTS),
+    # A session's changed files and each file's lines; the scopes sit in the sidebar's folder, so this comes first.
+    ("changes", ("App/Sources/Changes/", "Sources/AtelierCore/Protocol/Changes.swift",
+                 "Sources/AtelierCore/Sidebar/ChangeScope.swift", "Sources/AtelierCore/Store/ChangesModel.swift"),
+     ("ChangesUITests",)),
     ("sessions", ("App/Sources/Sessions/", "Sources/AtelierCore/Sidebar/"), (
         "AtelierUITests",
         "NewSessionUITests",

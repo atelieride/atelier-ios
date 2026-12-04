@@ -88,6 +88,10 @@ struct SessionsStack: View {
                     if let connection = model.selectedConnection {
                         BackgroundSheet(connection: connection, shown: session)
                     }
+                case .changes(let session):
+                    if let connection = model.selectedConnection {
+                        ChangesSheet(connection: connection, shown: session)
+                    }
                 case .whatsNew(let presentation):
                     WhatsNewSheet(presentation: presentation)
                 case .answer(let request):

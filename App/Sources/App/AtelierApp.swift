@@ -145,6 +145,9 @@ struct AtelierApp: App {
             self.widgets = widgets
         }
         model.startSelected()
+        #if DEBUG
+        if let session = options.openChangesAtLaunch { openChanges(of: session, model: model) }
+        #endif
         if let earlyLink {
             self.earlyLink = nil
             router.open(earlyLink, model: model)
@@ -191,6 +194,22 @@ struct AtelierApp: App {
                                 at: Date().timeIntervalSince1970 * 1000, wait: "w-refactor-1")
         let info = PushInbox.Opened(computer: computer, notice: notice).routeInfo
         delegate.notifications.respond(info, action: action == "open" ? UNNotificationDefaultActionIdentifier : action)
+    }
+
+    /// Opens the Changes sheet of the session `id` (`-OpenChangesAtLaunch`), once the selected computer's state lists
+    /// it, as the session's own buttons do; gives up after 30 s.
+    private func openChanges(of id: String, model: AppModel) {
+        let router = router
+        Task {
+            let deadline = ContinuousClock.now + .seconds(30)
+            while ContinuousClock.now < deadline {
+                if let session = model.selectedConnection?.sessions.first(where: { $0.id == id }) {
+                    router.sheet = .changes(session)
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+        }
     }
 
     /// Runs Start a session in `project` as the system does for Shortcuts or a control: in the app, as it launches.
@@ -273,6 +292,8 @@ final class Router {
         case sessionUsage(Session)
         /// What runs in one session's background, item by item (its background pill), as it was shown.
         case background(Session)
+        /// One session's changed files, and each file's lines, as it was shown: always opens on the session's own.
+        case changes(Session)
         /// A widget's Allow or Deny: that very request, confirmed with Face ID before it goes.
         case answer(AnswerRequest)
         /// After an update, once: the builds' notes since the one last opened.
@@ -286,6 +307,7 @@ final class Router {
             case .account(let id): "account-\(id)"
             case .sessionUsage(let session): "session-usage-\(session.id)"
             case .background(let session): "background-\(session.id)"
+            case .changes(let session): "changes-\(session.id)"
             case .answer(let request): "answer-\(request.id)"
             case .whatsNew: "whats-new"
             }
