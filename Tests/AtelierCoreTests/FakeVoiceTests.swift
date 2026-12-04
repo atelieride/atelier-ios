@@ -71,8 +71,9 @@ struct FakeVoiceTests {
         #expect(await eventually {
             engine.handled.contains { if case .play(_, _, FakeHost.voiceRate, true) = $0 { true } else { false } }
         })
+        // The computer sends the cue, then the view that says it listens.
+        #expect(await eventually { connection.voice?.phase == .listening })
         let view = try #require(connection.voice)
-        #expect(view.phase == .listening)
         #expect(view.id == "s-polish")
         #expect(view.title == "Polish empty states")
         #expect(view.device == "iPhone")
