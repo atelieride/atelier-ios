@@ -1,0 +1,434 @@
+import AtelierCore
+import CoreText
+import SwiftUI
+import UIKit
+
+extension AuroraFont {
+    /// Instrument Sans for UIKit, scaled for the text size in `traits` as `ui(_:_:relativeTo:)` is in SwiftUI.
+    static func uiFont(_ size: CGFloat, _ weight: Weight = .regular, relativeTo style: UIFont.TextStyle = .body,
+                       traits: UITraitCollection) -> UIFont {
+        scaled(uiName(weight), size: size, relativeTo: style, traits: traits)
+    }
+
+    /// JetBrains Mono for UIKit, scaled for the text size in `traits` as `mono(_:_:relativeTo:)` is in SwiftUI.
+    static func monoFont(_ size: CGFloat, _ weight: Weight = .regular, relativeTo style: UIFont.TextStyle = .body,
+                         traits: UITraitCollection) -> UIFont {
+        scaled(monoName(weight), size: size, relativeTo: style, traits: traits)
+    }
+
+    private static func scaled(_ name: String, size: CGFloat, relativeTo style: UIFont.TextStyle,
+                               traits: UITraitCollection) -> UIFont {
+        let font = UIFont(name: name, size: size) ?? .systemFont(ofSize: size)
+        return UIFontMetrics(forTextStyle: style).scaledFont(for: font, compatibleWith: traits)
+    }
+
+    /// `font`'s italic face when its family has one. Without one it stays upright, as SwiftUI's `italic()` leaves
+    /// Instrument Sans.
+    static func italic(_ font: UIFont) -> UIFont {
+        let traits = font.fontDescriptor.symbolicTraits.union(.traitItalic)
+        guard let descriptor = font.fontDescriptor.withSymbolicTraits(traits) else { return font }
+        let italic = UIFont(descriptor: descriptor, size: font.pointSize)
+        let found = italic.familyName == font.familyName && italic.fontDescriptor.symbolicTraits.contains(.traitItalic)
+        return found ? italic : font
+    }
+
+    /// `font` with digits all one width (`monospacedDigit()`).
+    static func monospacedDigits(_ font: UIFont) -> UIFont {
+        let feature: [UIFontDescriptor.FeatureKey: Int] = [
+            .type: kNumberSpacingType, .selector: kMonospacedNumbersSelector,
+        ]
+        return UIFont(descriptor: font.fontDescriptor.addingAttributes([.featureSettings: [feature]]),
+                      size: font.pointSize)
+    }
+}
+
+/// The UIKit side of the look's fonts, the same faces and sizes as its SwiftUI ones.
+extension MarkdownLook {
+    /// `body`.
+    func bodyFont(_ traits: UITraitCollection) -> UIFont {
+        switch self {
+        case .conversation: AuroraFont.uiFont(15.5, traits: traits)
+        case .terminal: AuroraFont.monoFont(12.5, traits: traits)
+        }
+    }
+
+    /// `strong`.
+    func strongFont(_ traits: UITraitCollection) -> UIFont {
+        switch self {
+        case .conversation: AuroraFont.uiFont(15.5, .semibold, traits: traits)
+        case .terminal: AuroraFont.monoFont(12.5, .bold, traits: traits)
+        }
+    }
+
+    /// `inlineCode`.
+    func inlineCodeFont(_ traits: UITraitCollection) -> UIFont {
+        switch self {
+        case .conversation: AuroraFont.monoFont(13.5, traits: traits)
+        case .terminal: AuroraFont.monoFont(12.5, .bold, traits: traits)
+        }
+    }
+
+    /// `heading(_:)`.
+    func headingFont(_ level: Int, traits: UITraitCollection) -> UIFont {
+        switch self {
+        case .conversation:
+            let size: CGFloat = level == 1 ? 19 : level == 2 ? 17.5 : 16
+            return AuroraFont.uiFont(size, .semibold, relativeTo: .headline, traits: traits)
+        case .terminal:
+            return AuroraFont.monoFont(12.5, .bold, traits: traits)
+        }
+    }
+
+    /// Above a heading, on top of the space between blocks.
+    var headingTop: CGFloat { self == .conversation ? 4 : 0 }
+
+    /// Between a heading's lines: none in the Conversation style; the Terminal style's rows (and its dialog card)
+    /// space every line of their text as its body.
+    var headingLineSpacing: CGFloat { self == .conversation ? 0 : lineSpacing }
+}
+
+/// Replies' prose and other text as attributed strings for `SelectableText`, styled as the SwiftUI text they replace:
+/// the same fonts, colours, spacing, list markers and inline code. Kept by their text, look and text size, so a row
+/// scrolled back into view isn't styled again; styled again when the theme worn changes.
+@MainActor
+enum StyledText {
+    /// The most prose runs kept.
+    static let limit = 500
+    /// The most inline texts kept: a reply has several (its table's cells).
+    static let inlineLimit = 2000
+
+    /// A thin space each side of inline code in the Conversation look: its box's padding.
+    static let codePadding = "\u{2009}"
+    /// Between the items of a list.
+    static let itemSpacing: CGFloat = 4
+    /// Between a list item's marker column and its words.
+    static let markerGap: CGFloat = 7
+    /// Each level of a nested list, and the room before the first.
+    static let depthIndent: CGFloat = 18
+    static let listIndent: CGFloat = 2
+
+    private final class Styled {
+        let text: NSAttributedString
+        let palette: ThemePalette
+        init(_ text: NSAttributedString, palette: ThemePalette) {
+            self.text = text
+            self.palette = palette
+        }
+    }
+
+    /// What a prose run is kept by.
+    private final class ProseKey: NSObject {
+        let blocks: [MarkdownBlock]
+        let look: MarkdownLook
+        let quoted: Bool
+        let size: UIContentSizeCategory
+        /// The display's scale, which the checkboxes are drawn at.
+        let scale: CGFloat
+
+        init(_ blocks: [MarkdownBlock], _ look: MarkdownLook, _ quoted: Bool, _ traits: UITraitCollection) {
+            self.blocks = blocks
+            self.look = look
+            self.quoted = quoted
+            size = traits.preferredContentSizeCategory
+            scale = traits.displayScale
+        }
+
+        override var hash: Int {
+            var hasher = Hasher()
+            hasher.combine(blocks)
+            hasher.combine(look)
+            hasher.combine(quoted)
+            hasher.combine(size.rawValue)
+            hasher.combine(scale)
+            return hasher.finalize()
+        }
+
+        override func isEqual(_ object: Any?) -> Bool {
+            guard let other = object as? ProseKey else { return false }
+            return blocks == other.blocks && look == other.look && quoted == other.quoted && size == other.size
+                && scale == other.scale
+        }
+    }
+
+    private static let proseCache: NSCache<ProseKey, Styled> = {
+        let cache = NSCache<ProseKey, Styled>()
+        cache.countLimit = limit
+        return cache
+    }()
+
+    private static let inlineCache: NSCache<NSString, Styled> = {
+        let cache = NSCache<NSString, Styled>()
+        cache.countLimit = inlineLimit
+        return cache
+    }()
+
+    /// Paragraphs, headings, lists and rules as one text, one paragraph each (a list item each), joined by line
+    /// breaks; a line break inside a block is a line separator. Its fonts are scaled for `traits`' text size, its
+    /// checkboxes drawn at its display scale.
+    static func prose(_ blocks: [MarkdownBlock], look: MarkdownLook, quoted: Bool,
+                      traits: UITraitCollection) -> NSAttributedString {
+        let key = ProseKey(blocks, look, quoted, traits)
+        let palette = LiveLook.shared.look.palette
+        if let hit = proseCache.object(forKey: key), hit.palette == palette { return hit.text }
+        let text = ProseStyle(look: look, quoted: quoted, traits: traits).text(blocks)
+        proseCache.setObject(Styled(text, palette: palette), forKey: key)
+        return text
+    }
+
+    /// Inline Markdown (emphasis, code spans, links) in `font` and `color`, its strong and code runs as in prose.
+    /// `font` is at the look's body size for the text size worn: the strong and code fonts are scaled with it.
+    static func inline(_ markdown: String, look: MarkdownLook, font: UIFont, color: UIColor) -> NSAttributedString {
+        let key = "\(look)\u{0}\(font.fontName)\u{0}\(font.pointSize)\u{0}\(rgba(color))\u{0}\(markdown)" as NSString
+        let palette = LiveLook.shared.look.palette
+        if let hit = inlineCache.object(forKey: key), hit.palette == palette { return hit.text }
+        let standard = UITraitCollection(preferredContentSizeCategory: .large)
+        let scale = font.pointSize / look.bodyFont(standard).pointSize
+        let style = ProseStyle(look: look, base: font, color: color, scale: scale)
+        let text = style.inline(markdown, font: font, color: color)
+        inlineCache.setObject(Styled(text, palette: palette), forKey: key)
+        return text
+    }
+
+    /// Text as it is, in one font and colour, `lineSpacing` between its lines.
+    static func plain(_ text: String, font: UIFont, color: UIColor, lineSpacing: CGFloat) -> NSAttributedString {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = lineSpacing
+        return NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color,
+                                                              .paragraphStyle: paragraph])
+    }
+
+    /// What accessibility reads of a styled text: its words, markers and padding as they are drawn, without the
+    /// images (checkboxes) and the rules' stand-in text.
+    static func label(of text: NSAttributedString) -> String {
+        var words = ""
+        text.enumerateAttributes(in: NSRange(location: 0, length: text.length)) { attributes, range, _ in
+            if attributes[.attachment] != nil || attributes[.atelierRule] != nil { return }
+            words += (text.string as NSString).substring(with: range)
+        }
+        // A marker's tab reads as a space; a checkbox's tab, with nothing before it, as nothing.
+        return words
+            .replacingOccurrences(of: "\u{2028}", with: "\n")
+            .split(separator: "\n", omittingEmptySubsequences: true)
+            .map { $0.replacingOccurrences(of: "\t", with: " ").trimmingCharacters(in: Self.spaces) }
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n")
+    }
+
+    /// Plain spaces only: a thin space is inline code's padding, read as it is.
+    private static let spaces = CharacterSet(charactersIn: " ")
+
+    private static func rgba(_ color: UIColor) -> String {
+        var (r, g, b, a): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+        color.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return "\(r),\(g),\(b),\(a)"
+    }
+}
+
+/// The fonts and colours of one look, and how its blocks become paragraphs.
+@MainActor
+private struct ProseStyle {
+    let look: MarkdownLook
+    let body: UIFont
+    let strong: UIFont
+    let code: UIFont
+    let emphasis: UIFont
+    /// The text's colour: `text2`, or `text3` inside a quote.
+    let tone: UIColor
+    let traits: UITraitCollection
+
+    init(look: MarkdownLook, quoted: Bool, traits: UITraitCollection) {
+        self.look = look
+        self.traits = traits
+        body = look.bodyFont(traits)
+        strong = look.strongFont(traits)
+        code = look.inlineCodeFont(traits)
+        emphasis = AuroraFont.italic(body)
+        tone = UIColor(quoted ? Aurora.text3 : Aurora.text2)
+    }
+
+    /// For inline text alone: the look's fonts at the standard text size, scaled by `scale`.
+    init(look: MarkdownLook, base: UIFont, color: UIColor, scale: CGFloat) {
+        let standard = UITraitCollection(preferredContentSizeCategory: .large)
+        self.look = look
+        traits = standard
+        body = base
+        let strong = look.strongFont(standard)
+        self.strong = strong.withSize(strong.pointSize * scale)
+        let code = look.inlineCodeFont(standard)
+        self.code = code.withSize(code.pointSize * scale)
+        let body = look.bodyFont(standard)
+        emphasis = AuroraFont.italic(body.withSize(body.pointSize * scale))
+        tone = color
+    }
+
+    /// A paragraph's text, its spacing and its indents.
+    private struct Paragraph {
+        let text: NSMutableAttributedString
+        /// The font of its line break.
+        let font: UIFont
+        let lineSpacing: CGFloat
+        /// From the block (or item) before it to its first line.
+        let above: CGFloat
+        /// Indents and tab stops (a list item's); spacing is set when the paragraphs are joined.
+        var style = NSMutableParagraphStyle()
+        /// A fixed line height (a rule's).
+        var lineHeight: CGFloat?
+    }
+
+    func text(_ blocks: [MarkdownBlock]) -> NSAttributedString {
+        var paragraphs: [Paragraph] = []
+        for block in blocks {
+            switch block {
+            case .paragraph(let markdown):
+                paragraphs.append(Paragraph(text: inline(markdown, font: body, color: tone), font: body,
+                                            lineSpacing: look.lineSpacing, above: look.blockSpacing))
+            case .heading(let level, let markdown):
+                let font = look.headingFont(level, traits: traits)
+                paragraphs.append(Paragraph(text: inline(markdown, font: font, color: UIColor(Aurora.text)), font: font,
+                                            lineSpacing: look.headingLineSpacing,
+                                            above: look.blockSpacing + look.headingTop))
+            case .list(let ordered, let items):
+                for (index, item) in items.enumerated() {
+                    let above = index == 0 ? look.blockSpacing : StyledText.itemSpacing
+                    paragraphs.append(listItem(item, ordered: ordered, above: above))
+                }
+            case .rule:
+                paragraphs.append(rule())
+            case .code, .quote, .table:
+                // Blocks with views of their own: never part of a prose run.
+                continue
+            }
+        }
+        return joined(paragraphs)
+    }
+
+    /// Paragraphs one after another, each ended by a line break in its own font. TextKit puts a paragraph's own line
+    /// spacing above its first line too, so the space asked above it is what is left of `above`; above the first
+    /// paragraph it draws none.
+    private func joined(_ paragraphs: [Paragraph]) -> NSAttributedString {
+        let result = NSMutableAttributedString()
+        for (index, paragraph) in paragraphs.enumerated() {
+            let style = paragraph.style
+            style.lineSpacing = paragraph.lineSpacing
+            // As SwiftUI text breaks lines: a last line of one word takes the word before it along.
+            style.lineBreakStrategy = .standard
+            style.paragraphSpacingBefore = index == 0 ? 0 : max(0, paragraph.above - paragraph.lineSpacing)
+            if let height = paragraph.lineHeight {
+                style.minimumLineHeight = height
+                style.maximumLineHeight = height
+            }
+            let text = paragraph.text
+            if index < paragraphs.count - 1 {
+                text.append(NSAttributedString(string: "\n", attributes: [.font: paragraph.font,
+                                                                          .foregroundColor: tone]))
+            }
+            text.addAttributes([.paragraphStyle: style, .atelierPixelBlock: true],
+                               range: NSRange(location: 0, length: text.length))
+            result.append(text)
+        }
+        return result
+    }
+
+    /// A list item: its marker (the number, "•", or a checkbox) trailing-aligned in a column 18 pt wide (ordered) or
+    /// 10 pt, a 7 pt gap, then its words; wrapped lines under the words; 18 pt in for each level.
+    private func listItem(_ item: ListItem, ordered: Bool, above: CGFloat) -> Paragraph {
+        let indent = CGFloat(item.depth) * StyledText.depthIndent + StyledText.listIndent
+        let column: CGFloat = ordered ? 18 : 10
+        let marker: NSAttributedString
+        let markerWidth: CGFloat
+        if let checked = item.checked {
+            let (box, width) = checkbox(checked)
+            marker = box
+            markerWidth = width
+        } else {
+            let font = AuroraFont.monospacedDigits(body)
+            marker = NSAttributedString(string: ordered ? item.marker : "•",
+                                        attributes: [.font: font, .foregroundColor: UIColor(Aurora.text3)])
+            markerWidth = marker.size().width
+        }
+        let markerColumn = max(column, markerWidth)
+        let start = indent + markerColumn + StyledText.markerGap
+        let text = NSMutableAttributedString(attributedString: marker)
+        text.append(NSAttributedString(string: "\t", attributes: [.font: body, .foregroundColor: tone]))
+        text.append(inline(item.text, font: body, color: tone))
+        var paragraph = Paragraph(text: text, font: body, lineSpacing: look.lineSpacing, above: above)
+        paragraph.style.firstLineHeadIndent = indent + markerColumn - markerWidth
+        paragraph.style.headIndent = start
+        paragraph.style.tabStops = [NSTextTab(textAlignment: .natural, location: start)]
+        return paragraph
+    }
+
+    /// A task item's box: the SF Symbol drawn into an image in the text, as SwiftUI draws it beside text aligned on
+    /// the first baseline: the symbol's baseline on the text's, then moved to the nearest pixel.
+    private func checkbox(_ checked: Bool) -> (NSAttributedString, CGFloat) {
+        let configuration = UIImage.SymbolConfiguration(pointSize: body.pointSize, weight: .regular, scale: .medium)
+        let color = UIColor(checked ? Aurora.violetSoft : Aurora.text4)
+        guard let symbol = UIImage(systemName: checked ? "checkmark.square.fill" : "square",
+                                   withConfiguration: configuration) else {
+            return (NSAttributedString(string: checked ? "☑" : "☐", attributes: [.font: body]), 0)
+        }
+        let size = symbol.size
+        // Drawn once, as plain pixels: TextKit would otherwise place a symbol image by its alignment rectangle.
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = traits.displayScale > 0 ? traits.displayScale : UITraitCollection.current.displayScale
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            symbol.withTintColor(color, renderingMode: .alwaysOriginal).draw(at: .zero)
+        }
+        // How far the image's top stands below the line's top, on the pixel grid.
+        let below = body.ascender - (size.height - (symbol.baselineOffsetFromBottom ?? 0))
+        let top = (below * format.scale).rounded() / format.scale
+        let attachment = NSTextAttachment(image: image)
+        attachment.bounds = CGRect(x: 0, y: body.ascender - top - size.height, width: size.width, height: size.height)
+        let text = NSMutableAttributedString(attachment: attachment)
+        text.addAttributes([.font: body, .foregroundColor: color], range: NSRange(location: 0, length: text.length))
+        return (text, size.width)
+    }
+
+    /// A rule: a paragraph as tall as the hairline and the room around it, whose words ("---", as it is written)
+    /// never show.
+    private func rule() -> Paragraph {
+        let font = body.withSize(1)
+        let text = NSMutableAttributedString(string: "---", attributes: [.font: font, .foregroundColor: UIColor.clear,
+                                                                         .atelierRule: true])
+        return Paragraph(text: text, font: font, lineSpacing: 0, above: look.blockSpacing,
+                         lineHeight: MarkedLayoutFragment.ruleHeight)
+    }
+
+    /// Inline Markdown in `font` and `color`: strong runs in the look's strong font and `text`, emphasis in the
+    /// body's italic, links in `link` keeping their target, struck runs struck; code in the look's code font and
+    /// colour, marked for its box and padded with thin spaces in the Conversation look.
+    func inline(_ markdown: String, font: UIFont, color: UIColor) -> NSMutableAttributedString {
+        let parsed = MarkdownCache.inlineParse(markdown)
+        let result = NSMutableAttributedString()
+        let strongColor = UIColor(Aurora.text)
+        let linkColor = UIColor(Aurora.link)
+        for run in parsed.runs {
+            let piece = String(parsed[run.range].characters).replacingOccurrences(of: "\n", with: "\u{2028}")
+            let intent = run.inlinePresentationIntent ?? []
+            if intent.contains(.code) {
+                let boxed = look == .conversation
+                var attributes: [NSAttributedString.Key: Any] = [
+                    .font: code, .foregroundColor: UIColor(look.inlineCodeColor),
+                ]
+                if boxed { attributes[.atelierInlineCode] = true }
+                let padding = boxed ? StyledText.codePadding : ""
+                result.append(NSAttributedString(string: padding + piece + padding, attributes: attributes))
+                continue
+            }
+            var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
+            if intent.contains(.stronglyEmphasized) {
+                attributes[.font] = strong
+                attributes[.foregroundColor] = strongColor
+            } else if intent.contains(.emphasized) {
+                attributes[.font] = emphasis
+            }
+            if intent.contains(.strikethrough) { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+            if let link = run.link {
+                attributes[.link] = link
+                attributes[.foregroundColor] = linkColor
+            }
+            result.append(NSAttributedString(string: piece, attributes: attributes))
+        }
+        return result
+    }
+}

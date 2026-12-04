@@ -1,0 +1,91 @@
+import AtelierCore
+import Testing
+import UIKit
+@testable import Atelier
+
+/// A reply's prose as the attributed text its selectable view draws: the same words, marks and colours as the
+/// SwiftUI text it replaces.
+@MainActor
+@Suite("Styled text", .serialized)
+struct StyledTextTests {
+    private let traits = UITraitCollection(preferredContentSizeCategory: .large)
+
+    private func prose(_ markdown: String, look: MarkdownLook = .conversation,
+                       traits: UITraitCollection? = nil) -> NSAttributedString {
+        StyledText.prose(Markdown.blocks(markdown), look: look, quoted: false, traits: traits ?? self.traits)
+    }
+
+    private func rgba(_ color: Any?) -> [Int] {
+        guard let color = color as? UIColor else { return [] }
+        var (r, g, b, a): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+        color.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return [r, g, b, a].map { Int(($0 * 255).rounded()) }
+    }
+
+    @Test("blocks are paragraphs of one text, one line break apart")
+    func proseJoinsBlocksWithNewlines() {
+        #expect(prose("One\n\nTwo").string == "One\nTwo")
+    }
+
+    @Test("a list item's marker is text, a tab before the item's words")
+    func listMarkersAreText() {
+        #expect(prose("1. a\n2. b").string == "1.\ta\n2.\tb")
+        #expect(prose("- a bullet").string == "•\ta bullet")
+    }
+
+    @Test("inline code is marked for its box and padded in the Conversation look; plain in the Terminal look")
+    func inlineCodeIsMarkedAndPadded() {
+        let boxed = prose("`x`")
+        #expect(boxed.string == "\u{2009}x\u{2009}")
+        var range = NSRange()
+        let mark = boxed.attribute(.atelierInlineCode, at: 0, longestEffectiveRange: &range,
+                                   in: NSRange(location: 0, length: boxed.length))
+        #expect(mark as? Bool == true)
+        #expect(range == NSRange(location: 0, length: 3))
+
+        let plain = prose("`x`", look: .terminal)
+        #expect(plain.string == "x")
+        #expect(plain.attribute(.atelierInlineCode, at: 0, effectiveRange: nil) == nil)
+    }
+
+    @Test("a link keeps its target, in the link colour")
+    func linksKeepTheirTarget() {
+        let text = prose("See the [guide](https://example.org/guide).")
+        let at = (text.string as NSString).range(of: "guide").location
+        #expect(text.attribute(.link, at: at, effectiveRange: nil) as? URL == URL(string: "https://example.org/guide"))
+        #expect(rgba(text.attribute(.foregroundColor, at: at, effectiveRange: nil)) == rgba(UIColor(Aurora.link)))
+        #expect(text.attribute(.link, at: 0, effectiveRange: nil) == nil)
+    }
+
+    @Test("fonts follow the text size: Instrument Sans, larger at an accessibility size")
+    func fontsFollowTheContentSize() {
+        let small = prose("Words", traits: UITraitCollection(preferredContentSizeCategory: .extraSmall))
+            .attribute(.font, at: 0, effectiveRange: nil) as? UIFont
+        let large = prose("Words", traits: UITraitCollection(preferredContentSizeCategory: .accessibilityLarge))
+            .attribute(.font, at: 0, effectiveRange: nil) as? UIFont
+        #expect(small?.fontName == "InstrumentSans-Regular")
+        #expect((large?.pointSize ?? 0) > (small?.pointSize ?? .infinity))
+    }
+
+    @Test("prose styled in one look is styled again in the next, and kept while that look lasts")
+    func restyledInANewLook() {
+        defer { LiveLook.shared.wear(.aurora) }
+        let reply = "The row takes `item`, **bold** and a [link](docs/guide.md)."
+        LiveLook.shared.wear(.aurora)
+        let dark = prose(reply)
+        #expect(rgba(dark.attribute(.foregroundColor, at: 0, effectiveRange: nil))
+                == rgba(UIColor(EffectiveLook.aurora.palette.text2)))
+
+        let daylight = FakeHost.look(theme: "daylight", terminalColors: .theme)
+        #expect(daylight.palette != EffectiveLook.aurora.palette)
+        LiveLook.shared.wear(daylight)
+        let light = prose(reply)
+        #expect(rgba(light.attribute(.foregroundColor, at: 0, effectiveRange: nil))
+                == rgba(UIColor(daylight.palette.text2)), "the prose kept Aurora's colours on Daylight")
+        #expect(prose(reply) === light, "the prose was styled again in the same look")
+
+        LiveLook.shared.wear(.aurora)
+        #expect(rgba(prose(reply).attribute(.foregroundColor, at: 0, effectiveRange: nil))
+                == rgba(UIColor(EffectiveLook.aurora.palette.text2)))
+    }
+}

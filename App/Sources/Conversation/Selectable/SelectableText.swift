@@ -1,0 +1,320 @@
+import SwiftUI
+import UIKit
+
+/// Text whose words select with the system's handles, as in Notes: a read-only TextKit 2 text view, as tall as its
+/// text for the width offered (`wraps: false`: on one line per paragraph, as wide as its widest line). Accessibility
+/// reads it as one static text, `label`, made on the SwiftUI side: the UIKit views inside are hidden from it, so a
+/// container that ignores its children (a reply read as one) still answers for every point of it. Links open as
+/// SwiftUI's do, through the environment's `openURL`.
+struct SelectableText: View {
+    let text: NSAttributedString
+    let wraps: Bool
+    let label: String
+
+    init(_ text: NSAttributedString, wraps: Bool = true, label: String) {
+        self.text = text
+        self.wraps = wraps
+        self.label = label
+    }
+
+    var body: some View {
+        SelectableTextHost(text: text, wraps: wraps)
+            .accessibilityElement()
+            .accessibilityLabel(Text(verbatim: label))
+            .accessibilityAddTraits(.isStaticText)
+    }
+
+    /// Its first line's baseline as SwiftUI text's, for a stack aligned on `.firstTextBaseline` (a SwiftUI view
+    /// around a UIKit one has no baseline of its own).
+    func alignedOnFirstBaseline() -> some View {
+        modifier(FirstBaseline(text: text, wraps: wraps))
+    }
+}
+
+/// The text view inside `SelectableText`, sized by `TextMeasure`.
+struct SelectableTextHost: UIViewRepresentable {
+    let text: NSAttributedString
+    let wraps: Bool
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> SelectableTextBox {
+        let box = SelectableTextBox()
+        box.textView.delegate = context.coordinator
+        return box
+    }
+
+    func updateUIView(_ box: SelectableTextBox, context: Context) {
+        context.coordinator.openURL = context.environment.openURL
+        box.textView.wraps = wraps
+        box.textView.show(text)
+        box.textView.tintColor = UIColor(Aurora.brand)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: SelectableTextBox, context: Context) -> CGSize? {
+        let width = wraps ? proposal.width.flatMap { $0.isFinite ? $0 : nil } : nil
+        let size = TextMeasure.measure(text, width: width, scale: context.environment.displayScale).size
+        // A hair under the pixel it ends on: SwiftUI rounds a size up to the pixel, and a whole number of pixels can
+        // come out a hair over it in floating point, a pixel more.
+        return CGSize(width: width ?? size.width - 0.0001, height: size.height - 0.0001)
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var openURL: OpenURLAction?
+
+        /// A tap on a link opens it as SwiftUI text does; any other item keeps UIKit's action.
+        func textView(_ textView: UITextView, primaryActionFor textItem: UITextItem,
+                      defaultAction: UIAction) -> UIAction? {
+            guard case .link(let url) = textItem.content, let openURL else { return defaultAction }
+            return UIAction { _ in openURL(url) }
+        }
+    }
+}
+
+/// A text's first baseline as SwiftUI gives a `Text`'s: on the nearest pixel.
+private struct FirstBaseline: ViewModifier {
+    let text: NSAttributedString
+    let wraps: Bool
+    @Environment(\.displayScale) private var displayScale
+
+    func body(content: Content) -> some View {
+        // SwiftUI asks for the guide on the main thread, while it lays out; the text is never changed.
+        nonisolated(unsafe) let text = text
+        let wraps = wraps
+        let scale = max(displayScale, 1)
+        return content.alignmentGuide(.firstTextBaseline) { dimensions in
+            let width = wraps ? dimensions.width : nil
+            let baseline = MainActor.assumeIsolated { TextMeasure.firstBaseline(of: text, width: width) }
+            return (baseline * scale).rounded() / scale
+        }
+    }
+}
+
+/// The view around a selectable text view, hidden from accessibility with it: `SelectableText` is the element.
+final class SelectableTextBox: UIView {
+    let textView = SelectableTextView()
+
+    init() {
+        super.init(frame: .zero)
+        addSubview(textView)
+        isAccessibilityElement = false
+        accessibilityElementsHidden = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        textView.frame = bounds
+    }
+}
+
+/// A read-only, selectable TextKit 2 text view that never scrolls: no insets or line padding, a clear background,
+/// links in the text's own colours, the selection tinted by `tintColor`. Its marked paragraphs (inline code, washes,
+/// rules) and pixel blocks draw through `MarkedLayout`.
+final class SelectableTextView: UITextView {
+    // Its own TextKit 2 stack, kept here (the text view holds it only through its container). Never UITextView's
+    // `layoutManager`: asking for it turns the view to TextKit 1.
+    private let storage = NSTextContentStorage()
+    private let layout = NSTextLayoutManager()
+    private let marks = MarkedLayout()
+    /// The text to show, and the text shown: that text as laid out for the view's width (`TextMeasure`), set again
+    /// only when it changes, so a redraw keeps the selection.
+    private var source: NSAttributedString?
+    private var shown: NSAttributedString?
+
+    /// Whether lines wrap at the view's width; when they don't, the text is laid out on an unbounded width.
+    var wraps = true {
+        didSet {
+            guard wraps != oldValue else { return }
+            textContainer.widthTracksTextView = wraps
+            if !wraps { textContainer.size = CGSize(width: CGFloat.greatestFiniteMagnitude, height: 0) }
+        }
+    }
+
+    init() {
+        let container = NSTextContainer(size: .zero)
+        container.lineFragmentPadding = 0
+        layout.textContainer = container
+        storage.addTextLayoutManager(layout)
+        super.init(frame: .zero, textContainer: container)
+        layout.delegate = marks
+        isEditable = false
+        isSelectable = true
+        isScrollEnabled = false
+        textContainerInset = .zero
+        // Text, not a scroll view: no insets for the bars it passes under, and none of a scroll view's edge effects
+        // (they blur and dim the text there, over the list's own).
+        contentInsetAdjustmentBehavior = .never
+        if #available(iOS 26, *) {
+            for edge in [topEdgeEffect, bottomEdgeEffect, leftEdgeEffect, rightEdgeEffect] { edge.isHidden = true }
+        }
+        backgroundColor = .clear
+        // Links keep the colour the text gives them.
+        linkTextAttributes = [:]
+        // Inline code's box reaches a point past the last line.
+        clipsToBounds = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    /// Shows `text`, unless it is the text shown already.
+    func show(_ text: NSAttributedString) {
+        if let source, source === text || source.isEqual(to: text) { return }
+        source = text
+        setNeedsLayout()
+        if bounds.width > 0 { showLaidOut() }
+    }
+
+    override func layoutSubviews() {
+        showLaidOut()
+        super.layoutSubviews()
+    }
+
+    /// The text as measured for this width, its paragraphs where the measure put them.
+    private func showLaidOut() {
+        guard let source else { return }
+        let width = wraps ? bounds.width : nil
+        let text = TextMeasure.measure(source, width: width, scale: traitCollection.displayScale).text
+        if let shown, shown === text || shown.isEqual(to: text) { return }
+        shown = text
+        attributedText = text
+    }
+}
+
+/// Styled text as `SelectableTextView` lays it out, on a TextKit 2 stack of its own: its size and first baseline for
+/// a width, and the text laid out there, whose pixel blocks (`atelierPixelBlock`) are each rounded up to the pixel.
+/// Kept by text, width and scale.
+@MainActor
+enum TextMeasure {
+    struct Measured {
+        /// Its width (the widest line when measured without a width) and height, rounded up to the pixel as a SwiftUI
+        /// text's.
+        let size: CGSize
+        /// From its top to its first line's baseline.
+        let firstBaseline: CGFloat
+        /// The text to lay out at that width: the text given, with more space after a pixel block whose height
+        /// wasn't a whole number of pixels.
+        let text: NSAttributedString
+    }
+
+    /// A text laid out as it is: its size, first baseline, and each paragraph's range and height (from its first
+    /// line's top to its last line's bottom).
+    private struct Natural {
+        let size: CGSize
+        let firstBaseline: CGFloat
+        let paragraphs: [(range: NSRange, height: CGFloat)]
+    }
+
+    private final class Key: NSObject {
+        let text: NSAttributedString
+        let width: CGFloat?
+        let scale: CGFloat
+
+        init(_ text: NSAttributedString, _ width: CGFloat?, _ scale: CGFloat) {
+            self.text = text
+            self.width = width
+            self.scale = scale
+        }
+
+        override var hash: Int { text.hash ^ (width?.hashValue ?? 0) ^ scale.hashValue }
+
+        override func isEqual(_ object: Any?) -> Bool {
+            guard let other = object as? Key, width == other.width, scale == other.scale else { return false }
+            return text === other.text || text.isEqual(to: other.text)
+        }
+    }
+
+    private final class Box<Value> {
+        let value: Value
+        init(_ value: Value) { self.value = value }
+    }
+
+    private static func cache<Value>() -> NSCache<Key, Box<Value>> {
+        let cache = NSCache<Key, Box<Value>>()
+        cache.countLimit = 2000
+        return cache
+    }
+
+    private static let measured: NSCache<Key, Box<Measured>> = cache()
+    private static let natural: NSCache<Key, Box<Natural>> = cache()
+
+    private static let contentStorage = NSTextContentStorage()
+    private static let layoutManager: NSTextLayoutManager = {
+        let manager = NSTextLayoutManager()
+        let container = NSTextContainer(size: .zero)
+        container.lineFragmentPadding = 0
+        manager.textContainer = container
+        contentStorage.addTextLayoutManager(manager)
+        return manager
+    }()
+
+    static func measure(_ text: NSAttributedString, width: CGFloat?, scale: CGFloat) -> Measured {
+        let key = Key(text, width, scale)
+        if let hit = measured.object(forKey: key) { return hit.value }
+        let scale = max(scale, 1)
+        let up = { (value: CGFloat) in (value * scale - 0.001).rounded(.up) / scale }
+        var laid = natural(text, width: width)
+        var shown = text
+        // Each pixel block's height rounded up, as space after it: the paragraphs after it move down by what was
+        // added, and each starts on a pixel.
+        var snapped: NSMutableAttributedString?
+        for paragraph in laid.paragraphs.dropLast() {
+            let extra = up(paragraph.height) - paragraph.height
+            let block = text.attribute(.atelierPixelBlock, at: paragraph.range.location, effectiveRange: nil)
+            guard extra > 0, block != nil else { continue }
+            let copy = snapped ?? NSMutableAttributedString(attributedString: text)
+            snapped = copy
+            let range = paragraph.range
+            let style = (copy.attribute(.paragraphStyle, at: range.location, effectiveRange: nil) as? NSParagraphStyle)?
+                .mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
+            style.paragraphSpacing += extra
+            copy.addAttribute(.paragraphStyle, value: style, range: range)
+        }
+        if let snapped {
+            shown = snapped
+            laid = natural(snapped, width: width)
+        }
+        let size = CGSize(width: up(laid.size.width), height: up(laid.size.height))
+        let result = Measured(size: size, firstBaseline: laid.firstBaseline, text: shown)
+        measured.setObject(Box(result), forKey: key)
+        return result
+    }
+
+    /// From the top to the first line's baseline, at `width`.
+    static func firstBaseline(of text: NSAttributedString, width: CGFloat?) -> CGFloat {
+        natural(text, width: width).firstBaseline
+    }
+
+    private static func natural(_ text: NSAttributedString, width: CGFloat?) -> Natural {
+        let key = Key(text, width, 0)
+        if let hit = natural.object(forKey: key) { return hit.value }
+        let manager = layoutManager
+        manager.textContainer?.size = CGSize(width: width ?? CGFloat.greatestFiniteMagnitude, height: 0)
+        contentStorage.attributedString = text
+        let document = manager.documentRange
+        manager.ensureLayout(for: document)
+        let used = manager.usageBoundsForTextContainer
+        var firstBaseline: CGFloat?
+        var paragraphs: [(range: NSRange, height: CGFloat)] = []
+        manager.enumerateTextLayoutFragments(from: document.location, options: []) { fragment in
+            let lines = fragment.textLineFragments
+            guard let first = lines.first, let last = lines.last else { return true }
+            if firstBaseline == nil {
+                firstBaseline = fragment.layoutFragmentFrame.minY + first.typographicBounds.minY + first.glyphOrigin.y
+            }
+            let range = fragment.rangeInElement
+            let start = contentStorage.offset(from: document.location, to: range.location)
+            let length = contentStorage.offset(from: range.location, to: range.endLocation)
+            paragraphs.append((NSRange(location: start, length: length),
+                               last.typographicBounds.maxY - first.typographicBounds.minY))
+            return true
+        }
+        let result = Natural(size: used.size, firstBaseline: firstBaseline ?? 0, paragraphs: paragraphs)
+        natural.setObject(Box(result), forKey: key)
+        return result
+    }
+}

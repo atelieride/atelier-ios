@@ -133,7 +133,7 @@ enum MarkdownCache {
     }
 
     /// Inline Markdown (emphasis, code spans, links) as parsed, unstyled.
-    private static func inlineParse(_ text: String) -> AttributedString {
+    static func inlineParse(_ text: String) -> AttributedString {
         let key = text as NSString
         if let hit = parsedInline.object(forKey: key) { return hit.value }
         let string = (try? AttributedString(markdown: text, options: inlineOptions)) ?? AttributedString(text)
@@ -229,9 +229,10 @@ struct InlineMarkdown: View {
     }
 }
 
-/// A reply's Markdown blocks: paragraphs, headings, lists, code blocks that scroll sideways (folded past 30 lines),
-/// quotes, tables that scroll sideways, rules. In the Terminal look, as Claude Code prints them: code indented two
-/// columns in `text3`, tables as padded columns, quotes behind `│ `.
+/// A reply's Markdown blocks: its prose (paragraphs, headings, lists, rules) drawn as selectable text, one text for
+/// each run of it, between code blocks that scroll sideways (folded past 30 lines), quotes and tables that scroll
+/// sideways. In the Terminal look, as Claude Code prints them: code indented two columns in `text3`, tables as padded
+/// columns, quotes behind `│ `.
 struct MarkdownView: View {
     let blocks: [MarkdownBlock]
     let look: MarkdownLook
@@ -243,39 +244,40 @@ struct MarkdownView: View {
     var quoted = false
     /// One column of the Terminal look's monospace (0.6 em of 12.5 pt), growing with the text size.
     @ScaledMetric(relativeTo: .body) private var column: CGFloat = 7.5
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         let codeIndexes = Self.codeIndexes(blocks)
         VStack(alignment: .leading, spacing: look.blockSpacing) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
-                blockView(block, index: index, code: codeIndexes[index])
+            ForEach(Array(MarkdownRun.runs(blocks).enumerated()), id: \.offset) { _, run in
+                runView(run, codeIndexes: codeIndexes)
             }
         }
     }
 
-    private var tone: Color { quoted ? Aurora.text3 : Aurora.text2 }
+    /// The text size, the screen's scale and the theme's appearance the prose is styled for.
+    private var traits: UITraitCollection {
+        UITraitCollection { traits in
+            traits.preferredContentSizeCategory = UIContentSizeCategory(dynamicTypeSize)
+            traits.displayScale = displayScale
+            traits.userInterfaceStyle = Aurora.isLight ? .light : .dark
+        }
+    }
 
     @ViewBuilder
-    private func blockView(_ block: MarkdownBlock, index: Int, code: Int?) -> some View {
-        switch block {
-        case .paragraph(let text):
-            inlineText(text)
-        case .heading(let level, let text):
-            InlineMarkdown(inline: MarkdownCache.text(text, look: look))
-                .font(look.heading(level))
-                .foregroundStyle(Aurora.text)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, look == .conversation ? 4 : 0)
-        case .list(let ordered, let items):
-            list(ordered: ordered, items: items)
-        case .code(_, let text):
-            let id = prefix.flatMap { prefix in code.map { "\(prefix)-code-\($0)" } }
+    private func runView(_ run: MarkdownRun, codeIndexes: [Int: Int]) -> some View {
+        switch run {
+        case .prose(let blocks):
+            prose(blocks)
+        case .code(let index, _, let text):
+            let id = prefix.flatMap { prefix in codeIndexes[index].map { "\(prefix)-code-\($0)" } }
             if look == .terminal {
                 TerminalCodeBlock(text: text, id: id, state: state)
             } else {
                 CodeBlockView(text: text, look: look, id: id, state: state)
             }
-        case .quote(let inner):
+        case .quote(let index, let inner):
             let quote = MarkdownView(blocks: inner, look: look, prefix: prefix.map { "\($0)-quote-\(index)" },
                                      state: state, quoted: true)
             if look == .terminal {
@@ -303,47 +305,17 @@ struct MarkdownView: View {
             } else {
                 MarkdownTable(header: header, alignments: alignments, rows: rows, look: look)
             }
-        case .rule:
-            Rectangle()
-                .fill(Aurora.lineSoft)
-                .frame(height: 1)
-                .padding(.vertical, 4)
         }
     }
 
-    private func inlineText(_ text: String) -> some View {
-        InlineMarkdown(inline: MarkdownCache.text(text, look: look))
-            .font(look.body)
-            .foregroundStyle(tone)
-            .lineSpacing(look.lineSpacing)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func list(ordered: Bool, items: [ListItem]) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                HStack(alignment: .firstTextBaseline, spacing: 7) {
-                    marker(item, ordered: ordered)
-                        .frame(minWidth: ordered ? 18 : 10, alignment: .trailing)
-                    inlineText(item.text)
-                }
-                .padding(.leading, CGFloat(item.depth) * 18 + 2)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func marker(_ item: ListItem, ordered: Bool) -> some View {
-        if let checked = item.checked {
-            Image(systemName: checked ? "checkmark.square.fill" : "square")
-                .font(look.body)
-                .foregroundStyle(checked ? Aurora.violetSoft : Aurora.text4)
-        } else {
-            Text(verbatim: ordered ? item.marker : "•")
-                .font(look.body)
-                .monospacedDigit()
-                .foregroundStyle(Aurora.text3)
-        }
+    /// A run of prose as one selectable text. A heading that opens it stands its own space below the block before,
+    /// which TextKit doesn't draw above a text's first line.
+    private func prose(_ blocks: [MarkdownBlock]) -> some View {
+        let text = StyledText.prose(blocks, look: look, quoted: quoted, traits: traits)
+        let opensWithHeading = if case .heading = blocks.first { true } else { false }
+        return SelectableText(text, label: StyledText.label(of: text))
+            .alignedOnFirstBaseline()
+            .padding(.top, opensWithHeading ? look.headingTop : 0)
     }
 
     /// The place of each code block among the code blocks, by its index among the blocks.
