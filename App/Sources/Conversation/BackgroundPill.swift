@@ -1,24 +1,8 @@
 import AtelierCore
 import SwiftUI
 
-/// Above the composer, what still runs in the session's background and its next wake-up: a session whose turn is over
-/// can keep working (a test run, a subagent), or wake up later on its own. Its own row in the bottom stack, never over
-/// the conversation or its jump pills. A tap lists what runs, when the computer sends it.
-struct BackgroundPill: View {
-    let session: Session
-    let open: () -> Void
-
-    var body: some View {
-        BackgroundChips(session: session, id: "conversation-background", open: open)
-            .padding(.horizontal, 12)
-            .padding(.top, 4)
-            .padding(.bottom, 6)
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
 /// A session's background work and next wake-up as the sessions list's chips show them, read by VoiceOver in words.
-/// The conversation's pill and the live terminal's bar show them. A button that lists what runs once the computer
+/// The conversation's bottom row (`BottomChips`) and the live terminal's bar show them. A button that lists what runs once the computer
 /// sends the items one by one (an older Atelier sends only the counts).
 struct BackgroundChips: View {
     let session: Session
@@ -65,7 +49,7 @@ struct BackgroundChips: View {
 }
 
 /// Pressed, the chips dim; nothing shrinks or shifts.
-private struct ChipsButtonStyle: ButtonStyle {
+struct ChipsButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .contentShape(Rectangle())

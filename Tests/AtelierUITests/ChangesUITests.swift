@@ -336,4 +336,120 @@ final class ChangesUITests: AtelierUITestCase {
         XCTAssertLessThanOrEqual(line.frame.maxX, screen.maxX, "a line runs off the screen")
         shot("94k-changes-file-large-text")
     }
+
+    // MARK: The ways in
+
+    /// A session's conversation, opened from the sessions list.
+    private func openConversation(_ id: String, extra: [String] = []) {
+        openSessions(extra: extra)
+        scrollTo("session-\(id)").tap()
+        waitFor(app.collectionViews["conversation-list"], timeout: 10)
+    }
+
+    private var pill: XCUIElement { element("conversation-changes") }
+
+    /// The files pill above the composer opens Changes on This session, and each opening starts there again: Whole
+    /// project picked, Done, the pill again, and the sheet reads This session.
+    func testThePillOpensChanges() {
+        openConversation("s-refactor")
+        waitFor(pill)
+        XCTAssertEqual(pill.label, "3 files changed, 52 lines added, 6 removed. Opens the changes.")
+        XCTAssertTrue(app.staticTexts["3 files"].exists, "the pill doesn't say \"3 files\"")
+        XCTAssertTrue(app.staticTexts["+52"].exists && app.staticTexts["\u{2212}6"].exists, "the pill has no counts")
+        shot("95a-changes-pill")
+        pill.tap()
+        waitFor(element("changes-sheet"))
+        XCTAssertEqual(element("changes-scope").value as? String, "This session")
+        waitUntil({ self.fileRows.count == 3 }, "the sheet doesn't list the session's 3 files: \(rowLabels)")
+        pickScope("Whole project")
+        element("changes-done").tap()
+        waitUntil({ !self.element("changes-sheet").exists }, "the sheet stayed up")
+        waitFor(pill)
+        pill.tap()
+        waitFor(element("changes-sheet"))
+        waitFor(element("changes-scope"))
+        XCTAssertEqual(element("changes-scope").value as? String, "This session", "the last choice was remembered")
+    }
+
+    /// The pill shares the row of the background pill: side by side, and the composer stays where it was.
+    func testThePillSharesTheRowOfTheBackgroundPill() {
+        openConversation("s-tests")
+        waitFor(pill)
+        let background = element("conversation-background")
+        waitFor(background)
+        XCTAssertEqual(pill.label, "1 file changed, 1 line added, 1 removed. Opens the changes.")
+        XCTAssertLessThan(abs(pill.frame.midY - background.frame.midY), 4,
+                          "the pills aren't on one row: \(pill.frame) \(background.frame)")
+        XCTAssertLessThanOrEqual(background.frame.maxX, pill.frame.minX + 1, "the pills overlap")
+        shot("95b-changes-pill-and-background")
+    }
+
+    /// Terminal style shows it too, and at the largest text size it stays inside the screen.
+    func testThePillInTerminalStyleAtTheLargestText() {
+        openConversation("s-tests", extra: ["-ClaudeSessionStyle", "terminal", "-UIPreferredContentSizeCategoryName",
+                                           "UICTContentSizeCategoryAccessibilityXXXL"])
+        waitFor(pill)
+        let screen = app.windows.firstMatch.frame
+        XCTAssertLessThanOrEqual(pill.frame.maxX, screen.maxX, "the pill runs off the screen: \(pill.frame)")
+        XCTAssertGreaterThanOrEqual(pill.frame.minX, screen.minX)
+        shot("95c-changes-pill-terminal-large-text")
+    }
+
+    /// ··· › Changes in a Claude session opens the sheet.
+    func testTheMenuOpensChanges() {
+        openConversation("s-refactor")
+        element("conversation-more").tap()
+        let item = app.buttons["Changes"]
+        waitFor(item)
+        shot("95d-changes-menu")
+        item.tap()
+        waitFor(element("changes-sheet"))
+        XCTAssertEqual(element("changes-scope").value as? String, "This session")
+        waitUntil({ self.fileRows.count == 3 }, "the sheet doesn't list the session's 3 files: \(rowLabels)")
+    }
+
+    /// To review: a files button on each row with changes, apart from the row. It closes the popup and opens Changes
+    /// over the home; the row still opens the conversation.
+    func testToReviewOffersEachSessionsFiles() {
+        openSessions()
+        element("counter-review").tap()
+        waitFor(element("glance-review"))
+        let files = element("glance-changes-s-docs")
+        waitFor(files)
+        XCTAssertEqual(files.label, "1 file changed, 3 lines added, 1 removed. Opens the changes.")
+        XCTAssertTrue(app.staticTexts["1 file"].exists, "the button doesn't say \"1 file\"")
+        XCTAssertFalse(element("glance-changes-s-polish").exists, "a session without changes has a button")
+        let row = element("glance-row-s-docs")
+        XCTAssertLessThanOrEqual(row.frame.maxX, files.frame.minX + 1, "the button sits inside the row: \(row.frame)")
+        shot("95e-to-review-files-button")
+        files.tap()
+        waitFor(element("changes-sheet"))
+        XCTAssertFalse(element("glance-review").exists, "the popup stayed up")
+        XCTAssertFalse(app.collectionViews["conversation-list"].exists, "the conversation opened")
+        XCTAssertTrue(element("changes-title").label.contains("Docs pass"), element("changes-title").label)
+        element("changes-done").tap()
+        waitUntil({ !self.element("changes-sheet").exists }, "the sheet stayed up")
+        element("counter-review").tap()
+        waitFor(element("glance-row-s-docs"))
+        element("glance-row-s-docs").tap()
+        waitFor(app.collectionViews["conversation-list"], timeout: 10)
+    }
+
+    /// An Atelier older than the changes view: no pill, no button; ··· › Changes still opens the sheet, which says
+    /// to update Atelier.
+    func testNoPillWithAnOlderAtelier() {
+        openSessions(extra: ["-FakeHostChangesOlderAtelier", "YES"])
+        element("counter-review").tap()
+        waitFor(element("glance-row-s-docs"))
+        XCTAssertFalse(element("glance-changes-s-docs").exists, "the popup has a files button")
+        element("glance-row-s-docs").tap()
+        waitFor(app.collectionViews["conversation-list"], timeout: 10)
+        XCTAssertFalse(pill.exists, "the pill shows")
+        element("conversation-more").tap()
+        let item = app.buttons["Changes"]
+        waitFor(item)
+        item.tap()
+        waitFor(element("changes-update"))
+        XCTAssertFalse(pill.exists)
+    }
 }

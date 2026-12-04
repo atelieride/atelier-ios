@@ -44,6 +44,9 @@ enum FakeChanges {
 
     /// What each session's `changes` say, and the project's.
     static func sessionCounts(_ id: String) -> ChangeCounts? {
+        // "Docs pass" (s-docs, in To review) edited README.md; the computer names it there only as a candidate, so
+        // the file list carries no author for it.
+        if id == "s-docs" { return counts(files.filter { $0.key == readme }) }
         let named = files.filter { $0.by.contains { $0.id == id } }
         return named.isEmpty ? nil : counts(named)
     }

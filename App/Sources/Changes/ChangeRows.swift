@@ -39,6 +39,15 @@ enum ChangeWords {
         }
     }
 
+    /// "3 files", "1 file".
+    static func files(_ counts: ChangeCounts) -> String { "\(counts.files) \(counts.files == 1 ? "file" : "files")" }
+
+    /// "3 files changed, 52 lines added, 6 removed. Opens the changes." for the pill and the popup's button.
+    static func spoken(_ counts: ChangeCounts) -> String {
+        let lines = lines(added: counts.added, removed: counts.removed).map { ", " + $0 } ?? ""
+        return "\(files(counts)) changed\(lines). Opens the changes."
+    }
+
     /// "changed by Refactor the sidebar, maybe Docs pass": the sessions named on the file, the unsure ones as such.
     static func authors(_ by: [ChangeAuthor]) -> String? {
         let names = by.filter { !$0.title.isEmpty }.map { $0.unsure ? "maybe \($0.title)" : $0.title }

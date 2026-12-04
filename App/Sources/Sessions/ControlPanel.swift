@@ -16,6 +16,8 @@ struct ControlPanel: View {
     let listBottom: CGFloat
     let answer: (Session, PermissionChoice) -> Void
     let enter: (String) -> Void
+    /// A session's changes over the home, once its popup has gone.
+    let openChanges: (Session) -> Void
     let openAccount: (String) -> Void
     /// The counters' bottom edge, in the window.
     @State private var countersBottom: CGFloat = 0
@@ -70,7 +72,8 @@ struct ControlPanel: View {
             .popover(isPresented: Binding(get: { glance == kind }, set: { if !$0, glance == kind { glance = nil } }),
                      arrowEdge: .top) {
                 GlancePopover(kind: kind, sessions: sessions, projects: connection.projects, answers: answers,
-                              asSheet: typeSize.isAccessibilitySize, rowsRoom: rowsRoom, answer: answer, open: open)
+                              asSheet: typeSize.isAccessibilitySize, rowsRoom: rowsRoom, answer: answer, open: open,
+                              openChanges: showChanges)
                     // A popup by the counter on a phone too; at the accessibility sizes a sheet, which has the room.
                     .presentationCompactAdaptation(typeSize.isAccessibilitySize ? .sheet : .popover)
                     .presentationDetents([.medium, .large])
@@ -87,6 +90,14 @@ struct ControlPanel: View {
 
     /// The popup goes first, then the session opens: a push under a popup still leaving would start under it. Not if
     /// another popup came up meanwhile.
+    private func showChanges(_ session: Session) {
+        glance = nil
+        Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            if glance == nil { openChanges(session) }
+        }
+    }
+
     private func open(_ id: String) {
         glance = nil
         Task {
@@ -177,6 +188,7 @@ private struct GlancePopover: View {
     let rowsRoom: CGFloat
     let answer: (Session, PermissionChoice) -> Void
     let open: (String) -> Void
+    let openChanges: (Session) -> Void
     /// The rows' height as laid out; until then, `estimatedHeight`.
     @State private var rowsHeight: CGFloat?
 
@@ -232,7 +244,8 @@ private struct GlancePopover: View {
             ForEach(sessions) { session in
                 Rectangle().fill(Aurora.line).frame(height: 1)
                 GlanceRow(session: session, project: projects.first { $0.id == session.project },
-                          feedback: answers[session.id], stacked: asSheet, open: { open(session.id) }) { choice in
+                          feedback: answers[session.id], stacked: asSheet, open: { open(session.id) },
+                          openChanges: { openChanges(session) }) { choice in
                     answer(session, choice)
                 }
             }
@@ -251,6 +264,7 @@ private struct GlanceRow: View {
     /// would run past the screen's edge).
     let stacked: Bool
     let open: () -> Void
+    let openChanges: () -> Void
     let answer: (PermissionChoice) -> Void
 
     private var ring: Color? {
@@ -280,49 +294,80 @@ private struct GlanceRow: View {
         }
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button(action: open) {
-                HStack(spacing: 12) {
-                    SessionAvatar(title: session.title, color: Aurora.sessionColor(session.color), ring: ring,
-                                  size: RowMetrics.avatar, quiet: true)
-                    VStack(alignment: .leading, spacing: 3) {
-                        if stacked {
-                            title.lineLimit(3)
-                            HStack(spacing: 8) {
-                                projectName
-                                ago
-                            }
-                        } else {
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                title.lineLimit(1)
-                                // Whole (a long name cut to its start), the title gives way first: squeezed by a
-                                // long title, the name would be a sliver.
-                                projectName.fixedSize()
-                                Spacer(minLength: 6)
-                                ago.fixedSize()
-                            }
+    /// The name, then the project and time, then the state, each on a line of its own: at the accessibility sizes, and
+    /// beside a files button, which takes the width the one-line form needs.
+    private var lines: Bool { stacked || session.changes != nil }
+
+    private var row: some View {
+        Button(action: open) {
+            HStack(spacing: 12) {
+                SessionAvatar(title: session.title, color: Aurora.sessionColor(session.color), ring: ring,
+                              size: RowMetrics.avatar, quiet: true)
+                VStack(alignment: .leading, spacing: 3) {
+                    if lines {
+                        title.lineLimit(stacked ? 3 : 2)
+                        HStack(spacing: 8) {
+                            projectName
+                            ago
                         }
-                        Text(detail)
-                            .font(AuroraFont.ui(14, session.state == .waiting ? .medium : .regular,
-                                                relativeTo: .subheadline))
-                            .foregroundStyle(detailColor)
-                            .lineLimit(stacked ? 3 : 1)
+                    } else {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            title.lineLimit(1)
+                            // Whole (a long name cut to its start), the title gives way first: squeezed by a
+                            // long title, the name would be a sliver.
+                            projectName.fixedSize()
+                            Spacer(minLength: 6)
+                            ago.fixedSize()
+                        }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(detail)
+                        .font(AuroraFont.ui(14, session.state == .waiting ? .medium : .regular,
+                                            relativeTo: .subheadline))
+                        .foregroundStyle(detailColor)
+                        .lineLimit(stacked ? 3 : 1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if session.changes == nil {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Aurora.text4)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(SidebarRowButtonStyle())
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(accessibilityLabel)
-            .accessibilityHint("Opens it")
-            .accessibilityIdentifier("glance-row-\(session.id)")
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(SidebarRowButtonStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityHint("Opens it")
+        .accessibilityIdentifier("glance-row-\(session.id)")
+    }
+
+    @ViewBuilder
+    private var filesButton: some View {
+        if let changes = session.changes {
+            GlanceFilesButton(session: session, counts: changes, open: openChanges)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // The row opens the conversation; the files button beside it (under it at the accessibility sizes) is a
+            // tap of its own.
+            if stacked {
+                row
+                filesButton
+                    .padding(.leading, 16 + RowMetrics.avatar + 12)
+                    .padding(.trailing, 16)
+                    .padding(.bottom, 10)
+            } else {
+                HStack(spacing: 0) {
+                    row
+                    filesButton
+                        .padding(.trailing, 16)
+                }
+            }
 
             if session.answerableWait != nil || feedback != nil {
                 PermissionBar(session: session, feedback: feedback, idPrefix: "glance-", answer: answer)

@@ -261,7 +261,9 @@ struct ChangesTests {
         let project = try #require(connection.projects.first { $0.id == "p-aurora" })
         #expect(refactor.changes?.files == 3 && project.changes?.files == 5)
         #expect(FakeHostTests.session(connection, "s-tests")?.changes?.files == 1)
-        #expect(FakeHostTests.session(connection, "s-docs")?.changes == nil)
+        // Docs pass (in To review) edited README.md, which the file list leaves without an author.
+        #expect(FakeHostTests.session(connection, "s-docs")?.changes?.files == 1)
+        #expect(FakeHostTests.session(connection, "s-polish")?.changes == nil)
         #expect(connection.projects.first { $0.id == "p-relay" }?.changes == nil)
         #expect(FakeChanges.files.allSatisfy { $0.key.utf16.count == 22 })
         #expect(FakeChanges.worktree.id.count == 16 && FakeChanges.main.id.count == 16)

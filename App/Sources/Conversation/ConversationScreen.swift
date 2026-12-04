@@ -185,6 +185,10 @@ struct ConversationScreen: View {
     private var more: some View {
         MoreMenu(id: "conversation-more") {
             Button("Open Terminal", systemImage: "apple.terminal") { router.openLiveTerminal() }
+            // Also from an Atelier older than the changes view: the sheet then says to update it.
+            if session.claude {
+                Button("Changes", systemImage: "doc.on.doc") { router.sheet = .changes(session) }
+            }
         }
     }
 
@@ -244,8 +248,10 @@ struct ConversationScreen: View {
                                      dismiss: { stream.dismissLeftOnComputer() })
                     .transition(notices)
             }
-            if showsBackground {
-                BackgroundPill(session: session) { router.sheet = .background(session) }
+            if showsBackground || showsChanges {
+                BottomChips(background: showsBackground ? session : nil, changes: showsChanges ? session.changes : nil,
+                            openBackground: { router.sheet = .background(session) },
+                            openChanges: { router.sheet = .changes(session) })
                     .transition(notices)
             }
             switch dialog.card {
@@ -283,12 +289,16 @@ struct ConversationScreen: View {
         .animation(reduceMotion ? nil : Aurora.medium, value: stream.missingPrompts)
         .animation(reduceMotion ? nil : Aurora.medium, value: dialog.card)
         .animation(reduceMotion ? nil : Aurora.medium, value: dialog.field)
-        .animation(reduceMotion ? nil : Aurora.medium, value: showsBackground)
+        .animation(reduceMotion ? nil : Aurora.medium, value: showsBackground || showsChanges)
     }
 
     /// The background pill shows while the computer, reachable, lists background work or a wake-up for the session:
     /// offline its counts could be stale.
     private var showsBackground: Bool { online && listed && RowLook.showsBackground(session) }
+
+    /// The files pill shows while the computer, reachable, counts changed files for the session (an older Atelier sends
+    /// none): offline its counts could be stale.
+    private var showsChanges: Bool { online && listed && session.claude && session.changes != nil }
 
     /// A card at the bottom takes at most 60 % of the screen.
     private var cardLimit: CGFloat { screenHeight > 0 ? screenHeight * 0.6 : .infinity }

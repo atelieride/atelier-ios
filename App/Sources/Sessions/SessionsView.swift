@@ -773,6 +773,8 @@ struct SessionsView: View {
             answer(session, choice)
         } enter: { id in
             enter(id)
+        } openChanges: { session in
+            router.sheet = .changes(session)
         } openAccount: { id in
             router.sheet = .account(id)
         }
