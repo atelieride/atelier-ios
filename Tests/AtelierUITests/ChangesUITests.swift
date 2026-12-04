@@ -53,6 +53,43 @@ final class ChangesUITests: AtelierUITestCase {
             .firstMatch
     }
 
+    /// The line numbers the rows on screen read, top to bottom: removed rows have none.
+    private func shownNumbers() -> [Int] {
+        let rows = ["context", "added", "removed"].flatMap { lines($0).allElementsBoundByIndex }
+            .map { (top: $0.frame.minY, label: $0.label) }
+            .sorted { $0.top < $1.top }
+        return rows.compactMap { row in
+            guard let range = row.label.range(of: ", line ") else { return nil }
+            return Int(row.label[range.upperBound...].prefix { $0.isNumber })
+        }
+    }
+
+    /// What the fake host received so far, by message type (`-FakeHostProbe YES`), read field by field.
+    private func probe() -> [String: Int] {
+        let probe = element("fake-host-probe")
+        guard probe.exists else { return [:] }
+        var counts: [String: Int] = [:]
+        for field in probe.label.components(separatedBy: " · ") {
+            let parts = field.split(separator: " ")
+            if parts.count == 2, let count = Int(parts[1]) { counts[String(parts[0])] = count }
+        }
+        return counts
+    }
+
+    /// A swipe up through what the sheet shows, from the window's middle (below the bar). A `.fast` swipe scrolls
+    /// about 40 lines and waits about 3 s for the scroll to stop; a faster one would go further in the same time, but
+    /// past some speed a swipe scrolls nothing at all (12000 did not, nor a drag of a few hundredths of a second).
+    private func flickUp(_ velocity: XCUIGestureVelocity) {
+        app.windows.firstMatch.swipeUp(velocity: velocity)
+    }
+
+    /// Whether an element is on screen, inside the window.
+    private func onScreen(_ element: XCUIElement) -> Bool {
+        guard element.exists else { return false }
+        let frame = element.frame
+        return !frame.isEmpty && app.windows.firstMatch.frame.contains(CGPoint(x: frame.midX, y: frame.midY))
+    }
+
     /// Whether the open scope menu offers `title`: an item that can be tapped (the list under the sheet may have a
     /// button of that name too, out of reach).
     private func menuOffers(_ title: String) -> Bool {
@@ -126,21 +163,33 @@ final class ChangesUITests: AtelierUITestCase {
         XCTAssertGreaterThan(lines("removed").count, 0, "no removed rows")
         XCTAssertGreaterThan(lines("context").count, 0, "no lines around the change")
         XCTAssertTrue(hunkHead("Line 21").exists, "the first hunk has no head")
+        // A removed row has no number: the column reads the new file's lines, upward.
         let removed = lines("removed").firstMatch.label
-        XCTAssertTrue(removed.hasPrefix("Removed, line 24: if (token.expiresAt < Date.now())"), removed)
+        XCTAssertEqual(removed, "Removed: if (token.expiresAt < Date.now()) {")
         XCTAssertTrue(lines("added").firstMatch.label.hasPrefix("Added, line 24:"), lines("added").firstMatch.label)
+        let numbers = shownNumbers()
+        XCTAssertEqual(numbers, Array(Set(numbers)).sorted(), "the numbers don't read upward: \(numbers)")
+        XCTAssertTrue(numbers.starts(with: [21, 22, 23, 24, 25]), "\(numbers)")
         // A short line takes one line, its number included: lower than the hunk's head.
         let short = lines("context").matching(NSPredicate(format: "label BEGINSWITH 'Unchanged, line 22:'")).firstMatch
         XCTAssertLessThan(short.frame.height, hunkHead("Line 21").frame.height,
                           "a short line takes more than one line: its number wraps")
         XCTAssertFalse(element("change-file-next").isEnabled, "next goes past the last file")
         XCTAssertTrue(element("change-file-title").label.contains("session.ts"), element("change-file-title").label)
+        for id in ["change-file-previous", "change-file-next"] {
+            let frame = element(id).frame
+            XCTAssertTrue(frame.width.rounded() >= 44 && frame.height.rounded() >= 44,
+                          "\(id) is smaller than a finger: \(frame)")
+        }
         // The second hunk's lines show under its head, where the screen has room for them: none left undrawn.
         let second = hunkHead("Line 49")
         waitFor(second)
         if second.frame.maxY + 44 < app.windows.firstMatch.frame.maxY {
             let under = lines("context").matching(NSPredicate(format: "label BEGINSWITH 'Unchanged, line 49:'"))
             waitUntil(timeout: 3, { under.firstMatch.exists }, "the second hunk's head shows without its lines")
+            // 49, 50, then the removed line without a number, then 51.
+            let tail = shownNumbers().filter { $0 >= 49 }
+            XCTAssertTrue(tail.starts(with: [49, 50, 51]) || tail.count < 3, "the second hunk reads \(tail)")
         }
         shot("94d-changes-file")
 
@@ -191,7 +240,7 @@ final class ChangesUITests: AtelierUITestCase {
     /// The project's window closed on the computer: the sheet says to open it and offers Open Window, never an empty
     /// list that would read as "no changes".
     func testClosedWindowOffersOpenWindow() {
-        launchChanges(extra: ["-FakeHostChangesClosed", "YES"])
+        launchChanges(extra: ["-FakeHostChangesClosed", "YES", "-FakeHostProbe", "YES"])
         waitFor(element("changes-closed"))
         XCTAssertTrue(app.staticTexts["Open this project's window on the computer to see its changes."].exists,
                       "the sheet doesn't say to open the window")
@@ -202,10 +251,76 @@ final class ChangesUITests: AtelierUITestCase {
         XCTAssertEqual(fileRows.count, 0)
         shot("94i-changes-closed-window")
         // The fake computer opens the window but keeps refusing the changes: the sheet reads again and still says so.
+        let reads = probe()["changes"] ?? 0
         open.tap()
+        // The computer was asked to open the window, then the changes again.
+        waitUntil({ self.probe()["openWindow"] == 1 }, "the computer wasn't asked to open the window: \(probe())")
+        waitUntil({ (self.probe()["changes"] ?? 0) > reads }, "the changes weren't read again: \(probe())")
         waitUntil({ self.element("changes-open-window").isEnabled }, "Open Window stayed busy")
         XCTAssertTrue(element("changes-closed").exists, "the closed window's state went")
         XCTAssertFalse(element("changes-open-window-failed").exists, "opening the window failed")
+    }
+
+    /// A file committed between the list and the tap: its screen says it is no longer changed, and Back leads to the
+    /// list read again, without it.
+    func testAFileCommittedMeanwhileIsNoLongerChanged() {
+        launchChanges(extra: ["-FakeHostChangesGone", sessionTS, "-FakeHostProbe", "YES"])
+        waitUntil({ self.fileRows.count == 3 }, "This session doesn't list its 3 files: \(rowLabels)")
+        let reads = probe()["changes"] ?? 0
+        row(sessionTS).tap()
+        let gone = element("change-file-gone")
+        waitFor(gone)
+        XCTAssertTrue(app.staticTexts["No longer changed"].exists, "the file isn't said to be no longer changed")
+        XCTAssertEqual(lines("added").count + lines("removed").count, 0, "a file no longer changed shows lines")
+        shot("94l-changes-no-longer-changed")
+        element("change-file-back").tap()
+        waitUntil({ !self.element("change-file-position").exists }, "Back left the file screen up")
+        waitUntil({ (self.probe()["changes"] ?? 0) > reads }, "the list wasn't read again: \(probe())")
+        waitUntil({ self.fileRows.count == 2 }, "the list still has the committed file: \(rowLabels)")
+        XCTAssertFalse(row(sessionTS).exists, "the committed file is still listed")
+        shot("94m-changes-list-after-commit")
+    }
+
+    /// A file over the computer's line cap: its 2000 lines show, and at their end the screen says the rest isn't
+    /// shown on the phone.
+    func testACutFileShowsItsLinesToTheCut() {
+        launchChanges(extra: ["-FakeHostChangesCut", "YES"])
+        waitUntil({ self.fileRows.count == 3 }, "This session doesn't list its 3 files: \(rowLabels)")
+        row(refreshTS).tap()
+        waitUntil({ self.lines("added").count > 0 }, "no added rows")
+        let first = lines("added").firstMatch.label
+        XCTAssertEqual(first, "Added, line 1: const r1 = 1")
+        let cut = element("change-file-cut")
+        // Faster swipes while they move the lines; `.fast` ones (about 40 lines each) once one doesn't.
+        var velocity = XCUIGestureVelocity(5000)
+        var flicks = 0
+        while !onScreen(cut), flicks < 70 {
+            let top = lines("added").firstMatch.label
+            flickUp(velocity)
+            flicks += 1
+            if velocity != .fast, lines("added").firstMatch.label == top { velocity = .fast }
+        }
+        XCTAssertTrue(onScreen(cut), "the end of the cut file never came into view after \(flicks) flicks")
+        let last = lines("added").matching(NSPredicate(format: "label BEGINSWITH 'Added, line 2000: '")).firstMatch
+        XCTAssertTrue(last.exists, "the last line sent isn't shown")
+        shot("94n-changes-cut")
+    }
+
+    /// A pull that fails while the list is shown says so in a notice, and the list stays; the notice goes when
+    /// dismissed.
+    func testAFailedPullSaysSo() {
+        launchChanges(extra: ["-FakeHostChangesFailAfter", "1"])
+        waitUntil({ self.fileRows.count == 3 }, "This session doesn't list its 3 files: \(rowLabels)")
+        let start = row(logoPNG).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 380)))
+        let notice = element("changes-refresh-failed")
+        waitFor(notice, timeout: 8)
+        XCTAssertTrue(app.staticTexts["Couldn't refresh. The changes couldn't be read."].exists,
+                      "the notice doesn't say why")
+        XCTAssertEqual(fileRows.count, 3, "the list went with the failed pull")
+        shot("94o-changes-pull-failed")
+        element("changes-refresh-failed-dismiss").tap()
+        waitUntil({ !notice.exists }, "the notice stayed after its ×")
     }
 
     /// The largest text: rows keep their names and numbers on screen, and a file's lines wrap within it.

@@ -16,6 +16,9 @@ struct FileDiffScreen: View {
     @State private var shownKey: String?
     /// Bumped each time something new shows, for the crossfade.
     @State private var version = 0
+    /// The lines on screen made into rows, once per answer: what else changes on screen (the list's counts, the bar)
+    /// never maps a long diff again.
+    @State private var prepared: PreparedDiff?
     /// The file as last listed, kept once the list no longer has it (committed meanwhile).
     @State private var lastListed: ChangedFile?
     @Environment(\.dismiss) private var dismiss
@@ -65,9 +68,14 @@ struct FileDiffScreen: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) { title }
-                ToolbarItem(placement: .topBarTrailing) { stepper }
             }
             .toolbarBackground(Aurora.bg1, for: .navigationBar)
+            // At the bottom, not in the bar: there the buttons get a finger's 44 pt (the bar holds its items to 36),
+            // and the thumb reaches them.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                stepper
+                    .padding(.bottom, 6)
+            }
             .task(id: watch) { await read() }
             .onChange(of: listed, initial: true) { _, listed in
                 if let listed { lastListed = listed }
@@ -82,9 +90,10 @@ struct FileDiffScreen: View {
         if shownKey != key { shown = .loading }
         let state = await model.diff(key)
         guard !Task.isCancelled, key == self.key else { return }
+        version += 1
+        if case .loaded(let diff) = state { prepared = PreparedDiff(diff, version: version) } else { prepared = nil }
         shown = .state(state)
         shownKey = key
-        version += 1
     }
 
     /// The list again, then the file.
@@ -126,26 +135,31 @@ struct FileDiffScreen: View {
         .accessibilityIdentifier("change-file-title")
     }
 
-    /// "2 of 4", previous and next through the files the list shows.
+    /// Previous, "2 of 4" and next through the files the list shows, in a floating pill.
     private var stepper: some View {
         let files = model.files
         let index = self.index
         return HStack(spacing: 0) {
-            if let index {
-                Text(verbatim: "\(index + 1) of \(files.count)")
-                    .font(AuroraFont.mono(12, relativeTo: .caption))
-                    .monospacedDigit()
-                    .foregroundStyle(Aurora.text3)
-                    .padding(.leading, 6)
-                    .padding(.trailing, 2)
-                    .accessibilityIdentifier("change-file-position")
-            }
             step("chevron.up", label: "Previous file", id: "change-file-previous",
                  to: index.flatMap { $0 > 0 ? files[$0 - 1].key : nil })
+            if let index {
+                Text(verbatim: "\(index + 1) of \(files.count)")
+                    .font(AuroraFont.mono(13, relativeTo: .footnote))
+                    .monospacedDigit()
+                    .foregroundStyle(Aurora.text2)
+                    .padding(.horizontal, 4)
+                    .accessibilityIdentifier("change-file-position")
+            }
             step("chevron.down", label: "Next file", id: "change-file-next",
                  to: index.flatMap { $0 + 1 < files.count ? files[$0 + 1].key : nil })
         }
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .padding(.horizontal, 4)
+        .background(Capsule().fill(Aurora.bgFloat))
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(Aurora.lineStrong, lineWidth: 1))
+        .shadow(color: Aurora.shade(0.4), radius: 14, y: 6)
+        // The pill stays a pill: past this size it would cover the lines.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 
     private func step(_ symbol: String, label: String, id: String, to target: String?) -> some View {
@@ -154,7 +168,8 @@ struct FileDiffScreen: View {
         } label: {
             Image(systemName: symbol)
                 .font(.system(size: 15, weight: .semibold))
-                .frame(width: 34, height: 34)
+                // A finger's room to tap, whatever the glyph's size.
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .foregroundStyle(target == nil ? Aurora.text4 : Aurora.violetLight)
@@ -232,8 +247,10 @@ struct FileDiffScreen: View {
                                   message: "Only something git keeps about the file changed.", id: "change-file-same")
                 }
             }
-        } else {
-            DiffBody(diff: diff, refresh: refresh)
+        } else if let prepared {
+            DiffBody(prepared: prepared, refresh: refresh)
+                // Drawn again only for a new answer.
+                .equatable()
                 // Another file starts at its top; the same one read again keeps its place.
                 .id(shownKey)
         }
@@ -246,54 +263,83 @@ private struct DiffRow: Identifiable {
     enum Content {
         /// Where the hunk starts, and whether it is the first.
         case head(line: Int, first: Bool)
-        case line(AtelierCore.DiffLine)
+        /// A line and the number its column shows.
+        case line(AtelierCore.DiffLine, number: Int?)
     }
 
     let id: Int
     let content: Content
 
+    /// The rows of a diff. The number column reads the new file, upward: a removed line has no number there, but in
+    /// a hunk of removed lines only (a deleted file) each shows its old number, which reads upward as well.
     static func rows(_ diff: FileDiff) -> [DiffRow] {
         var rows: [DiffRow] = []
         for (index, hunk) in diff.hunks.enumerated() {
             // A new file's lines start at 1 in the new file, a deleted one's in the old.
             let start = hunk.new > 0 ? hunk.new : max(hunk.old, 1)
             rows.append(DiffRow(id: rows.count, content: .head(line: start, first: index == 0)))
-            for line in hunk.lines { rows.append(DiffRow(id: rows.count, content: .line(line))) }
+            let removedOnly = hunk.lines.allSatisfy { $0.kind == .removed }
+            for line in hunk.lines {
+                let number = line.kind == .removed ? (removedOnly ? line.oldNumber : nil) : line.newNumber
+                rows.append(DiffRow(id: rows.count, content: .line(line, number: number)))
+            }
         }
         return rows
     }
 }
 
+/// A diff's rows and the width of its numbers, made once per answer (`version`).
+private struct PreparedDiff {
+    let version: Int
+    let rows: [DiffRow]
+    /// How many digits the widest number shown has, two at least.
+    let digits: Int
+    let cut: Bool
+
+    init(_ diff: FileDiff, version: Int) {
+        self.version = version
+        rows = DiffRow.rows(diff)
+        let widest = rows.reduce(0) { widest, row in
+            if case .line(_, let number?) = row.content { return max(widest, number) }
+            return widest
+        }
+        digits = max(2, String(widest).count)
+        cut = diff.cut
+    }
+}
+
 /// A file's hunks in one box: each under its "Line <n>" head, every line with its number, its sign and its text,
-/// wrapping. Lazy, so a long diff shows at once.
-private struct DiffBody: View {
-    let diff: FileDiff
+/// wrapping. Lazy, so a long diff shows at once. Equal for the same answer, so it is drawn again only for a new one.
+private struct DiffBody: View, Equatable {
+    let prepared: PreparedDiff
     let refresh: () async -> Void
-    private let rows: [DiffRow]
-    private let digits: Int
     /// A digit's width in the lines' font: JetBrains Mono's glyphs are 0.6 em wide (7.5 pt at 12.5 pt), with a little
     /// room for rounding.
     @ScaledMetric(relativeTo: .footnote) private var digit: CGFloat = 7.8
 
-    init(diff: FileDiff, refresh: @escaping () async -> Void) {
-        self.diff = diff
+    /// Compared outside the main actor: only the answer's number, a plain value.
+    nonisolated static func == (lhs: DiffBody, rhs: DiffBody) -> Bool { lhs.version == rhs.version }
+
+    private let version: Int
+
+    init(prepared: PreparedDiff, refresh: @escaping () async -> Void) {
+        self.prepared = prepared
         self.refresh = refresh
-        rows = DiffRow.rows(diff)
-        digits = Self.digits(diff)
+        version = prepared.version
     }
 
     var body: some View {
         let box = RoundedRectangle(cornerRadius: Aurora.radiusCard, style: .continuous)
-        let numberWidth = CGFloat(digits) * digit
+        let numberWidth = CGFloat(prepared.digits) * digit
         ScrollView {
             VStack(spacing: 14) {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(rows) { row in
+                    ForEach(prepared.rows) { row in
                         switch row.content {
                         case .head(let line, let first):
                             HunkHead(line: line, first: first)
-                        case .line(let line):
-                            DiffLineRow(line: line, numberWidth: numberWidth, signWidth: digit)
+                        case .line(let line, let number):
+                            DiffLineRow(line: line, number: number, numberWidth: numberWidth, signWidth: digit)
                         }
                     }
                 }
@@ -301,7 +347,7 @@ private struct DiffBody: View {
                 .background(box.fill(Aurora.bg0))
                 .clipShape(box)
                 .overlay(box.strokeBorder(Aurora.line, lineWidth: 1))
-                if diff.cut {
+                if prepared.cut {
                     HStack(spacing: 7) {
                         Image(systemName: "scissors")
                             .font(.system(size: 12, weight: .semibold))
@@ -320,14 +366,6 @@ private struct DiffBody: View {
             .padding(12)
         }
         .refreshable { await refresh() }
-    }
-
-    /// How many digits the widest line number has, two at least.
-    private static func digits(_ diff: FileDiff) -> Int {
-        let widest = diff.hunks.reduce(0) { widest, hunk in
-            hunk.lines.reduce(widest) { max($0, $1.oldNumber ?? 0, $1.newNumber ?? 0) }
-        }
-        return max(2, String(widest).count)
     }
 }
 
@@ -353,17 +391,17 @@ private struct HunkHead: View {
     }
 }
 
-/// One line: its number (the new file's, the old one's for a removed line), its sign and its text, on the wash of its
-/// kind as the conversation's diffs draw them.
+/// One line: the number its column shows (`DiffRow.rows`), its sign and its text, on the wash of its kind as the
+/// conversation's diffs draw them.
 private struct DiffLineRow: View {
     let line: AtelierCore.DiffLine
+    let number: Int?
     let numberWidth: CGFloat
     let signWidth: CGFloat
 
     var body: some View {
         let kind = Self.kind(line.kind)
         let ink = DiffView.ink(kind)
-        let number = line.kind == .removed ? line.oldNumber : line.newNumber ?? line.oldNumber
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             // Never wrapped: at its natural width, right-aligned in its column (a column a hair narrower than the
             // font's rounding would otherwise break "21" in two).
@@ -421,7 +459,8 @@ private struct DiffLineRow: View {
         }
     }
 
-    /// "Added, line 24: return toSession(next)"; a blank line says so.
+    /// "Added, line 24: return toSession(next)", "Removed: return null" (its number as the column shows it); a blank
+    /// line says so.
     private static func spoken(_ line: AtelierCore.DiffLine, number: Int?) -> String {
         let word = switch line.kind {
         case .added: "Added"

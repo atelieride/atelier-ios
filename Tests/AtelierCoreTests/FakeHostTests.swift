@@ -879,7 +879,8 @@ struct FakeHostTests {
         #expect(await eventually { screen.components(separatedBy: "\u{1b}[2J").count == 3 })
         #expect(stream.ownsSize)
         #expect(host.log.summary
-            == "attach 1 · input 1 · answer 0 · resize 1 · follow 1 · say 0 · choose 0 · unfollow 0 · image 0 · paste 0")
+            == "attach 1 · input 1 · answer 0 · resize 1 · follow 1 · say 0 · choose 0 · unfollow 0 · image 0 · paste 0"
+               + " · changes 0 · diff 0 · openWindow 0")
     }
 
     /// Claude Code turns focus reporting on once, and Atelier's snapshot restores it: a redraw after a resize doesn't

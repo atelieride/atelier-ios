@@ -117,6 +117,13 @@ public final class FakeHost {
         public var changesFail = false
         /// How long `changes` takes to answer.
         public var changesLag: Duration = .zero
+        /// A listed file committed between the list and the tap: its `diff` is refused `not-found`, and once it has
+        /// been, the lists leave it out.
+        public var changesGone: String?
+        /// refresh.ts's diff is 2000 added lines and `cut`, as the computer sends a file over its line cap.
+        public var changesCut = false
+        /// That many `changes` are answered; every one after fails, as a dropped read does.
+        public var changesFailAfter: Int?
         /// The Atelier version `welcome` names.
         public var atelierVersion = "2.4.0"
         public init() {}
@@ -206,6 +213,10 @@ public final class FakeHost {
     var startOverScheduled = false
     /// `dropOnOlderPage` has dropped its link already.
     var droppedOnOlderPage = false
+    /// How many `changes` were answered with a list (`changesFailAfter`).
+    var changesAnswered = 0
+    /// `changesGone`'s diff has been refused: the lists leave it out from then on.
+    var changesGoneRefused = false
     /// The last number given to each kind of request's `ask` ("a-plan-1"…).
     var askCounts: [String: Int] = [:]
     /// The wait the "Mac" really has for a session whose row hasn't caught up with it yet.
@@ -1042,9 +1053,11 @@ extension Session {
 public final class FakeHostLog {
     public private(set) var counts: [String: Int] = [:]
 
-    /// "attach N · input N · answer N · resize N · follow N · say N · choose N · unfollow N · image N · paste N".
+    /// "attach N · input N · answer N · resize N · follow N · say N · choose N · unfollow N · image N · paste N ·
+    /// changes N · diff N · openWindow N".
     public var summary: String {
-        ["attach", "input", "answer", "resize", "follow", "say", "choose", "unfollow", "image", "paste"]
+        ["attach", "input", "answer", "resize", "follow", "say", "choose", "unfollow", "image", "paste", "changes",
+         "diff", "openWindow"]
             .map { "\($0) \(counts[$0] ?? 0)" }
             .joined(separator: " · ")
     }

@@ -116,22 +116,33 @@ enum FakeChanges {
         ],
     ] }
 
-    /// The `changes` answer's fields.
-    static func listFields(rid: Int) -> [String: Any] {
+    /// refresh.ts as a file over the computer's line cap: 2000 added lines, the rest left out (`cut`).
+    static var cutHunks: [[String: Any]] {
+        // Short lines: one line each on a phone.
+        [["old": 0, "new": 1, "lines": (1...2000).map { "+const r\($0) = \($0)" }]]
+    }
+
+    /// The `changes` answer's fields, without the files `leaving` (committed since).
+    static func listFields(rid: Int, leaving: Set<String> = []) -> [String: Any] {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         func json<T: Encodable>(_ value: T) -> Any {
             (try? JSONSerialization.jsonObject(with: encoder.encode(value))) ?? []
         }
-        return ["t": "changes", "rid": rid, "project": project, "repos": json([worktree, main]), "files": json(files)]
+        let listed = files.filter { !leaving.contains($0.key) }
+        return ["t": "changes", "rid": rid, "project": project, "repos": json([worktree, main]), "files": json(listed)]
     }
 
-    /// The `diff` answer's fields for a key; nil when no such file is changed.
-    static func diffFields(key: String, rid: Int) -> [String: Any]? {
+    /// The `diff` answer's fields for a key; nil when no such file is changed. `cut`: refresh.ts over the line cap.
+    static func diffFields(key: String, rid: Int, cut: Bool = false) -> [String: Any]? {
         guard files.contains(where: { $0.key == key }) else { return nil }
         var message: [String: Any] = ["t": "diff", "rid": rid, "key": key, "hunks": hunks[key] ?? []]
         if key == logoPNG { message["binary"] = true }
         if key == bundleJS { message["large"] = true }
+        if cut, key == refreshTS {
+            message["hunks"] = cutHunks
+            message["cut"] = true
+        }
         return message
     }
 }
@@ -146,8 +157,13 @@ extension FakeHost {
         }
         guard listed.open, !options.changesClosed else { return refuse(rid, "invalid", Self.changesClosedMessage, link) }
         guard !options.changesFail else { return refuse(rid, "failed", "The changes couldn't be read.", link) }
-        // Only aurora-web has anything changed.
-        var fields = FakeChanges.listFields(rid: rid)
+        if let after = options.changesFailAfter, changesAnswered >= after {
+            return refuse(rid, "failed", "The changes couldn't be read.", link)
+        }
+        changesAnswered += 1
+        // Only aurora-web has anything changed; a gone file stops being listed once its diff was refused.
+        let gone: Set<String> = changesGoneRefused ? Set([options.changesGone].compactMap { $0 }) : []
+        var fields = FakeChanges.listFields(rid: rid, leaving: gone)
         if project != FakeChanges.project {
             fields["project"] = project
             fields["repos"] = []
@@ -167,8 +183,14 @@ extension FakeHost {
             return refuse(rid, "not-found", "No such project.", link)
         }
         guard listed.open, !options.changesClosed else { return refuse(rid, "invalid", Self.changesClosedMessage, link) }
-        guard project == FakeChanges.project, let key = message["key"] as? String,
-              let fields = FakeChanges.diffFields(key: key, rid: rid) else {
+        let key = message["key"] as? String
+        // Committed between the list and the tap.
+        if let key, key == options.changesGone {
+            changesGoneRefused = true
+            return refuse(rid, "not-found", "That file is no longer changed.", link)
+        }
+        guard project == FakeChanges.project, let key,
+              let fields = FakeChanges.diffFields(key: key, rid: rid, cut: options.changesCut) else {
             return refuse(rid, "not-found", "That file is no longer changed.", link)
         }
         link.deliver(Self.json(fields))

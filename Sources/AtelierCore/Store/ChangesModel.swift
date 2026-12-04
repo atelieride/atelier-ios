@@ -36,6 +36,8 @@ public final class ChangesModel {
     /// Starts on the session itself; the sheet doesn't keep the choice between openings.
     public var scope: ChangeScope
     @ObservationIgnored private weak var connection: ComputerConnection?
+    /// How many reads have gone out: each read knows its number, so an older answer never replaces a newer one.
+    @ObservationIgnored private var loads = 0
 
     public init(connection: ComputerConnection, project: String, session: String) {
         self.connection = connection
@@ -61,21 +63,32 @@ public final class ChangesModel {
     }
 
     /// Reads the list. A list on screen stays while it is read again, and through a failure that says nothing about
-    /// the changes themselves (a dropped link); a closed window or an older computer replaces it.
-    public func load() async {
-        guard let connection else { return }
-        if connection.predatesChanges { return state = .needsUpdate }
-        if case .loaded = state {} else { state = .loading }
-        do {
-            state = .loaded(try await connection.changes(in: project))
-        } catch let error as RequestError {
-            if let refusal = Self.refusal(error, predates: connection.predatesChanges) { return state = refusal }
-            if case .loaded = state { return }
-            state = .failed(Self.describe(error))
-        } catch {
-            if case .loaded = state { return }
-            state = .failed("The changes couldn't be read.")
+    /// the changes themselves (a dropped link); a closed window or an older computer replaces it. Reads can overlap
+    /// (opening, a pull, a count that changed): only the latest one's answer is kept. Returns why the read failed
+    /// when it left a list on screen as it was, which nothing on screen says; nil otherwise.
+    @discardableResult
+    public func load() async -> String? {
+        guard let connection else { return nil }
+        loads += 1
+        let mine = loads
+        if connection.predatesChanges {
+            state = .needsUpdate
+            return nil
         }
+        if case .loaded = state {} else { state = .loading }
+        let outcome: State
+        do {
+            outcome = .loaded(try await connection.changes(in: project))
+        } catch let error as RequestError {
+            outcome = Self.refusal(error, predates: connection.predatesChanges) ?? .failed(Self.describe(error))
+        } catch {
+            outcome = .failed("The changes couldn't be read.")
+        }
+        // A later read went out meanwhile: its answer is the one that counts.
+        guard mine == loads else { return nil }
+        if case .failed(let message) = outcome, case .loaded = state { return message }
+        state = outcome
+        return nil
     }
 
     /// One file's diff, by the key the list gave it.

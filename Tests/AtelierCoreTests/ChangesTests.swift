@@ -463,4 +463,38 @@ struct ChangesTests {
         await fresh.load()
         #expect(fresh.state == .failed("The changes couldn't be read."))
     }
+
+    @Test("a read failing while a list shows says why, the list staying; a good read or a shown failure says nothing")
+    func reloadFailureIsTold() async throws {
+        let (host, connection) = try await FakeHostTests.online()
+        let model = ChangesModel(connection: connection, project: "p-aurora", session: "s-refactor")
+        #expect(await model.load() == nil)
+        guard case .loaded(let list) = model.state else { Issue.record("not loaded: \(model.state)"); return }
+        host.options.changesFail = true
+        #expect(await model.load() == "The changes couldn't be read.")
+        #expect(model.state == .loaded(list))
+        host.options.changesFail = false
+        #expect(await model.load() == nil)
+        // Nothing listed yet: the failure is what the screen shows, nothing more to say.
+        host.options.changesFail = true
+        let fresh = ChangesModel(connection: connection, project: "p-aurora", session: "s-refactor")
+        #expect(await fresh.load() == nil)
+        #expect(fresh.state == .failed("The changes couldn't be read."))
+    }
+
+    @Test("an older read answered after a newer one never replaces it")
+    func olderAnswerLast() async throws {
+        let (host, connection) = try await FakeHostTests.online()
+        let model = ChangesModel(connection: connection, project: "p-aurora", session: "s-refactor")
+        host.options.changesLag = .milliseconds(400)
+        let slow = Task { await model.load() }
+        #expect(await eventually { host.log.counts["changes"] == 1 })
+        // The window closes meanwhile: the second read is refused at once, before the first one's answer comes.
+        host.options.changesLag = .zero
+        host.options.changesClosed = true
+        await model.load()
+        #expect(model.state == .closedWindow)
+        _ = await slow.value
+        #expect(model.state == .closedWindow)
+    }
 }

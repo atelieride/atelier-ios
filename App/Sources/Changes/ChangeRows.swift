@@ -349,6 +349,49 @@ extension ChangesNotice where Actions == EmptyView {
     }
 }
 
+/// A pull that couldn't read the changes again, over the list that stays as it was: a floating card with a rim in the
+/// waiting colour, as the conversation's notices are, until dismissed.
+struct RefreshFailedNotice: View {
+    let message: String
+    let dismiss: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "arrow.clockwise.circle")
+                .font(AuroraFont.ui(15, .semibold, relativeTo: .subheadline))
+                .foregroundStyle(Aurora.waiting)
+                .accessibilityHidden(true)
+            Text("Couldn't refresh. \(message)")
+                .font(AuroraFont.ui(14, relativeTo: .subheadline))
+                .foregroundStyle(Aurora.text2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: dismiss) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Aurora.text3)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle().inset(by: -10))
+            }
+            .buttonStyle(RowButtonStyle())
+            .accessibilityLabel("Dismiss")
+            .accessibilityIdentifier("changes-refresh-failed-dismiss")
+        }
+        .padding(12)
+        .background {
+            RoundedRectangle(cornerRadius: Aurora.radiusCard, style: .continuous).fill(Aurora.bgFloat)
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: Aurora.radiusCard, style: .continuous)
+                .strokeBorder(Aurora.waiting.opacity(0.5), lineWidth: 1)
+        }
+        .shadow(color: Aurora.shade(0.35), radius: 14, y: 6)
+        .padding(.horizontal, 12)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("changes-refresh-failed")
+    }
+}
+
 /// Waiting on the computer: nothing for a moment, since most answers come sooner and a spinner that flashes reads as
 /// a stutter, then the brand spinner over a line saying what. It fades in, which Reduce Motion keeps.
 struct PatientProgress: View {

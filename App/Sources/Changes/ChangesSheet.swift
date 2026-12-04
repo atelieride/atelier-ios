@@ -19,6 +19,9 @@ struct ChangesSheet: View {
     /// The last state that wasn't a read under way: a notice stays on screen while the sheet reads again (after Open
     /// Window, Try Again or a pull) rather than blinking out.
     @State private var settled: ChangesModel.State?
+    /// Why the last pull couldn't read the changes again: said over the list, which stays as it was, until dismissed
+    /// or until a read brings the list back.
+    @State private var refreshFailure: String?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.motionReduced) private var reduced
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -45,6 +48,15 @@ struct ChangesSheet: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Aurora.bg1.ignoresSafeArea())
                 .animation(reduced ? nil : Aurora.medium, value: phase)
+                .overlay(alignment: .bottom) {
+                    if let refreshFailure {
+                        RefreshFailedNotice(message: refreshFailure) { self.refreshFailure = nil }
+                            .padding(.bottom, 10)
+                            .transition(reduced ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .animation(reduced ? Aurora.fast : Aurora.medium, value: refreshFailure)
+                .sensoryFeedback(.error, trigger: refreshFailure) { _, new in new != nil }
                 .navigationTitle("Changes")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -68,6 +80,8 @@ struct ChangesSheet: View {
         .task { await model.follow() }
         .onChange(of: model.state, initial: true) { _, state in
             if state != .loading { settled = state }
+            // A read brought something new: what the notice said no longer holds.
+            if refreshFailure != nil, state != .loading { refreshFailure = nil }
         }
         // A scope the session no longer offers (its activity closed meanwhile) gives way to the session's own.
         .onChange(of: model.choices) { _, choices in
@@ -215,8 +229,17 @@ struct ChangesSheet: View {
         .scrollContentBackground(.hidden)
         .listSectionSpacing(14)
         .environment(\.defaultMinListRowHeight, 0)
-        .refreshable { await model.load() }
+        .refreshable { await pull() }
         .accessibilityIdentifier("changes-list")
+    }
+
+    /// A pull reads the list again; if that fails, the list stays as it was and a notice says so until dismissed or
+    /// until a read works. Reads the sheet makes by itself (a count that changed, the computer back online) stay
+    /// silent.
+    private func pull() async {
+        let failure = await model.load()
+        refreshFailure = failure
+        if let failure { AccessibilityNotification.Announcement("Couldn't refresh. \(failure)").post() }
     }
 
     /// Where the sections' heads sit: just inside the cards' edge.
