@@ -13,6 +13,13 @@ public protocol SpeechEngine: AnyObject {
     func suspend()
     /// Voice mode is over on this phone: everything closes, the audio session too.
     func shutDown()
+    /// How loud whoever has the floor is now, 0…1 (the microphone while the person speaks, the playback while the voice
+    /// does), for the blob; nil when the engine measures none.
+    var level: Double? { get }
+}
+
+extension SpeechEngine {
+    public var level: Double? { nil }
 }
 
 /// The phone's side of voice mode for one Claude session on one computer. It takes the voice (the computer then has
@@ -36,6 +43,8 @@ public final class VoiceSession {
     /// Why it ended, when this phone knows better than the computer's view; nil when the person ended it, or when the
     /// computer's own notice (`view?.error`) says why.
     public private(set) var notice: String?
+    /// The words of the sentence this phone hears, as its recognizer gives them, before the computer has them.
+    public private(set) var heard = ""
     /// The Claude session's terminal.
     public let id: String
     @ObservationIgnored public let connection: ComputerConnection
@@ -212,9 +221,14 @@ public final class VoiceSession {
     private func event(_ event: SpeechEvent) {
         guard engaged else { return }
         switch event {
+        case .speechStart:
+            heard = ""
+            connection.send(.speech(event))
         case .volatile(let text):
+            heard = text
             volatile(text)
-        case .utterance:
+        case .utterance(let text, _, _):
+            heard = text
             // The utterance carries the words: volatile ones still waiting are superseded.
             flush?.cancel()
             flush = nil

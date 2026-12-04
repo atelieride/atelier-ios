@@ -81,7 +81,7 @@ extension FakeHost {
     static let voiceDenied = "Okay, I won't run it."
 
     /// The permission the first reply asks for, with `voiceAsks`.
-    static func voicePermission(_ number: Int) -> VoiceView.Dialog {
+    nonisolated static func voicePermission(_ number: Int) -> VoiceView.Dialog {
         VoiceView.Dialog(wait: "permission", title: "Bash", question: "npm test",
                          spoken: "Claude wants to run npm test. Allow it?",
                          options: [.init(n: 1, label: "Yes"), .init(n: 2, label: "Yes, and don't ask again for npm test"),

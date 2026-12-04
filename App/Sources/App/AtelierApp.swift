@@ -17,6 +17,8 @@ struct AtelierApp: App {
     /// A link that arrived before the app had started (the tap that launched it); only the latest is kept.
     @State private var earlyLink: URL?
     @State private var launch: LaunchCoordinator
+    /// Voice mode on this phone.
+    @State private var voice: VoiceController
     @Environment(\.scenePhase) private var scenePhase
     private let options: LaunchOptions
 
@@ -42,6 +44,7 @@ struct AtelierApp: App {
         // Decided once per process, before anything is drawn.
         _launch = State(initialValue: LaunchCoordinator(plays: AppServices.playsLaunch(options),
                                                         placementLag: .milliseconds(options.launchPlacementLag)))
+        _voice = State(initialValue: VoiceController(engines: .current(options)))
     }
 
     var body: some Scene {
@@ -60,6 +63,7 @@ struct AtelierApp: App {
                         .environment(model)
                         .environment(lock)
                         .environment(router)
+                        .environment(voice)
                         .environment(delegate.notifications)
                         .environment(\.forceSplit, options.forceSplit)
                         .environment(\.appIconFeed, icons)

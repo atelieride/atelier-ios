@@ -68,6 +68,7 @@ struct ConversationScreen: View {
     /// The app's settings (the fake host's own under UI tests).
     let defaults: UserDefaults
     @Environment(Router.self) private var router
+    @Environment(VoiceController.self) private var voice
     @Environment(\.dismiss) private var dismiss
     @Environment(\.isSplit) private var isSplit
     /// The session screen's: what was unfolded, typed and refused outlives this screen's visits to the live terminal.
@@ -143,6 +144,10 @@ struct ConversationScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) { header }
+            // Voice mode, while the computer offers it for this session and the phone can run it.
+            if voice.offers(connection, session), listed {
+                ToolbarItem(placement: .topBarTrailing) { talk }
+            }
             // The context's ring beside ···: a tap shows the context and the account's limits.
             ToolbarItem(placement: .topBarTrailing) {
                 SessionUsageButton(session: session) { router.sheet = .sessionUsage(session) }
@@ -180,6 +185,20 @@ struct ConversationScreen: View {
         .animation(Aurora.medium, value: session.state)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("conversation-title")
+    }
+
+    private var talk: some View {
+        Button {
+            voice.talk(on: connection, id: session.id, title: session.title)
+        } label: {
+            Image(systemName: "waveform")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Aurora.violetLight)
+        }
+        .disabled(!online)
+        .accessibilityLabel("Talk")
+        .accessibilityHint("Talk with Claude in this session")
+        .accessibilityIdentifier("conversation-talk")
     }
 
     private var more: some View {

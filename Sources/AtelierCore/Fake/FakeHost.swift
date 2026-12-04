@@ -119,6 +119,9 @@ public final class FakeHost {
         public var voiceAsks = false
         /// Replies come as audio the computer made (`play`), not in the phone's own voice (`say`).
         public var voicePlays = false
+        /// The name of a Darwin notification: each post (`notify_post`) drops every channel, as a lost network does,
+        /// so a UI test sees the app reconnect.
+        public var dropSignal: String?
         public init() {}
 
         public enum Script: String, Sendable {
@@ -268,6 +271,12 @@ public final class FakeHost {
                 entries: refactor
                     ? FakeConversation.refactor(now: now) : FakeConversation.short(for: session, now: now),
                 dialog: dialog, readTarget: FakeConversation.readTarget(project: session.project))
+        }
+        if let signal = options.dropSignal {
+            var token: Int32 = 0
+            notify_register_dispatch(signal, &token, .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.dropLinks() }
+            }
         }
     }
 

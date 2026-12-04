@@ -100,6 +100,19 @@ struct VoiceSessionTests {
         #expect(!sent.contains(.volatile(text: "controlla i costi")), "superseded by the utterance")
     }
 
+    @Test("the words this phone hears are there at once, every one, before they go up; a new sentence starts empty")
+    func heardHere() async throws {
+        let (session, engine, _, _, _) = try await Self.live()
+        engine.report(.speechStart)
+        engine.report(.volatile(text: "con"))
+        engine.report(.volatile(text: "contr"))
+        #expect(session.heard == "contr")
+        engine.report(.utterance(text: "Controlla.", speechEnd: 1000, finalizeMs: 20))
+        #expect(session.heard == "Controlla.")
+        engine.report(.speechStart)
+        #expect(session.heard == "")
+    }
+
     @Test("a refused start ends it, saying why in words", arguments: [
         ("setup", "Finish setting up voice on your computer, in Settings › Voice."),
         ("not-claude", "Voice mode works with Claude sessions only."),
