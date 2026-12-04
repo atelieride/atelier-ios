@@ -559,6 +559,32 @@ struct FakeHostTests {
         #expect(stream.entry(159)?.body == .reply("Running the sidebar tests."))
     }
 
+    @Test("s-refactor's rich reply, when asked for, follows the overview; without it the transcript is as before")
+    func richReplyFollowsTheOverview() async throws {
+        func entries(_ change: @escaping (inout FakeHost.Options) -> Void) async throws -> [Entry] {
+            let (_, connection) = try await Self.conversing(change)
+            let stream = await Self.live(connection, "s-refactor")
+            for _ in 0..<8 where !stream.reachedStart {
+                stream.loadOlder()
+                #expect(await eventually { !stream.loadingOlder })
+            }
+            return stream.entries
+        }
+        let plain = try await entries { _ in }
+        let rich = try await entries { $0.richReply = true }
+        #expect(plain.count == rich.count)
+        guard case .reply(let overview)? = rich.first(where: { $0.n == 4 })?.body,
+              case .reply(let sample)? = rich.first(where: { $0.n == 5 })?.body else {
+            Issue.record("entries 4 and 5 are not replies")
+            return
+        }
+        #expect(overview.hasPrefix("## What moves where"))
+        #expect(sample.hasPrefix("# Selection sample"))
+        if case .reply(let text)? = plain.first(where: { $0.n == 5 })?.body {
+            #expect(!text.hasPrefix("# Selection sample"))
+        }
+    }
+
     @Test("s-refactor's permission: Yes runs the tests, then the reply; on another computer, No with what to do instead")
     func permissionAnsweredInTheFake() async throws {
         // Slow enough to see the session work on the call before it finishes.

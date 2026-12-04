@@ -61,6 +61,8 @@ import UIKit
 ///   -FakeHostPromptSignal <name>   with the fake host: a prompt's steps wait for the Darwin notification <name>
 ///                               instead of their lags; each post lets the next go (the prompt's entry, then the
 ///                               reply), so a UI test holds each phase while it looks at it
+///   -FakeHostRichReply YES      with the fake host: s-refactor's conversation gets one more reply after its overview
+///                               (entry 5) with every Markdown construct the conversation draws
 ///   -FakeHostDropOnOlderPage YES   the network drops while the first older page of a conversation is on its way;
 ///                               the app connects again by itself
 ///   -FakeHostStartOverSignal <name>   once s-refactor's conversation is followed, posting the Darwin notification
@@ -165,6 +167,7 @@ struct LaunchOptions {
     var fakeHostClaudeLag: Duration?
     var fakeHostPromptSignal: String?
     var fakeHostDropOnOlderPage = false
+    var fakeHostRichReply = false
     var fakeHostStartOverSignal: String?
     var fakeHostOlderPageSignal: String?
     var fakeHostQuestionGap: Duration?
@@ -271,6 +274,7 @@ struct LaunchOptions {
         }
         options.fakeHostPromptSignal = defaults.string(forKey: "FakeHostPromptSignal")
         options.fakeHostDropOnOlderPage = defaults.bool(forKey: "FakeHostDropOnOlderPage")
+        options.fakeHostRichReply = defaults.bool(forKey: "FakeHostRichReply")
         options.fakeHostStartOverSignal = defaults.string(forKey: "FakeHostStartOverSignal")
         options.fakeHostOlderPageSignal = defaults.string(forKey: "FakeHostOlderPageSignal")
         options.claudeSessionStyle = defaults.string(forKey: "ClaudeSessionStyle")
@@ -430,6 +434,7 @@ enum AppServices {
         if let lag = options.fakeHostClaudeLag { hostOptions.claudeLag = lag }
         hostOptions.promptSignal = options.fakeHostPromptSignal
         hostOptions.dropOnOlderPage = options.fakeHostDropOnOlderPage
+        hostOptions.richReply = options.fakeHostRichReply
         hostOptions.startOverSignal = options.fakeHostStartOverSignal
         hostOptions.olderPageSignal = options.fakeHostOlderPageSignal
         if let gap = options.fakeHostQuestionGap { hostOptions.questionGap = gap }

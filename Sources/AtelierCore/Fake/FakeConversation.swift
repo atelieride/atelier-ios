@@ -30,7 +30,7 @@ enum FakeConversation {
 
     /// The sidebar refactor, from the first prompt to the tests it waits to run (entry 160, the Bash call its
     /// permission is about).
-    static func refactor(now: Double) -> [Entry] {
+    static func refactor(now: Double, richReply: Bool = false) -> [Entry] {
         // The last entry two minutes ago, as s-refactor's row says, 20 seconds apart.
         var t = Transcript(start: now - 2 * minute - 159 * 20_000, step: 20_000)
         t.add(.prompt("Split the sidebar into a list and a row component, keep the keyboard behaviour."))
@@ -41,6 +41,7 @@ enum FakeConversation {
             src/sidebar/Sidebar.test.tsx
             """)))
         t.add(.reply(overview))
+        if richReply { t.add(.reply(richSample)) }
         t.add(.question([AskedQuestion(header: "Focus ring", question: "Where should the focus ring live?", options: [
             AskedQuestion.Option(label: "In the row", description: "Each row draws its own ring"),
             AskedQuestion.Option(label: "In the list", description: "One ring that moves with the focus"),
@@ -178,6 +179,36 @@ enum FakeConversation {
 
         - No visual change.
         - No new dependency.
+        """
+
+    /// A reply with every Markdown construct the conversation draws: inline styles, a link, nested and task lists,
+    /// a code block wider than the screen, a quote and a rule.
+    private static let richSample = """
+        # Selection sample
+
+        A paragraph with **bold**, *italic*, ~~struck~~, a [link](https://example.org) and `inline code` that wraps \
+        onto a second line at the phone's width.
+
+        ## Lists
+
+        1. First step with `code`
+        2. Second step
+           - nested bullet
+           - another nested bullet
+        - [x] a done task
+        - [ ] an open task
+
+        ### Code
+
+        ```swift
+        let selection = text.selectedRange // a line long enough to scroll sideways inside its block on any iPhone width
+        ```
+
+        > A quote with **bold** inside.
+
+        ---
+
+        Last paragraph after a rule.
         """
 
     private static let refactorPlan = """

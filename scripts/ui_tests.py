@@ -53,6 +53,7 @@ CONVERSATION_TESTS = (
     "ImageUITests",
     "ComposerUITests",
     "ChangesUITests/Pill|Menu|CountsChange",
+    "SelectionUITests",
 )
 
 # Each area: the files it owns (path prefixes) and the UI tests that show it, as "Class" or "Class/pattern" (a regular
