@@ -6,7 +6,8 @@ import UserNotifications
 
 /// The app's side of push notifications (protocol §7): the permission, asked once after the first pairing with an
 /// explanation first; the device token, handed to the model, which registers it with each computer on every
-/// connection; a tap, which opens that computer's session; and no banner for the session already on screen.
+/// connection; a tap, which opens that computer's session; Allow or Deny on a permission request, which opens that
+/// session under the Face ID confirmation of that very request; and no banner for the session already on screen.
 @MainActor
 @Observable
 final class Notifications: NSObject {
@@ -16,8 +17,8 @@ final class Notifications: NSObject {
     @ObservationIgnored private weak var model: AppModel?
     @ObservationIgnored private weak var router: Router?
     @ObservationIgnored private var enabled = true
-    /// A tap that arrived before the model was ready (the app launched by it).
-    @ObservationIgnored private var pendingTap: [AnyHashable: Any]?
+    /// A tap or an action that arrived before the model was ready (the app launched by it).
+    @ObservationIgnored private var pendingResponse: (userInfo: [AnyHashable: Any], action: String)?
     /// The model's: a fake host's launch starts from scratch.
     @ObservationIgnored private var defaults = UserDefaults.standard
 
@@ -26,9 +27,11 @@ final class Notifications: NSObject {
         enabled && status == .notDetermined && !defaults.bool(forKey: Self.askedKey)
     }
 
-    /// The center's delegate is set at launch, so a tap that launches the app is heard.
+    /// The center's delegate is set at launch, so a tap that launches the app is heard; Allow and Deny are known
+    /// before any notice needs them.
     func installDelegate() {
         UNUserNotificationCenter.current().delegate = self
+        PushInbox.registerCategories()
     }
 
     func attach(model: AppModel, router: Router, enabled: Bool) {
@@ -37,9 +40,9 @@ final class Notifications: NSObject {
         self.enabled = enabled
         defaults = model.environment.defaults
         refresh()
-        if let pendingTap {
-            self.pendingTap = nil
-            open(pendingTap)
+        if let pendingResponse {
+            self.pendingResponse = nil
+            respond(pendingResponse.userInfo, action: pendingResponse.action)
         }
     }
 
@@ -88,12 +91,23 @@ final class Notifications: NSObject {
         PushInbox.route(userInfo, keys: model?.environment.pushKeys)
     }
 
-    /// A tap: that computer's session, on screen.
-    private func open(_ userInfo: [AnyHashable: Any]) {
+    /// What the person did with a notification: Allow or Deny follows the answer of the request it carries, which
+    /// the app confirms with Face ID before anything goes; anything else is a tap.
+    func respond(_ userInfo: [AnyHashable: Any], action: String) {
         guard let model, let router else {
-            pendingTap = userInfo
+            pendingResponse = (userInfo, action)
             return
         }
+        if let link = PushInbox.answerLink(userInfo, action: action, keys: model.environment.pushKeys) {
+            router.followNotificationAnswer(link, model: model)
+        } else {
+            open(userInfo)
+        }
+    }
+
+    /// A tap: that computer's session, on screen.
+    private func open(_ userInfo: [AnyHashable: Any]) {
+        guard let model, let router else { return }
         guard let route = route(userInfo), model.connections[route.computer] != nil else { return }
         model.select(route.computer)
         router.sheet = nil
@@ -130,9 +144,10 @@ extension Notifications: UNUserNotificationCenterDelegate {
                                             didReceive response: UNNotificationResponse,
                                             withCompletionHandler completionHandler: @escaping () -> Void) {
         nonisolated(unsafe) let userInfo = response.notification.request.content.userInfo
+        let action = response.actionIdentifier
         nonisolated(unsafe) let complete = completionHandler
         DispatchQueue.main.async {
-            MainActor.assumeIsolated { self.open(userInfo) }
+            MainActor.assumeIsolated { self.respond(userInfo, action: action) }
             complete()
         }
     }

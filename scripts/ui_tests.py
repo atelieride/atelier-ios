@@ -94,6 +94,7 @@ AREAS = [
     )),
     ("notifications", ("Extensions/Notifications/", "Sources/AtelierCore/Push/"), (
         "AtelierUITests/Notifications",
+        "WidgetLinkUITests/Notification",
     )),
 ]
 

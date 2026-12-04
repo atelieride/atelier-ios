@@ -80,7 +80,8 @@ scripts/fake-look.sh          # Sources/AtelierCore/Fake/FakeLook.swift from Tes
                               # (copied from Atelier's tests/fixtures), the look the fake host sends
 python3 scripts/theme_icons.py   # every theme's app icon (plain, DEV, LOCAL, the Settings previews) from one template;
                               # needs Pillow and rsvg-convert
-scripts/push-check.sh         # a sealed push on a simulator, then a tap opens its session
+scripts/push-check.sh         # a sealed push on a simulator, then a tap opens its session (--answer: the pressed
+                              # banner's Allow opens that request's confirmation)
 scripts/live-e2e.sh           # real relay + real hidden Atelier + this app, end to end (--link, --no-build)
 scripts/try-local.sh          # the same pieces to try by hand, Atelier visible, Claude sessions on your real
                               # Claude Code (--lan, --hidden, --fake-claude, --device <UDID or name>,
@@ -173,7 +174,8 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
 - `XCUIApplication.open(_:)` relaunches the app, which drops an unlock: a link into the running app goes through
   `XCUIDevice.shared.system.open(_:)`.
 - Debug-only switches for the link and widget tests (`LaunchOptions`, `App/Sources/App/AppServices.swift`):
-  `-OpenLinkAtLaunch <url>`, `-LinkWaitSeconds <n>` (the 15 s wait for the connection), `-FakeHostUnreachable YES` (a host
+  `-OpenLinkAtLaunch <url>`, `-NotificationActionAtLaunch allow|deny|open` (the fake world's permission notice, as the
+  extension leaves it, acted on), `-LinkWaitSeconds <n>` (the 15 s wait for the connection), `-FakeHostUnreachable YES` (a host
   that never answers), `-FakeAuthenticationFails YES` (Face ID that fails), `-RunStartSessionIntent <project id>` (the Start
   a session intent, run in the app), `-WidgetGallery`, `-WidgetGallerySection`.
 - `AccessoryWidgetBackground` and `.containerBackground(for: .widget)` draw nothing inside the app: the gallery draws

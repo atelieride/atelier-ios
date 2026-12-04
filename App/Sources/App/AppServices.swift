@@ -61,6 +61,9 @@ import UIKit
 ///   -OpenLinkAtLaunch <url>     a link handed over as the app starts, as when a widget's tap launches it
 ///   -RunStartSessionIntent <project>   runs Start a session (Claude) in that project id as the app starts, as when
 ///                               Shortcuts, a control or the Action button launches it
+///   -NotificationActionAtLaunch allow|deny|open   with the fake host: as when Allow, Deny or a tap on the
+///                               notification "Refactor the sidebar needs permission" launches the app (the notice
+///                               as the notification extension leaves it, with that request's wait)
 ///   -WidgetGallery YES          every widget at its real size for each fixture, instead of the app (no model, no
 ///                               connection)
 ///   -WidgetGallerySection <widget>   with -WidgetGallery: that widget alone (needs-you, overview…), or lock-screen
@@ -146,6 +149,7 @@ struct LaunchOptions {
     var linkWait = Router.linkWait
     var openLinkAtLaunch: URL?
     var runStartSessionIntent: String?
+    var notificationActionAtLaunch: String?
     var widgetGallery = false
     var widgetGallerySection: String?
     /// Plays the opening animation, for this launch; nil follows the setting.
@@ -241,6 +245,7 @@ struct LaunchOptions {
         }
         options.openLinkAtLaunch = defaults.string(forKey: "OpenLinkAtLaunch").flatMap(URL.init(string:))
         options.runStartSessionIntent = defaults.string(forKey: "RunStartSessionIntent")
+        options.notificationActionAtLaunch = defaults.string(forKey: "NotificationActionAtLaunch")
         options.widgetGallery = defaults.bool(forKey: "WidgetGallery")
         options.widgetGallerySection = defaults.string(forKey: "WidgetGallerySection")
         if defaults.object(forKey: "LaunchAnimation") != nil {

@@ -666,3 +666,26 @@ and four to six taps, with a weak preselection (spec: `docs/superpowers/specs/20
   only when it changes: a write as each session opened delayed taps during the split's selection glide. Unpairing a
   computer forgets its places, with its look.
 - UI tests: `-FakeHostWorkFiveHour <pct>`, `-FakeHostOneAccount YES`, `-FakeHostRefusesCreate YES`.
+
+## v1.12: Allow and Deny on notifications
+
+Asked by the product owner: answer a permission request from its notification, through Face ID as from a widget
+(spec: `docs/superpowers/specs/2026-11-30-notification-answers-design.md`).
+
+### Decisions
+
+- Atelier adds the state's `wait` key to a `waiting` notice whose request a row can answer (protocol §7); every
+  other notice, and every notice from an older Atelier, has none and shows no buttons.
+- The extension sets the `answer` category (Allow, Deny; both `.foreground`) on such a notice, registering it first
+  so the buttons show before the app has run since an update; the app registers it at launch too.
+- Allow or Deny follows `atelier://answer` with that key, as a widget's does (`PushInbox.answerLink`): the link waits
+  for the app lock and the computer's fresh state, then the notification's session opens with the confirmation of
+  that very request over it. A plain tap is unchanged.
+- UI tests: `-NotificationActionAtLaunch allow|deny|open` delivers the fake world's notice as the extension leaves
+  it; `scripts/push-check.sh --answer` presses a real banner on the simulator (its payload names the category, since
+  `simctl push` skips the extension).
+
+### Checked on a device
+
+- [ ] A real push about a permission shows Allow and Deny when pressed.
+- [ ] Allow from the Lock Screen: the phone's unlock, then Face ID once for that request, then the answer.

@@ -1,5 +1,6 @@
 import AtelierCore
 import SwiftUI
+import UserNotifications
 import WidgetKit
 
 @main
@@ -132,6 +133,9 @@ struct AtelierApp: App {
         router.lock = lock
         self.model = model
         delegate.notifications.attach(model: model, router: router, enabled: !options.disableNotifications)
+        #if DEBUG
+        if let action = options.notificationActionAtLaunch { deliverNotificationAction(action, model: model) }
+        #endif
         if let store = AppServices.widgetStore(options) {
             let widgets = WidgetFeed(model: model, store: store) {
                 WidgetCenter.shared.reloadAllTimelines()
@@ -178,6 +182,17 @@ struct AtelierApp: App {
     }
 
     #if DEBUG
+    /// The fake world's waiting permission as a notification the extension opened, acted on as the system hands the
+    /// app a response: Allow, Deny, or a tap (`open`).
+    private func deliverNotificationAction(_ action: String, model: AppModel) {
+        guard let computer = model.selectedComputerID else { return }
+        let notice = PushNotice(kind: .waiting, title: "Refactor the sidebar", subtitle: "aurora-web",
+                                body: "Needs permission · Bash npm test", project: "p-aurora", id: "s-refactor",
+                                at: Date().timeIntervalSince1970 * 1000, wait: "w-refactor-1")
+        let info = PushInbox.Opened(computer: computer, notice: notice).routeInfo
+        delegate.notifications.respond(info, action: action == "open" ? UNNotificationDefaultActionIdentifier : action)
+    }
+
     /// Runs Start a session in `project` as the system does for Shortcuts or a control: in the app, as it launches.
     private func runStartSessionIntent(in project: String) {
         let intent = StartSessionIntent(project: ProjectEntity(id: project, name: project), kind: .claude, account: nil)
@@ -414,6 +429,13 @@ final class Router {
         } catch {
             alert = Alert(title: "Can't pair", message: error.message)
         }
+    }
+
+    /// Allow or Deny on a notification (`PushInbox.answerLink`): followed as a widget's answer link, the newest link
+    /// winning, except that the notification's session opens under the confirmation.
+    func followNotificationAnswer(_ link: AtelierLink, model: AppModel) {
+        dropPendingLink()
+        following = Task { await handle(link, model: model, showingSession: true) }
     }
 
     /// A link still waiting for its computer is dropped: neither followed nor said to have failed later.

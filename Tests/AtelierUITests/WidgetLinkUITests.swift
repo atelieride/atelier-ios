@@ -441,6 +441,43 @@ final class WidgetLinkUITests: XCTestCase {
         waitFor(element("session-bar").descendants(matching: .any)["allow-s-refactor"].firstMatch)
     }
 
+    // MARK: Allow and Deny on a notification
+
+    /// Allow on the notification of a permission request, as it launches the app: that session opens with the
+    /// confirmation of that very request over it; nothing goes before Face ID, and once allowed the person is on the
+    /// session, Claude working on.
+    func testAllowOnANotificationOpensTheSessionUnderItsConfirmation() throws {
+        launch(["-FakeAuthentication", "YES", "-NotificationActionAtLaunch", "allow"], olderAtelier: false)
+        let sheet = element("answer-sheet")
+        waitFor(sheet, timeout: 10)
+        XCTAssertTrue(sheet.label.contains("Refactor the sidebar"), sheet.label)
+        XCTAssertTrue(element("answer-request").label.contains("Bash npm test"), element("answer-request").label)
+        // Its own ask was cancelled: nothing is sent until a tap confirms.
+        let allow = element("answer-allow")
+        waitFor(allow)
+        waitUntil({ allow.isEnabled }, "Allow stayed busy")
+        shot("62c-notification-allow")
+        allow.tap()
+        waitUntil({ !sheet.exists }, "the sheet stayed")
+        let toast = element("toast")
+        waitFor(toast)
+        XCTAssertTrue(toast.label.contains("Allowed · Refactor the sidebar"), toast.label)
+        // Under it all along: the session the notification was about.
+        let title = element("conversation-title")
+        waitFor(title)
+        XCTAssertTrue(title.label.contains("Refactor the sidebar"), title.label)
+        shot("62d-notification-allowed")
+    }
+
+    /// A plain tap on the same notification opens the session and asks nothing.
+    func testATapOnANotificationOnlyOpensTheSession() throws {
+        launch(["-FakeAuthentication", "YES", "-NotificationActionAtLaunch", "open"], olderAtelier: false)
+        let title = element("conversation-title")
+        waitFor(title, timeout: 10)
+        XCTAssertTrue(title.label.contains("Refactor the sidebar"), title.label)
+        XCTAssertFalse(element("answer-sheet").waitForExistence(timeout: 2), "a tap asked to answer")
+    }
+
     /// A Face ID that fails (not a cancel) says so in the sheet, and nothing is sent: another tap can try again.
     func testAFailedFaceIDSaysSo() throws {
         let sheet = try openAnswerSheet("allow", failing: true)

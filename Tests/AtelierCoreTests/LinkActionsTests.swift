@@ -1,6 +1,7 @@
 import Foundation
 import notify
 import Testing
+import UserNotifications
 @testable import Atelier
 @testable import AtelierCore
 
@@ -563,6 +564,77 @@ struct LinkActionsTests {
         }
         #expect(await lock.confirm(AppLockTests.reason, automatic: true) == .success)
         #expect(await asks.count == 2, "the earlier unlock confirmed this answer")
+    }
+
+    // MARK: Allow and Deny on a notification: the session, and the confirmation over it
+
+    /// What the notification service extension leaves on a notice about the fake world's waiting permission.
+    static func noticeInfo(computer: UUID, wait: String? = "w-refactor-1") -> [AnyHashable: Any] {
+        PushInbox.Opened(computer: computer, notice: PushNotice(
+            kind: .waiting, title: "Refactor the sidebar", subtitle: "aurora-web", body: "Needs permission · Bash npm test",
+            project: "p-aurora", id: "s-refactor", at: 1, wait: wait)).routeInfo
+    }
+
+    @Test("answer from a notification: its session opens, and the confirmation of that very request comes up over it")
+    func notificationAnswerOpensTheSession() async throws {
+        let (model, id) = Self.paired()
+        let connection = try #require(model.selectedConnection)
+        let router = Router()
+        router.openSession("s-zsh")
+        await router.handle(.answer(computer: id, session: "s-refactor", wait: "w-refactor-1", choice: .allow),
+                            model: model, showingSession: true)
+        #expect(router.openSessionID == "s-refactor")
+        guard case .answer(let request)? = router.sheet else {
+            Issue.record("no confirmation: \(router.sheet?.id ?? "no sheet")")
+            return
+        }
+        #expect(request == AnswerRequest(computer: id, session: "s-refactor", wait: "w-refactor-1", choice: .allow))
+        // The confirmation asks first: nothing has gone.
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(connection.sessions.first { $0.id == "s-refactor" }?.answerableWait == "w-refactor-1")
+    }
+
+    @Test("answer from a notification for a session that has ended: it says so, and nothing opens")
+    func notificationAnswerForAnEndedSession() async {
+        let (model, id) = Self.paired()
+        let router = Router()
+        await router.handle(.answer(computer: id, session: "s-gone", wait: "w-gone-1", choice: .allow), model: model,
+                            showingSession: true)
+        #expect(router.openSessionID == nil)
+        #expect(router.sheet == nil)
+        #expect(router.alert?.message == "That session has ended.")
+    }
+
+    @Test("Allow on a notification follows its answer; a plain tap only opens the session, as before")
+    func notificationResponses() async throws {
+        let (model, id) = Self.paired()
+        let router = Router()
+        let notifications = Notifications()
+        notifications.attach(model: model, router: router, enabled: false)
+        notifications.respond(Self.noticeInfo(computer: id), action: PushInbox.denyAction)
+        #expect(await eventually { if case .answer? = router.sheet { true } else { false } })
+        guard case .answer(let request)? = router.sheet else { return }
+        #expect(request == AnswerRequest(computer: id, session: "s-refactor", wait: "w-refactor-1", choice: .deny))
+        #expect(router.openSessionID == "s-refactor")
+
+        router.sheet = nil
+        router.openSessionID = nil
+        notifications.respond(Self.noticeInfo(computer: id), action: UNNotificationDefaultActionIdentifier)
+        #expect(router.openSessionID == "s-refactor")
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(router.sheet == nil, "a tap answered")
+    }
+
+    @Test("Allow on a notification that launched the app is followed once the app is ready")
+    func notificationResponseBeforeTheModel() async throws {
+        let (model, id) = Self.paired()
+        let router = Router()
+        let notifications = Notifications()
+        notifications.respond(Self.noticeInfo(computer: id), action: PushInbox.allowAction)
+        #expect(router.sheet == nil)
+        notifications.attach(model: model, router: router, enabled: false)
+        #expect(await eventually { if case .answer? = router.sheet { true } else { false } })
+        #expect(router.openSessionID == "s-refactor")
     }
 
     @Test("a request is current only while its session waits for that same wait")

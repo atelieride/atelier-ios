@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import Security
 import Synchronization
+import UserNotifications
 
 /// The key a computer seals this device's notifications with (protocol §7): 32 random bytes, one per paired
 /// computer, never leaving the device but in the `push` registration to that computer.
@@ -70,8 +71,13 @@ public struct PushNotice: Codable, Sendable, Hashable {
     public var id: String
     /// Milliseconds since 1970.
     public var at: Double
+    /// A session waiting for a permission its row can answer: that wait's key (`Session.answerableWait`), so the
+    /// notification offers Allow and Deny for that very request. Nil for every other notice, and from a computer
+    /// whose Atelier predates it.
+    public var wait: String?
 
-    public init(kind: Kind, title: String, subtitle: String, body: String, project: String, id: String, at: Double) {
+    public init(kind: Kind, title: String, subtitle: String, body: String, project: String, id: String, at: Double,
+                wait: String? = nil) {
         self.kind = kind
         self.title = title
         self.subtitle = subtitle
@@ -79,9 +85,10 @@ public struct PushNotice: Codable, Sendable, Hashable {
         self.project = project
         self.id = id
         self.at = at
+        self.wait = wait
     }
 
-    private enum CodingKeys: String, CodingKey { case kind, title, subtitle, body, project, id, at }
+    private enum CodingKeys: String, CodingKey { case kind, title, subtitle, body, project, id, at, wait }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -92,6 +99,7 @@ public struct PushNotice: Codable, Sendable, Hashable {
         project = try c.decode(String.self, forKey: .project)
         id = try c.decode(String.self, forKey: .id)
         at = (try? c.decodeIfPresent(Double.self, forKey: .at)) ?? 0
+        wait = (try? c.decodeIfPresent(String.self, forKey: .wait)).flatMap { $0?.isEmpty == false ? $0 : nil }
     }
 }
 
@@ -288,23 +296,50 @@ public final class InMemoryPushKeyStore: PushKeyStore {
 public enum PushInbox {
     /// What the extension adds to a notification it opened, so the app routes a tap without opening it again.
     static let routeKey = "atelier"
+    /// The notifications that offer Allow and Deny: a session's permission request its row can answer.
+    public static let answerCategory = "answer"
+    /// The two actions of `answerCategory`. Each opens the app on the confirmation of that very request, never
+    /// answering from the notification itself.
+    public static let allowAction = "allow"
+    public static let denyAction = "deny"
 
     public struct Opened: Sendable, Equatable {
         public let computer: UUID
         public let notice: PushNotice
 
+        public init(computer: UUID, notice: PushNotice) {
+            self.computer = computer
+            self.notice = notice
+        }
+
         /// Notifications are threaded by project, per computer.
         public var threadIdentifier: String { "\(computer.uuidString)/\(notice.project)" }
 
+        /// Allow and Deny for a wait the notice carries; nil (a plain notification) for anything else.
+        public var categoryIdentifier: String? {
+            notice.kind == .waiting && notice.wait != nil ? PushInbox.answerCategory : nil
+        }
+
         /// Added to the notification's `userInfo`.
         public var routeInfo: [AnyHashable: Any] {
-            [PushInbox.routeKey: ["computer": computer.uuidString, "id": notice.id, "project": notice.project]]
+            var info = ["computer": computer.uuidString, "id": notice.id, "project": notice.project]
+            // Only where the notification offers Allow and Deny: no other notice answers anything.
+            if categoryIdentifier != nil, let wait = notice.wait { info["wait"] = wait }
+            return [PushInbox.routeKey: info]
         }
     }
 
     public struct Route: Sendable, Equatable {
         public let computer: UUID
         public let terminal: String
+        /// The request an Allow or Deny on the notification answers; nil when it offered none.
+        public let wait: String?
+
+        public init(computer: UUID, terminal: String, wait: String? = nil) {
+            self.computer = computer
+            self.terminal = terminal
+            self.wait = wait
+        }
     }
 
     /// Opens `p` with the key `k` names; nil when it can't (unknown key, altered or missing payload): the generic
@@ -321,10 +356,46 @@ public enum PushInbox {
     public static func route(_ userInfo: [AnyHashable: Any], keys: (any PushKeyStore)? = nil) -> Route? {
         if let info = userInfo[routeKey] as? [String: Any], let computer = (info["computer"] as? String).flatMap(UUID.init),
            let terminal = info["id"] as? String {
-            return Route(computer: computer, terminal: terminal)
+            let wait = (info["wait"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            return Route(computer: computer, terminal: terminal, wait: wait)
         }
         guard let keys, let opened = open(userInfo, keys: keys) else { return nil }
-        return Route(computer: opened.computer, terminal: opened.notice.id)
+        return Route(computer: opened.computer, terminal: opened.notice.id,
+                     wait: opened.categoryIdentifier == nil ? nil : opened.notice.wait)
+    }
+
+    /// The link an Allow or Deny on the notification follows: the answer of the request it carries, which the app
+    /// confirms with Face ID before anything goes. Nil for a plain tap, a dismissal, or a notice with no request.
+    public static func answerLink(_ userInfo: [AnyHashable: Any], action: String,
+                                  keys: (any PushKeyStore)? = nil) -> AtelierLink? {
+        let choice: PermissionChoice
+        switch action {
+        case allowAction: choice = .allow
+        case denyAction: choice = .deny
+        default: return nil
+        }
+        guard let route = route(userInfo, keys: keys), let wait = route.wait else { return nil }
+        return .answer(computer: route.computer, session: route.terminal, wait: wait, choice: choice)
+    }
+}
+
+extension PushInbox {
+    /// Allow and Deny on a permission request's notification (iOS shows them when it is pressed or pulled down).
+    /// Both open the app, which asks Face ID for that very request before answering: nothing is answered from the
+    /// notification itself.
+    public static var answerActions: UNNotificationCategory {
+        let allow = UNNotificationAction(identifier: allowAction, title: "Allow", options: [.foreground],
+                                         icon: UNNotificationActionIcon(systemImageName: "checkmark"))
+        let deny = UNNotificationAction(identifier: denyAction, title: "Deny", options: [.foreground],
+                                        icon: UNNotificationActionIcon(systemImageName: "hand.raised"))
+        return UNNotificationCategory(identifier: answerCategory, actions: [allow, deny], intentIdentifiers: [])
+    }
+
+    /// Tells the system the app's notification categories (the app at launch, the extension before a notice that
+    /// needs one, so the buttons show even before the app first runs after an update). Setting them replaces the
+    /// ones set before: this is the whole list.
+    public static func registerCategories() {
+        UNUserNotificationCenter.current().setNotificationCategories([answerActions])
     }
 }
 
