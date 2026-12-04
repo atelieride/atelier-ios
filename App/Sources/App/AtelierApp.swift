@@ -19,6 +19,8 @@ struct AtelierApp: App {
     @State private var launch: LaunchCoordinator
     /// Voice mode on this phone.
     @State private var voice: VoiceController
+    /// Keeps voice mode's Live Activity.
+    @State private var voiceActivities: VoiceActivityFeed?
     @Environment(\.scenePhase) private var scenePhase
     private let options: LaunchOptions
 
@@ -113,6 +115,9 @@ struct AtelierApp: App {
     }
 
     private func boot() {
+        let activities = VoiceActivityFeed(controller: voice, enabled: options.voiceLiveActivity)
+        activities.start()
+        voiceActivities = activities
         let model = AppServices.makeModel(options)
         // Before anything is drawn from the model: its first frame already wears the computer's look.
         let looks = LookFeed(model: model, reduceMotion: options.reduceMotion)

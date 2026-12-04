@@ -286,7 +286,7 @@ public final class AppModel {
     public func setActive(_ active: Bool) {
         guard active != isActive else { return }
         isActive = active
-        if active { selectedConnection?.resume() } else { connections.values.forEach { $0.pause() } }
+        if active { selectedConnection?.resume() } else { connections.values.forEach { $0.background() } }
     }
 
     /// The first connection when the app starts.

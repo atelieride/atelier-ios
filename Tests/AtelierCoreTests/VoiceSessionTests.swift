@@ -113,6 +113,23 @@ struct VoiceSessionTests {
         #expect(session.heard == "")
     }
 
+    @Test("from the start to its end the voice holds its connection open, so it goes on with the app in the background")
+    func holdsTheConnection() async throws {
+        let (connection, link, _) = try await Self.online()
+        let session = VoiceSession(connection: connection, id: "t1", engine: Engine())
+        #expect(!connection.heldOpen)
+        Task { await session.start() }
+        let rid = try #require(await Self.voiceStart(on: link))
+        #expect(connection.heldOpen)
+        link.host(.ok(rid: rid))
+        #expect(await eventually { session.phase == .live })
+        link.emit(.closed(.network("lost")))
+        #expect(await eventually { session.phase == .paused })
+        #expect(connection.heldOpen, "paused, it still waits for the computer")
+        session.end()
+        #expect(!connection.heldOpen)
+    }
+
     @Test("a refused start ends it, saying why in words", arguments: [
         ("setup", "Finish setting up voice on your computer, in Settings › Voice."),
         ("not-claude", "Voice mode works with Claude sessions only."),

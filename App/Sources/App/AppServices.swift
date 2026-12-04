@@ -110,6 +110,8 @@ import UIKit
 ///   -FakeSpeech <lines>         voice mode hears and speaks through a silent stand-in, never the microphone: the
 ///                               person says each of <lines> (separated by |) in turn, one after each reply
 ///   -FakeMicrophoneDenied YES   with -FakeSpeech: the microphone counts as refused in Settings
+///   -VoiceLiveActivity YES      with the fake host: voice mode shows its Live Activity, as it always does without it
+///                               (off by default there, so UI tests leave nothing on the Lock Screen)
 /// Release builds ignore them: the fake host isn't compiled in.
 struct LaunchOptions {
     var useFakeHost = false
@@ -204,6 +206,8 @@ struct LaunchOptions {
     /// What the silent stand-in for the microphone hears, in turn; nil uses the phone's own ears and mouth.
     var fakeSpeech: [String]?
     var fakeMicrophoneDenied = false
+    /// Voice mode shows its Live Activity: always, except with the fake host unless asked.
+    var voiceLiveActivity = true
 
     static func current() -> LaunchOptions {
         var options = LaunchOptions()
@@ -294,6 +298,7 @@ struct LaunchOptions {
         options.fakeHostVoiceAway = defaults.string(forKey: "FakeHostVoiceAway").flatMap(Int.init)
         options.fakeHostDropSignal = defaults.string(forKey: "FakeHostDropSignal")
         options.fakeMicrophoneDenied = defaults.bool(forKey: "FakeMicrophoneDenied")
+        options.voiceLiveActivity = !options.useFakeHost || defaults.bool(forKey: "VoiceLiveActivity")
         options.fakeSpeech = defaults.string(forKey: "FakeSpeech").map { lines in
             lines.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         }

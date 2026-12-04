@@ -194,6 +194,19 @@ struct FakeVoiceTests {
         _ = model
     }
 
+    @Test("with the app in the background the voice keeps its computer online; once it ends the connection pauses")
+    func background() async throws {
+        let (session, _, connection, _, model) = try await Self.live()
+        model.setActive(false)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(connection.status == .online)
+        #expect(session.phase == .live)
+        session.end()
+        #expect(await eventually { connection.status == .paused })
+        model.setActive(true)
+        #expect(await eventually { connection.status == .online })
+    }
+
     @Test("End: voice mode goes off on the computer, and every view shows it")
     func end() async throws {
         let (session, engine, connection, host, model) = try await Self.live()

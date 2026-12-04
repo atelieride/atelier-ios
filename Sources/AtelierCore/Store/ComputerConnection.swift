@@ -190,6 +190,7 @@ public final class ComputerConnection: Identifiable {
 
     /// Back in the foreground: reconnect now, including after "remote access off" (it may be on again).
     public func resume() {
+        inBackground = false
         switch status {
         case .idle, .paused, .retrying, .stopped(.remoteAccessOff):
             attempt = 0
@@ -203,6 +204,19 @@ public final class ComputerConnection: Identifiable {
     public func retry() {
         attempt = 0
         connect()
+    }
+
+    /// Voice mode holds the connection open while the app is in the background: its audio keeps the app running with
+    /// the phone locked, and the voice needs the computer. Let go there, the connection pauses as the others did.
+    @ObservationIgnored public var heldOpen = false {
+        didSet { if oldValue, !heldOpen, inBackground { pause() } }
+    }
+    @ObservationIgnored private var inBackground = false
+
+    /// The app went to the background: the connection pauses, unless voice mode holds it open.
+    public func background() {
+        inBackground = true
+        if !heldOpen { pause() }
     }
 
     /// Into the background: close the socket (iOS would suspend it anyway) without scheduling a retry.

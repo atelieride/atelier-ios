@@ -79,6 +79,8 @@ public final class VoiceSession {
     /// Takes the voice. Returns once the computer answered: live, or ended with the reason.
     public func start() async {
         guard phase == .starting, !resuming else { return }
+        // The app may go to the background while the voice goes on: the connection stays.
+        connection.heldOpen = true
         connection.onSpeech = { [weak self] in self?.command($0) }
         engine.onEvent = { [weak self] in self?.event($0) }
         watchStatus()
@@ -269,6 +271,7 @@ public final class VoiceSession {
         giveUp?.cancel()
         giveUp = nil
         connection.onSpeech = nil
+        connection.heldOpen = false
         engine.onEvent = nil
         engine.shutDown()
     }

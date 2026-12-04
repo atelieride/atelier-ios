@@ -292,6 +292,26 @@ struct ComputerConnectionTests {
         #expect(await eventually { connection.voice == nil })
     }
 
+    @Test("in the background a connection pauses, unless voice mode holds it open; let go there, it pauses then")
+    func heldOpen() async throws {
+        let (plain, _) = try await Self.online()
+        plain.background()
+        #expect(plain.status == .paused)
+
+        let (held, link) = try await Self.online()
+        held.heldOpen = true
+        held.background()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(held.status == .online, "voice mode keeps talking with the locked phone")
+        #expect(!link.closed)
+        held.heldOpen = false
+        #expect(held.status == .paused)
+        held.resume()
+        held.heldOpen = true
+        held.heldOpen = false
+        #expect(held.status != .paused, "back in the foreground, letting go changes nothing")
+    }
+
     @Test("notes when each row entered its section, with its own clock")
     func entered() async throws {
         let factory = ScriptedLinkFactory()
