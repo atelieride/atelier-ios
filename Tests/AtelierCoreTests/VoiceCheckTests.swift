@@ -88,9 +88,11 @@ struct VoiceCheckTests {
 
     @Test("in English it says back in English")
     func english() {
-        let (_, engine, _) = Self.listening("en-US")
+        let (check, engine, _) = Self.listening("en-US")
         engine.report(.utterance(text: "Check the tests.", speechEnd: 10_000, finalizeMs: 40))
         #expect(engine.handled.last == .say(id: "check-1", text: "I heard: Check the tests.", voice: ""))
+        // The check hears its engine through a weak reference: it must outlive the report.
+        _ = check
     }
 
     @Test("the newest turn comes first, each with its own reply")
