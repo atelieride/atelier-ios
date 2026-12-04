@@ -2,13 +2,15 @@ import notify
 import XCTest
 
 /// Voice mode against the fake computer, with a silent stand-in for the microphone and the speakers (`-FakeSpeech`):
-/// Talk only where the computer offers it, a spoken exchange, Mute and End, a permission answered by a tap, the voice
-/// taken by the person at the computer, a dropped connection, a refused microphone, and the Debug voice check.
+/// Talk in the ··· menu only where the computer offers it, a spoken exchange, Mute and End, a permission answered by
+/// a tap, the voice taken by the person at the computer, a dropped connection, a refused microphone, and the Debug
+/// voice check.
 @MainActor
 final class VoiceUITests: AtelierUITestCase {
     private static let reply = "Done. I read the sidebar first, and nothing else needed a change."
 
-    private var talk: XCUIElement { element("conversation-talk") }
+    /// Talk, in the conversation's ··· menu once it is open.
+    private var talk: XCUIElement { app.buttons["Talk"] }
     private var screen: XCUIElement { element("voice-screen") }
     private var chip: XCUIElement { element("voice-chip") }
 
@@ -22,20 +24,32 @@ final class VoiceUITests: AtelierUITestCase {
         waitFor(app.collectionViews["conversation-list"], timeout: 10)
     }
 
+    private func openMore() {
+        let more = element("conversation-more")
+        waitFor(more)
+        more.tap()
+        waitFor(app.buttons["Open Terminal"])
+    }
+
     private func startTalking() {
+        openMore()
         waitFor(talk)
         talk.tap()
         waitFor(screen)
     }
 
-    func testTalkShowsOnlyWhileTheComputerOffersVoice() {
+    func testTalkIsInTheMoreMenuOnlyWhileTheComputerOffersVoice() {
         openConversation(voice: false)
         waitFor(element("conversation-title"))
+        openMore()
         XCTAssertFalse(talk.exists, "the computer doesn't offer voice: no Talk")
         app.terminate()
         openConversation()
+        waitFor(element("conversation-title"))
+        XCTAssertFalse(element("conversation-talk").exists, "Talk leaves the bar to the session's name")
+        openMore()
         waitFor(talk)
-        XCTAssertEqual(talk.label, "Talk")
+        shot("voice-talk-in-more")
     }
 
     func testASentenceGetsTheReplyAndTheVoiceListensAgain() {
@@ -120,8 +134,8 @@ final class VoiceUITests: AtelierUITestCase {
     func testARefusedMicrophoneSaysWhereToAllowIt() {
         openConversation(extra: ["-FakeMicrophoneDenied", "YES"])
         startTalking()
-        waitFor(element("voice-microphone-denied"))
-        XCTAssertTrue(element("voice-open-settings").exists)
+        waitFor(element("voice-open-settings"))
+        XCTAssertTrue(app.staticTexts["Atelier can't use the microphone"].exists)
         shot("voice-microphone-denied")
         element("voice-close").tap()
         waitUntil({ !self.screen.exists }, "closed")

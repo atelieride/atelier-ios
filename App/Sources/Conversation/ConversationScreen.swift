@@ -56,10 +56,10 @@ struct MoreMenu<Items: View>: View {
 }
 
 /// A Claude session's conversation (protocol §6.6): the session's name and what it is doing on top, the ··· menu with
-/// Open Terminal, the conversation (the card of what Claude Code asks is its last row, scrolling with it), or what
-/// stands in for it while there is none to show, and the composer at the bottom. The stream is the session screen's,
-/// kept across Open Terminal. It is drawn in the style Settings › Claude sessions chose, and drawn again at once when
-/// it changes there.
+/// Talk (while the computer offers voice) and Open Terminal, the conversation (the card of what Claude Code asks is its
+/// last row, scrolling with it), or what stands in for it while there is none to show, and the composer at the bottom.
+/// The stream is the session screen's, kept across Open Terminal. It is drawn in the style Settings › Claude sessions
+/// chose, and drawn again at once when it changes there.
 struct ConversationScreen: View {
     let connection: ComputerConnection
     let stream: ConversationStream
@@ -144,10 +144,6 @@ struct ConversationScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) { header }
-            // Voice mode, while the computer offers it for this session and the phone can run it.
-            if voice.offers(connection, session), listed {
-                ToolbarItem(placement: .topBarTrailing) { talk }
-            }
             // The context's ring beside ···: a tap shows the context and the account's limits.
             ToolbarItem(placement: .topBarTrailing) {
                 SessionUsageButton(session: session) { router.sheet = .sessionUsage(session) }
@@ -187,22 +183,17 @@ struct ConversationScreen: View {
         .accessibilityIdentifier("conversation-title")
     }
 
-    private var talk: some View {
-        Button {
-            voice.talk(on: connection, id: session.id, title: session.title)
-        } label: {
-            Image(systemName: "waveform")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Aurora.violetLight)
-        }
-        .disabled(!online)
-        .accessibilityLabel("Talk")
-        .accessibilityHint("Talk with Claude in this session")
-        .accessibilityIdentifier("conversation-talk")
-    }
-
     private var more: some View {
         MoreMenu(id: "conversation-more") {
+            // Voice mode, while the computer offers it for this session and the phone can run it: in the menu, so the
+            // bar keeps its room for the session's name.
+            if voice.offers(connection, session), listed {
+                Button("Talk", systemImage: "waveform") {
+                    voice.talk(on: connection, id: session.id, title: session.title)
+                }
+                .disabled(!online)
+                .accessibilityHint("Talk with Claude in this session")
+            }
             Button("Open Terminal", systemImage: "apple.terminal") { router.openLiveTerminal() }
         }
     }

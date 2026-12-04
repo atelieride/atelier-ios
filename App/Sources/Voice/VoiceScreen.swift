@@ -196,9 +196,6 @@ struct VoiceScreen: View {
                 .buttonStyle(QuietButtonStyle())
                 .accessibilityIdentifier("voice-close")
         }
-        // A container: its buttons keep identifiers of their own.
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("voice-microphone-denied")
     }
 }
 
