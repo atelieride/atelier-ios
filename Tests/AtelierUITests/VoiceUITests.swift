@@ -47,6 +47,7 @@ final class VoiceUITests: AtelierUITestCase {
         openConversation()
         waitFor(element("conversation-title"))
         XCTAssertFalse(element("conversation-talk").exists, "Talk leaves the bar to the session's name")
+        shot("voice-bar-without-talk")
         openMore()
         waitFor(talk)
         shot("voice-talk-in-more")
