@@ -29,6 +29,12 @@ public enum HostMessage: Sendable, Equatable {
     /// How far an `analyzeContext` has gone, then its answer: what fills the session's context.
     case contextStep(rid: Int, id: String, step: ContextStep)
     case context(rid: Int, id: String, report: ContextReport)
+    /// Voice mode as the computer shows it, wherever it runs; nil once it is off (§6.7).
+    case voice(VoiceView?)
+    /// What this phone's ears and mouth are to do, while it has the voice (§6.7).
+    case speech(SpeechCommand)
+    /// A message type this version doesn't know, or a voice message it can't read (a speech command a phone must
+    /// refuse is no command: it never ends the link).
     case unknown(type: String)
 
     public enum DenialReason: Sendable, Hashable {
@@ -83,7 +89,7 @@ public enum HostMessage: Sendable, Equatable {
 extension HostMessage: Decodable {
     private enum Key: String, CodingKey {
         case t, host, room, reason, projects, sessions, resumables, project, layout, accounts, id, cols, rows, data,
-             rid, code, message, features, image, phase, connected, total, report
+             rid, code, message, features, image, phase, connected, total, report, view, c
     }
 
     public init(from decoder: any Decoder) throws {
@@ -144,6 +150,16 @@ extension HostMessage: Decodable {
         case "context":
             self = .context(rid: try c.decode(Int.self, forKey: .rid), id: try c.decode(String.self, forKey: .id),
                             report: try c.decode(ContextReport.self, forKey: .report))
+        case "voice":
+            if let view = try? c.decodeIfPresent(VoiceView.self, forKey: .view) {
+                self = .voice(view)
+            } else if (try? c.decodeNil(forKey: .view)) == true {
+                self = .voice(nil)
+            } else {
+                self = .unknown(type: type)
+            }
+        case "speech":
+            self = (try? c.decode(SpeechCommand.self, forKey: .c)).map(HostMessage.speech) ?? .unknown(type: type)
         default:
             self = .unknown(type: type)
         }
@@ -205,6 +221,20 @@ public enum DeviceMessage: Sendable, Equatable {
     /// Asks what fills a Claude session's context (wire type `context`): `contextStep`s while the computer analyses a
     /// private copy of it, then `context`.
     case analyzeContext(rid: Int, id: String)
+    /// Takes the voice to a Claude session, with this phone as its ears and mouth (§6.7); `resume`: the same voice,
+    /// back after this phone's connection dropped.
+    case voiceStart(rid: Int, id: String, resume: Bool = false)
+    /// Ends the voice this phone has.
+    case voiceStop
+    case voiceMute(Bool)
+    /// Hold to talk: the microphone opens while held, even muted.
+    case voiceHold(Bool)
+    /// Stops the voice mid-sentence, as a tap on the computer's voice view does.
+    case voiceHush
+    /// Chooses option `n` of the dialog the voice view shows under `key`.
+    case voiceChoose(n: Int, key: VoiceDialogKey)
+    /// What this phone's ears and mouth did.
+    case speech(SpeechEvent)
 
     /// The longest name `rename`, `renamePlace`, `workspace` and `activity` take. Counted in UTF-16 code units, as the
     /// host's JavaScript counts a string's length, so a name the host accepts is never cut there.
@@ -286,6 +316,13 @@ public enum DeviceMessage: Sendable, Equatable {
         case .image: "image"
         case .paste: "paste"
         case .analyzeContext: "context"
+        case .voiceStart: "voiceStart"
+        case .voiceStop: "voiceStop"
+        case .voiceMute: "voiceMute"
+        case .voiceHold: "voiceHold"
+        case .voiceHush: "voiceHush"
+        case .voiceChoose: "voiceChoose"
+        case .speech: "speech"
         }
     }
 }
@@ -324,7 +361,7 @@ public struct PushRegistration: Sendable, Hashable {
 extension DeviceMessage: Encodable {
     private enum Key: String, CodingKey {
         case t, rid, id, cols, rows, data, project, kind, place, account, wait, choice, name, token, env, key, workspace,
-             sessions, fit, before, text, ask, n, label, images, image, type
+             sessions, fit, before, text, ask, n, label, images, image, type, resume, muted, on, e
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -439,6 +476,22 @@ extension DeviceMessage: Encodable {
             try c.encode(rid, forKey: .rid)
             try c.encode(id, forKey: .id)
             try c.encode(image, forKey: .image)
+        case .voiceStart(let rid, let id, let resume):
+            try c.encode(rid, forKey: .rid)
+            try c.encode(id, forKey: .id)
+            // Sent only when true: the computer refuses `resume: false`.
+            if resume { try c.encode(true, forKey: .resume) }
+        case .voiceStop, .voiceHush:
+            break
+        case .voiceMute(let muted):
+            try c.encode(muted, forKey: .muted)
+        case .voiceHold(let on):
+            try c.encode(on, forKey: .on)
+        case .voiceChoose(let n, let key):
+            try c.encode(n, forKey: .n)
+            try c.encode(key, forKey: .key)
+        case .speech(let event):
+            try c.encode(event, forKey: .e)
         }
     }
 }
