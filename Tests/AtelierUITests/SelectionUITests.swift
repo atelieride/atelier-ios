@@ -122,5 +122,26 @@ final class SelectionUITests: AtelierUITestCase {
         }
     }
 
+    // MARK: Accessibility
+
+    /// In a reply that keeps its parts apart for VoiceOver (the rich reply has a code block), its prose reads as the
+    /// SwiftUI texts did, in both styles: a paragraph, a heading, a list item each on its own, its link a link, and
+    /// a task's box saying whether the task is done.
+    func testTheProseKeepsItsLinksAndTaskStatesForVoiceOver() {
+        for style in [nil, "terminal"] as [String?] {
+            openRichConversation(style: style, size: nil)
+            goToTheStart()
+            bring("entry-5")
+            waitFor(rich)
+            let link = rich.links["link"]
+            waitFor(link)
+            XCTAssertTrue(rich.staticTexts["Selection sample"].exists, "the heading isn't a text of its own")
+            XCTAssertTrue(rich.staticTexts["a done task"].exists, "a task isn't a text of its own")
+            XCTAssertTrue(rich.images["Checked"].exists, "the done task doesn't say it is done")
+            XCTAssertTrue(rich.images["Unchecked"].exists, "the open task doesn't say it is open")
+            app.terminate()
+        }
+    }
+
     private var rich: XCUIElement { element("entry-5") }
 }

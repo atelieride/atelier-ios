@@ -144,6 +144,8 @@ final class SelectableTextView: UITextView {
         isEditable = false
         isSelectable = true
         isScrollEnabled = false
+        // The status bar's tap scrolls the list only while no other scroll view on screen may take it.
+        scrollsToTop = false
         textContainerInset = .zero
         // Text, not a scroll view: no insets for the bars it passes under, and none of a scroll view's edge effects
         // (they blur and dim the text there, over the list's own).

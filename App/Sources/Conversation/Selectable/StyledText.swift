@@ -103,6 +103,8 @@ enum StyledText {
     static let itemSpacing: CGFloat = 4
     /// Between a list item's marker column and its words.
     static let markerGap: CGFloat = 7
+    /// A list's marker column: an ordered list's numbers, or a bullet list's bullets (wider markers widen it).
+    static func markerColumn(ordered: Bool) -> CGFloat { ordered ? 18 : 10 }
     /// Each level of a nested list, and the room before the first.
     static let depthIndent: CGFloat = 18
     static let listIndent: CGFloat = 2
@@ -333,7 +335,7 @@ private struct ProseStyle {
     /// 10 pt, a 7 pt gap, then its words; wrapped lines under the words; 18 pt in for each level.
     private func listItem(_ item: ListItem, ordered: Bool, above: CGFloat) -> Paragraph {
         let indent = CGFloat(item.depth) * StyledText.depthIndent + StyledText.listIndent
-        let column: CGFloat = ordered ? 18 : 10
+        let column = StyledText.markerColumn(ordered: ordered)
         let marker: NSAttributedString
         let markerWidth: CGFloat
         if let checked = item.checked {
@@ -351,7 +353,7 @@ private struct ProseStyle {
         let text = NSMutableAttributedString(attributedString: marker)
         text.append(NSAttributedString(string: "\t", attributes: [.font: body, .foregroundColor: tone]))
         text.append(inline(item.text, font: body, color: tone))
-        var paragraph = Paragraph(text: text, font: body, lineSpacing: look.lineSpacing, above: above)
+        let paragraph = Paragraph(text: text, font: body, lineSpacing: look.lineSpacing, above: above)
         paragraph.style.firstLineHeadIndent = indent + markerColumn - markerWidth
         paragraph.style.headIndent = start
         paragraph.style.tabStops = [NSTextTab(textAlignment: .natural, location: start)]

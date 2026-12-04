@@ -308,13 +308,15 @@ struct MarkdownView: View {
         }
     }
 
-    /// A run of prose as one selectable text. A heading that opens it stands its own space below the block before,
-    /// which TextKit doesn't draw above a text's first line.
+    /// A run of prose as one selectable text, which VoiceOver reads as the SwiftUI texts it was drawn with before. A
+    /// heading that opens it stands its own space below the block before, which TextKit doesn't draw above a text's
+    /// first line.
     private func prose(_ blocks: [MarkdownBlock]) -> some View {
         let text = StyledText.prose(blocks, look: look, quoted: quoted, traits: traits)
         let opensWithHeading = if case .heading = blocks.first { true } else { false }
         return SelectableText(text, label: StyledText.label(of: text))
             .alignedOnFirstBaseline()
+            .accessibilityRepresentation { ProseAccessibility(blocks: blocks, look: look) }
             .padding(.top, opensWithHeading ? look.headingTop : 0)
     }
 
@@ -325,6 +327,66 @@ struct MarkdownView: View {
             if case .code = block { indexes[index] = indexes.count }
         }
         return indexes
+    }
+}
+
+/// What VoiceOver reads of a run of prose: the SwiftUI texts it was drawn with before it could be selected, laid out
+/// as they were and never drawn. Each paragraph, heading and list item is an element of its own (in a container that
+/// keeps its children apart), its links reachable and opened through `openURL`, a task's box saying whether the task
+/// is done.
+private struct ProseAccessibility: View {
+    let blocks: [MarkdownBlock]
+    let look: MarkdownLook
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: look.blockSpacing) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
+                switch block {
+                case .paragraph(let text):
+                    inline(text, font: look.body, lineSpacing: look.lineSpacing)
+                case .heading(let level, let text):
+                    // The space above the run's first heading stands outside it.
+                    inline(text, font: look.heading(level), lineSpacing: look.headingLineSpacing)
+                        .padding(.top, index == 0 ? 0 : look.headingTop)
+                case .list(let ordered, let items):
+                    VStack(alignment: .leading, spacing: StyledText.itemSpacing) {
+                        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                            HStack(alignment: .firstTextBaseline, spacing: StyledText.markerGap) {
+                                marker(item, ordered: ordered)
+                                    .frame(minWidth: StyledText.markerColumn(ordered: ordered), alignment: .trailing)
+                                inline(item.text, font: look.body, lineSpacing: look.lineSpacing)
+                            }
+                            .padding(.leading, CGFloat(item.depth) * StyledText.depthIndent + StyledText.listIndent)
+                        }
+                    }
+                case .rule:
+                    Color.clear.frame(height: MarkedLayoutFragment.ruleHeight)
+                case .code, .quote, .table:
+                    // Never in a run of prose.
+                    EmptyView()
+                }
+            }
+        }
+    }
+
+    private func inline(_ text: String, font: Font, lineSpacing: CGFloat) -> some View {
+        MarkdownCache.text(text, look: look).text
+            .font(font)
+            .lineSpacing(lineSpacing)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder
+    private func marker(_ item: ListItem, ordered: Bool) -> some View {
+        if let checked = item.checked {
+            Image(systemName: checked ? "checkmark.square.fill" : "square")
+                .font(look.body)
+                .accessibilityLabel(checked ? "Checked" : "Unchecked")
+        } else {
+            Text(verbatim: ordered ? item.marker : "•")
+                .font(look.body)
+                .monospacedDigit()
+        }
     }
 }
 
