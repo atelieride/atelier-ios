@@ -6,7 +6,7 @@ public enum ChangeScope: Hashable, Sendable {
     case session(String)
     /// The files any session of this activity is named on.
     case activity(String)
-    /// The files of this workspace: all but those only other workspaces' sessions changed.
+    /// The files of this workspace: all but those only sessions placed in other workspaces changed.
     case workspace(String)
     /// Every changed file.
     case project
@@ -63,8 +63,8 @@ public enum ChangeScopes {
             return list.files.filter { file in file.by.contains { finder.place(of: $0.id) == place } }
         case .workspace(let workspace):
             let finder = Finder(layout: layout, liveSessions: liveSessions)
-            // A file nobody placed (no author, or one that left) stays: only a file every author of which sits in
-            // another workspace is not this workspace's.
+            // Only a file every author of which the layout places in another workspace is not this workspace's: one
+            // nobody placed (a hand edit, a session that left, a new one not placed yet) stays.
             return list.files.filter { file in
                 guard !file.by.isEmpty else { return true }
                 return file.by.contains { author in
@@ -100,9 +100,11 @@ public enum ChangeScopes {
             return live.contains(id) ? active : nil
         }
 
-        /// The workspace of that place: an activity's is its parent's.
+        /// The workspace the layout places a session in (an activity's is its parent's); nil when it names no existing
+        /// place, whether or not the session is running: the place in front doesn't count here.
         func workspace(of id: String) -> String? {
-            place(of: id).map { parents[$0] ?? $0 }
+            guard let place = members[id], placeIDs.contains(place) else { return nil }
+            return parents[place] ?? place
         }
     }
 }

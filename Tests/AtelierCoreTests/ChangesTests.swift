@@ -247,9 +247,9 @@ struct ChangesTests {
         #expect(Self.keys(files) == ["both", "s1only", "s3only", "hand"])
         let main = ChangeScopes.files(Self.list, scope: .workspace("w-main"), layout: layout, liveSessions: [])
         #expect(Self.keys(main) == ["both", "s2only", "s3only", "s4only", "hand"])
-        // A live session no place names is in the place in front.
+        // A live session no place names yet is no other workspace's: its file stays, as on the computer.
         let live = ChangeScopes.files(Self.list, scope: .workspace("w-side"), layout: layout, liveSessions: ["s3"])
-        #expect(Self.keys(live) == ["both", "s1only", "hand"])
+        #expect(Self.keys(live) == ["both", "s1only", "s3only", "hand"])
     }
 
     // MARK: The fake host
@@ -402,5 +402,65 @@ struct ChangesTests {
         // A new count on the session.
         host.update("s-refactor") { $0.changes = ChangeCounts(files: 4, added: 60, removed: 6) }
         #expect(await eventually { host.log.counts["changes"] == 2 })
+    }
+
+    @Test("a cancelled follow returns at once and reads nothing more")
+    func followStopsWhenCancelled() async throws {
+        let (host, connection) = try await FakeHostTests.online()
+        let model = ChangesModel(connection: connection, project: "p-aurora", session: "s-refactor")
+        await model.load()
+        var returned = false
+        let following = Task {
+            await model.follow()
+            returned = true
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        following.cancel()
+        #expect(await eventually { returned })
+        let reads = host.log.counts["changes"]
+        host.update("s-refactor") { $0.changes = ChangeCounts(files: 9, added: 1, removed: 1) }
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(host.log.counts["changes"] == reads)
+    }
+
+    @Test("a count that changes while the list is being read is read again afterwards")
+    func followSeesAChangeDuringALoad() async throws {
+        let (host, connection) = try await FakeHostTests.online()
+        let model = ChangesModel(connection: connection, project: "p-aurora", session: "s-refactor")
+        await model.load()
+        host.options.changesLag = .milliseconds(300)
+        let following = Task { await model.follow() }
+        defer { following.cancel() }
+        try await Task.sleep(for: .milliseconds(50))
+        host.update("s-refactor") { $0.changes = ChangeCounts(files: 4, added: 60, removed: 6) }
+        #expect(await eventually { host.log.counts["changes"] == 2 })
+        // The request is out and unanswered: the next count lands in the middle of the read.
+        host.update("s-refactor") { $0.changes = ChangeCounts(files: 5, added: 70, removed: 6) }
+        #expect(await eventually(timeout: .seconds(5)) { host.log.counts["changes"] == 3 })
+    }
+
+    @Test("a loaded list turns to the closed-window state when the next read is refused for it")
+    func loadedThenClosed() async throws {
+        let (host, connection) = try await FakeHostTests.online()
+        let model = ChangesModel(connection: connection, project: "p-aurora", session: "s-refactor")
+        await model.load()
+        guard case .loaded = model.state else { Issue.record("not loaded: \(model.state)"); return }
+        host.options.changesClosed = true
+        await model.load()
+        #expect(model.state == .closedWindow && model.files.isEmpty)
+    }
+
+    @Test("a read that fails for another reason keeps the list on screen, and shows the failure when there is none")
+    func transientFailure() async throws {
+        let (host, connection) = try await FakeHostTests.online()
+        let model = ChangesModel(connection: connection, project: "p-aurora", session: "s-refactor")
+        await model.load()
+        guard case .loaded(let list) = model.state else { Issue.record("not loaded: \(model.state)"); return }
+        host.options.changesFail = true
+        await model.load()
+        #expect(model.state == .loaded(list))
+        let fresh = ChangesModel(connection: connection, project: "p-aurora", session: "s-refactor")
+        await fresh.load()
+        #expect(fresh.state == .failed("The changes couldn't be read."))
     }
 }

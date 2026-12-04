@@ -113,6 +113,10 @@ public final class FakeHost {
         /// The project's window is closed on the "Mac" while the phone asks: `changes` and `diff` are refused `invalid`
         /// "Open this project's window on the computer to see its changes.", though `state` still carries the counts.
         public var changesClosed = false
+        /// `changes` and `diff` fail for a reason that says nothing about the changes themselves.
+        public var changesFail = false
+        /// How long `changes` takes to answer.
+        public var changesLag: Duration = .zero
         /// The Atelier version `welcome` names.
         public var atelierVersion = "2.4.0"
         public init() {}

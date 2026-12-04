@@ -145,6 +145,7 @@ extension FakeHost {
             return refuse(rid, "not-found", "No such project.", link)
         }
         guard listed.open, !options.changesClosed else { return refuse(rid, "invalid", Self.changesClosedMessage, link) }
+        guard !options.changesFail else { return refuse(rid, "failed", "The changes couldn't be read.", link) }
         // Only aurora-web has anything changed.
         var fields = FakeChanges.listFields(rid: rid)
         if project != FakeChanges.project {
@@ -152,7 +153,12 @@ extension FakeHost {
             fields["repos"] = []
             fields["files"] = []
         }
-        link.deliver(Self.json(fields))
+        let lag = options.changesLag
+        guard lag > .zero else { return link.deliver(Self.json(fields)) }
+        Task { [weak link] in
+            try? await Task.sleep(for: lag)
+            link?.deliver(Self.json(fields))
+        }
     }
 
     func receiveDiff(_ message: [String: Any], rid: Int, link: FakeHostLink) {

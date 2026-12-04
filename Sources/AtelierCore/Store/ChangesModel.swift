@@ -93,11 +93,13 @@ public final class ChangesModel {
     }
 
     /// Keeps the list current: reads it again each time the project's or the session's counts change, until the task
-    /// is cancelled. Run it beside `load()` for as long as the sheet is open.
+    /// is cancelled (which returns at once, without another read). Run it beside `load()` for as long as the sheet is
+    /// open.
     public func follow() async {
         var seen = counts()
         while !Task.isCancelled {
-            await nextChange()
+            await nextChange(from: seen)
+            if Task.isCancelled { return }
             let now = counts()
             guard now != seen else { continue }
             seen = now
@@ -115,10 +117,50 @@ public final class ChangesModel {
                session: connection?.sessions.first { $0.id == session }?.changes)
     }
 
-    /// Returns when anything `counts()` reads has changed.
-    private func nextChange() async {
-        await withCheckedContinuation { continuation in
-            withObservationTracking { _ = counts() } onChange: { continuation.resume() }
+    /// Returns when anything `counts()` reads changes, when the counts already differ from `seen` (a change that landed
+    /// while the list was being read: the tracking is registered before they are compared, so none slips between), or
+    /// when the task is cancelled.
+    private func nextChange(from seen: Counts) async {
+        let gate = Wakeup()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                gate.install(continuation)
+                withObservationTracking {
+                    if counts() != seen { gate.fire() }
+                } onChange: {
+                    gate.fire()
+                }
+            }
+        } onCancel: {
+            gate.fire()
+        }
+    }
+
+    /// Resumes a waiting continuation exactly once, whichever of the change, the cancellation or an early firing comes
+    /// first, in whichever order they come.
+    private final class Wakeup: @unchecked Sendable {
+        private let lock = NSLock()
+        private var continuation: CheckedContinuation<Void, Never>?
+        private var fired = false
+
+        func install(_ continuation: CheckedContinuation<Void, Never>) {
+            lock.lock()
+            if fired {
+                lock.unlock()
+                continuation.resume()
+            } else {
+                self.continuation = continuation
+                lock.unlock()
+            }
+        }
+
+        func fire() {
+            lock.lock()
+            fired = true
+            let waiting = continuation
+            continuation = nil
+            lock.unlock()
+            waiting?.resume()
         }
     }
 
