@@ -25,9 +25,9 @@ extension FakeHost {
     static let imageBytesPerMinute = 12 * 1024 * 1024
 
     /// Why Atelier's strict schemas (zod `.strict()`, `src/main/remote/messages.ts`) would refuse a `say`, `image`,
-    /// `paste` or `context`; nil when they take it. Atelier answers a refused message "This message is not one Atelier
-    /// understands.", which the phone reads as an older Atelier: the fake refuses the same, so a phone that drifts from
-    /// the schema fails its own tests.
+    /// `paste`, `context` or a voice message; nil when they take it. Atelier answers a refused message "This message is
+    /// not one Atelier understands.", which the phone reads as an older Atelier: the fake refuses the same, so a phone
+    /// that drifts from the schema fails its own tests.
     static func schemaProblem(_ message: [String: Any]) -> String? {
         func isRid(_ value: Any?) -> Bool { (value as? Int).map { (1...Int(Int32.max)).contains($0) } ?? false }
         func isTerminal(_ value: Any?) -> Bool { (value as? String).map { (1...64).contains($0.utf16.count) } ?? false }
@@ -38,6 +38,9 @@ extension FakeHost {
             }
         }
         func onlyKeys(_ allowed: Set<String>) -> Bool { Set(message.keys).isSubset(of: allowed) }
+        // JSON's true and false, not numbers.
+        func isBool(_ number: NSNumber) -> Bool { CFGetTypeID(number) == CFBooleanGetTypeID() }
+        func isTrue(_ number: NSNumber) -> Bool { isBool(number) && number.boolValue }
         switch message["t"] as? String {
         case "say":
             guard onlyKeys(["t", "rid", "id", "text", "images"]) else { return "an unknown field" }
@@ -72,6 +75,27 @@ extension FakeHost {
             guard isRid(message["rid"]), isTerminal(message["id"]), isReference(message["image"]) else {
                 return "its shape"
             }
+        case "voiceStart":
+            guard onlyKeys(["t", "rid", "id", "resume"]) else { return "an unknown field" }
+            // `resume` is there only when true.
+            guard isRid(message["rid"]), isTerminal(message["id"]),
+                  message["resume"] == nil || (message["resume"] as? NSNumber).map(isTrue) == true else {
+                return "its shape"
+            }
+        case "voiceStop", "voiceHush":
+            guard onlyKeys(["t"]) else { return "an unknown field" }
+        case "voiceMute", "voiceHold":
+            let key = message["t"] as? String == "voiceMute" ? "muted" : "on"
+            guard onlyKeys(["t", key]) else { return "an unknown field" }
+            guard (message[key] as? NSNumber).map(isBool) == true else { return "its shape" }
+        case "voiceChoose":
+            guard onlyKeys(["t", "n", "key"]) else { return "an unknown field" }
+            guard let n = message["n"] as? Int, (1...9).contains(n), let key = message["key"] as? [String: Any],
+                  Set(key.keys) == ["ask", "page"], key["ask"] is String || key["ask"] is NSNull, key["page"] is String
+            else { return "its shape" }
+        case "speech":
+            guard onlyKeys(["t", "e"]) else { return "an unknown field" }
+            guard message["e"] is [String: Any] else { return "its shape" }
         default:
             break
         }

@@ -128,7 +128,7 @@ public final class VoiceSession {
             case "setup": "Finish setting up voice on your computer, in Settings › Voice."
             case "not-claude": "Voice mode works with Claude sessions only."
             case "unsupported": "Voice mode isn't available on this computer."
-            case "gone": view?.error ?? "Voice mode ended."
+            case "gone": gone(view)
             case "failed": view?.error ?? "Voice mode couldn't start. Your computer says why."
             default: reason.isEmpty ? "Voice mode couldn't start." : reason
             }
@@ -138,6 +138,16 @@ public final class VoiceSession {
         case .notConnected?, .connectionLost?: "Lost the connection to your computer."
         default: "Voice mode couldn't start."
         }
+    }
+
+    /// A resume the computer answered `gone`: its notice when the view has one; otherwise a new channel's view says
+    /// where the voice is now (it shows notices only once, so a view sent after `state` has none), and no view means
+    /// voice mode is off there.
+    private static func gone(_ view: VoiceView?) -> String {
+        if let error = view?.error { return error }
+        guard let view, view.phase != .off else { return "Voice mode ended while you were away." }
+        guard let device = view.device else { return "Voice moved to your computer." }
+        return "Voice moved to “\(device)”."
     }
 
     // MARK: The connection
@@ -179,7 +189,7 @@ public final class VoiceSession {
         withObservationTracking { _ = connection.voice } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.phase != .ended else { return }
-                if self.phase == .live, self.connection.voice == nil { self.finish(notice: nil) }
+                if self.phase == .live, (self.connection.voice?.phase ?? .off) == .off { self.finish(notice: nil) }
                 self.watchView()
             }
         }

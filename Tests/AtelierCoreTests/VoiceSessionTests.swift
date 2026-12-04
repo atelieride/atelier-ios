@@ -129,10 +129,13 @@ struct VoiceSessionTests {
         #expect(engine.handled.last == .stop, "nothing reaches the engine once it ended")
     }
 
-    @Test("the voice view going off ends it")
-    func viewOff() async throws {
+    @Test("the voice view going off ends it: none, or one whose phase is off as the computer sends it", arguments: [
+        nil,
+        VoiceView(phase: .off, id: nil, title: "Alfa", state: .ended),
+    ])
+    func viewOff(view: VoiceView?) async throws {
         let (session, engine, _, link, _) = try await Self.live()
-        link.host(.voice(nil))
+        link.host(.voice(view))
         #expect(await eventually { session.phase == .ended })
         #expect(engine.shutDowns == 1)
     }
@@ -196,6 +199,24 @@ struct VoiceSessionTests {
         #expect(await eventually { session.phase == .ended })
         #expect(session.notice == "Voice mode ended: lost the connection to “iPhone”.")
         #expect(engine.shutDowns == 1)
+    }
+
+    @Test("a resume answered gone with no notice says where the voice is, from the view the new channel got", arguments: [
+        (nil, "Voice mode ended while you were away."),
+        (VoiceView(phase: .listening, id: "t1", title: "Alfa", device: "iPad"), "Voice moved to “iPad”."),
+        (VoiceView(phase: .speaking, id: "t2", title: "Beta"), "Voice moved to your computer."),
+    ])
+    func goneWithoutNotice(view: VoiceView?, notice: String) async throws {
+        let (session, _, _, link, factory) = try await Self.live()
+        link.emit(.closed(.network("lost")))
+        #expect(await eventually { session.phase == .paused })
+        let second = try #require(await factory.link(2))
+        second.comeOnline()
+        let rid = try #require(await Self.voiceStart(on: second, resume: true))
+        if let view { second.host(.voice(view)) }
+        second.host(.error(rid: rid, code: .invalid, message: "gone"))
+        #expect(await eventually { session.phase == .ended })
+        #expect(session.notice == notice)
     }
 
     @Test("away longer than the computer waits, it ends on its own")

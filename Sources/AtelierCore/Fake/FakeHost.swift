@@ -108,6 +108,17 @@ public final class FakeHost {
         public var contextLag: Duration = .milliseconds(1200)
         /// The Atelier version `welcome` names.
         public var atelierVersion = "2.4.0"
+        /// The computer offers voice mode (`features.voice`): set up, and on in its Settings. Off, a `voiceStart` is
+        /// answered `unsupported`.
+        public var voice = false
+        /// How long a voice whose phone's channel dropped waits for it to come back before it ends.
+        public var voiceAway: Duration = .seconds(30)
+        /// The person at the computer starts voice mode there this long after the phone took it.
+        public var voiceTakeover: Duration?
+        /// The first sentence's reply asks a permission, answered by voice or a tap.
+        public var voiceAsks = false
+        /// Replies come as audio the computer made (`play`), not in the phone's own voice (`say`).
+        public var voicePlays = false
         public init() {}
 
         public enum Script: String, Sendable {
@@ -201,6 +212,8 @@ public final class FakeHost {
     private var currentWaits: [String: String]
     private let noPlainYes: Set<String>
     var terminals: [String: FakeTerminal] = [:]
+    /// Voice mode, while it is on.
+    var voice: FakeVoice?
     private var links: [WeakLink] = []
     private var nextSession = 100
     /// Counts the images the phone handed over, for their references and file names.
@@ -312,14 +325,15 @@ public final class FakeHost {
         }
     }
 
-    private static func encode(_ value: some Encodable) -> String {
+    static func encode(_ value: some Encodable) -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         return String(decoding: try! encoder.encode(value), as: UTF8.self)
     }
 
     var stateJSON: String {
-        let features = HostFeatures(workspacesEverywhere: options.workspacesEverywhere, activities: options.activities)
+        let features = HostFeatures(workspacesEverywhere: options.workspacesEverywhere, activities: options.activities,
+                                    voice: options.voice)
         // An Atelier older than conversations has no `ask` to send.
         let listed = options.conversations ? sessions : sessions.map { session in
             var session = session
@@ -363,8 +377,13 @@ public final class FakeHost {
         return String(decoding: data, as: UTF8.self)
     }
 
-    private func broadcast(_ json: String) {
+    func broadcast(_ json: String) {
         for entry in links { entry.link?.deliver(json) }
+    }
+
+    /// The network drops on every channel: each ends as a lost connection does, and the phone connects again by itself.
+    func dropLinks() {
+        for entry in links { entry.link?.drop() }
     }
 
     /// The links following a session's conversation.
@@ -552,6 +571,8 @@ public final class FakeHost {
         case "context":
             guard let rid else { return }
             receiveContext(id: id, rid: rid, link: link)
+        case "voiceStart", "voiceStop", "voiceMute", "voiceHold", "voiceHush", "voiceChoose", "speech":
+            receiveVoice(type, message, id: id, rid: rid, link: link)
         default:
             break
         }
@@ -1084,6 +1105,7 @@ public final class FakeHostLink: HostLink {
         host.stateSent()
         host.layoutsJSON.forEach(deliver)
         if let look = host.lookJSON { deliver(look) }
+        if let voice = host.voiceJSON { deliver(voice) }
         let lag = host.options.usageLag
         guard lag > .zero else { return deliver(host.usageJSON) }
         Task { [weak self] in
@@ -1147,6 +1169,7 @@ public final class FakeHostLink: HostLink {
     private func finish(_ closure: LinkClosure) {
         guard !finished else { return }
         finished = true
+        host.linkEnded(self)
         continuation.yield(.closed(closure))
         continuation.finish()
     }
