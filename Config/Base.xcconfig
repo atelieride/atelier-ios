@@ -1,4 +1,11 @@
 // Shared by every configuration. The signing team stays out of git: copy
 // Local.xcconfig.example to Local.xcconfig and set DEVELOPMENT_TEAM there.
 // Simulator builds need no team.
+
+// The app's bundle id (the extensions' and the test bundles' start with it) and the App Group the app and its
+// extensions share. An App ID or an App Group belongs to the team that registered it, so a device build signed by
+// another team sets its own in Local.xcconfig (see the example).
+ATELIER_BUNDLE_ID = dev.useatelier.ios
+ATELIER_APP_GROUP = group.dev.useatelier.ios
+
 #include? "Local.xcconfig"

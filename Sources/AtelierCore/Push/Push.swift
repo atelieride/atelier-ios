@@ -421,8 +421,20 @@ extension PushInbox {
     }
 }
 
-/// The App Group the app and its notification service extension share; its name is also the keychain access group
-/// of the push keys.
+/// The App Group the app and its extensions share; its name is also the keychain access group of the push keys. Each
+/// bundle's Info.plist names it (`AtelierAppGroup`, from the `ATELIER_APP_GROUP` build setting), so a device build
+/// signed by another Apple Developer team, which can't use this team's App Group, brings its own.
 public enum SharedGroup {
-    public static let identifier = "group.dev.useatelier.ios"
+    public static let infoKey = "AtelierAppGroup"
+    static let defaultIdentifier = "group.dev.useatelier.ios"
+
+    public static let identifier = identifier(in: Bundle.main.infoDictionary)
+
+    /// The App Group an Info.plist names; the default when it names none (an App Group's name starts with `group.`).
+    static func identifier(in info: [String: Any]?) -> String {
+        guard let name = info?[infoKey] as? String, name.hasPrefix("group."), name.count > "group.".count else {
+            return defaultIdentifier
+        }
+        return name
+    }
 }

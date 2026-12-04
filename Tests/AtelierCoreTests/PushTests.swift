@@ -266,3 +266,37 @@ struct PushInboxTests {
         #expect(route.terminal == "7c1b2a3d-0000-4000-8000-000000000001")
     }
 }
+
+@Suite("The App Group: named by each bundle's Info.plist, so a build for another team can bring its own")
+struct SharedGroupTests {
+    @Test("the App Group a bundle's Info.plist names is the one it uses")
+    func fromInfo() {
+        #expect(SharedGroup.identifier(in: [SharedGroup.infoKey: "group.com.example.atelier"])
+                == "group.com.example.atelier")
+    }
+
+    @Test("a bundle that names no App Group, or not one, uses the default")
+    func fallback() {
+        let infos: [[String: Any]?] = [nil, [:], [SharedGroup.infoKey: ""], [SharedGroup.infoKey: 7],
+                                       [SharedGroup.infoKey: "$(ATELIER_APP_GROUP)"],
+                                       [SharedGroup.infoKey: "com.example.atelier"]]
+        for info in infos {
+            #expect(SharedGroup.identifier(in: info) == "group.dev.useatelier.ios")
+        }
+    }
+
+    @Test("the app and every extension it embeds name the same App Group, the default one in a simulator build")
+    func builtBundles() throws {
+        #expect(Bundle.main.object(forInfoDictionaryKey: SharedGroup.infoKey) as? String == "group.dev.useatelier.ios")
+        #expect(SharedGroup.identifier == "group.dev.useatelier.ios")
+        let plugins = try #require(Bundle.main.builtInPlugInsURL)
+        let extensions = try FileManager.default.contentsOfDirectory(at: plugins, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "appex" }
+        #expect(Set(extensions.map { $0.deletingPathExtension().lastPathComponent })
+                == ["AtelierNotifications", "AtelierWidgets"])
+        for url in extensions {
+            let info = try #require(Bundle(url: url)?.infoDictionary)
+            #expect(info[SharedGroup.infoKey] as? String == "group.dev.useatelier.ios", "\(url.lastPathComponent)")
+        }
+    }
+}

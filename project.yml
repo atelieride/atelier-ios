@@ -52,7 +52,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: AtelierCore
-        PRODUCT_BUNDLE_IDENTIFIER: dev.useatelier.ios.core
+        PRODUCT_BUNDLE_IDENTIFIER: $(ATELIER_BUNDLE_ID).core
         GENERATE_INFOPLIST_FILE: YES
         DEFINES_MODULE: YES
         SKIP_INSTALL: YES
@@ -87,7 +87,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: Atelier
-        PRODUCT_BUNDLE_IDENTIFIER: dev.useatelier.ios
+        PRODUCT_BUNDLE_IDENTIFIER: $(ATELIER_BUNDLE_ID)
         # Push (aps-environment) and the App Group shared with the notification service extension. Simulator builds
         # need no team; a device build needs App IDs with both capabilities (see docs/design.md, v1.1).
         CODE_SIGN_ENTITLEMENTS: Config/Atelier.entitlements
@@ -137,7 +137,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: AtelierNotifications
-        PRODUCT_BUNDLE_IDENTIFIER: dev.useatelier.ios.notifications
+        PRODUCT_BUNDLE_IDENTIFIER: $(ATELIER_BUNDLE_ID).notifications
         INFOPLIST_FILE: Extensions/Notifications/Info.plist
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Atelier Notifications
@@ -165,7 +165,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: AtelierWidgets
-        PRODUCT_BUNDLE_IDENTIFIER: dev.useatelier.ios.widgets
+        PRODUCT_BUNDLE_IDENTIFIER: $(ATELIER_BUNDLE_ID).widgets
         INFOPLIST_FILE: Extensions/Widgets/Info.plist
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Atelier
@@ -188,7 +188,7 @@ targets:
       - target: Atelier
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.useatelier.ios.core-tests
+        PRODUCT_BUNDLE_IDENTIFIER: $(ATELIER_BUNDLE_ID).core-tests
         GENERATE_INFOPLIST_FILE: YES
         # Hosted in the app so the Keychain tests have the app's keychain.
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Atelier.app/Atelier"
@@ -203,7 +203,7 @@ targets:
       - target: Atelier
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.useatelier.ios.ui-tests
+        PRODUCT_BUNDLE_IDENTIFIER: $(ATELIER_BUNDLE_ID).ui-tests
         GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: Atelier
 
