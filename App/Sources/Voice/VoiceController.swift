@@ -49,13 +49,17 @@ final class VoiceController {
     private(set) var title = ""
     /// The engine of the voice, for the blob's levels.
     private(set) var engine: (any SpeechEngine)?
-    @ObservationIgnored private let engines: VoiceEngines
+    /// The ears and mouth this launch talks with.
+    @ObservationIgnored let engines: VoiceEngines
     /// Says why a voice ended, over the session screen.
     @ObservationIgnored var announce: (String) -> Void = { _ in }
 
     init(engines: VoiceEngines) {
         self.engines = engines
     }
+
+    /// A voice is on, from Talk until it ends: nothing else may take the microphone.
+    var busy: Bool { session.map { $0.phase != .ended } ?? false }
 
     /// Talk shows on a Claude session of a computer that offers voice, on a phone that can run it.
     func offers(_ connection: ComputerConnection, _ session: Session) -> Bool {

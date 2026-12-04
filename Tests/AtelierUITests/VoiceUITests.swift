@@ -3,7 +3,7 @@ import XCTest
 
 /// Voice mode against the fake computer, with a silent stand-in for the microphone and the speakers (`-FakeSpeech`):
 /// Talk only where the computer offers it, a spoken exchange, Mute and End, a permission answered by a tap, the voice
-/// taken by the person at the computer, a dropped connection, and a refused microphone.
+/// taken by the person at the computer, a dropped connection, a refused microphone, and the Debug voice check.
 @MainActor
 final class VoiceUITests: AtelierUITestCase {
     private static let reply = "Done. I read the sidebar first, and nothing else needed a change."
@@ -95,6 +95,26 @@ final class VoiceUITests: AtelierUITestCase {
         shot("voice-reconnecting")
         waitUntil(timeout: 12, { self.chip.label.contains("Claude · idle") }, "back: \(chip.label)")
         XCTAssertTrue(screen.exists, "the same voice goes on")
+    }
+
+    func testTheVoiceCheckSaysBackWhatItHeardAndTimesIt() {
+        openSessions(extra: ["-FakeSpeech", "Check the tests."])
+        element("open-settings").tap()
+        scrollTo("settings-voice-check").tap()
+        waitFor(element("voice-check-screen"))
+        let start = element("voice-check-start")
+        XCTAssertEqual(start.label, "Start")
+        start.tap()
+        let turn = element("voice-check-turn-1")
+        waitFor(turn, timeout: 10)
+        XCTAssertTrue(turn.label.contains("Check the tests."), turn.label)
+        waitUntil({ turn.label.contains("voice after") }, "the reply's time: \(turn.label)")
+        XCTAssertTrue(element("voice-check-microphone").label.contains("iPhone Microphone"))
+        XCTAssertTrue(element("voice-check-processing").label.contains("On"))
+        shot("voice-check")
+        XCTAssertEqual(start.label, "Stop")
+        start.tap()
+        waitUntil({ self.element("voice-check-status").label.contains("Ended") }, "stopped")
     }
 
     func testARefusedMicrophoneSaysWhereToAllowIt() {

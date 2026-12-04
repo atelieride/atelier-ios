@@ -24,7 +24,6 @@ public final class FakeSpeechEngine: SpeechEngine {
     private var playback: [String: Task<Void, Never>] = [:]
     private var hearing: Task<Void, Never>?
     private var over = false
-    private let born = ContinuousClock.now
 
     /// `lines`: what the person says, in turn. `pace`: the gap between the engine's steps (and between words).
     public init(lines: [String] = [], pace: Duration = .milliseconds(120)) {
@@ -113,9 +112,7 @@ public final class FakeSpeechEngine: SpeechEngine {
             }
             try? await Task.sleep(for: pace)
             guard !Task.isCancelled else { return }
-            let ms = (ContinuousClock.now - self.born).components
-            let speechEnd = Double(ms.seconds) * 1000 + Double(ms.attoseconds) / 1e15
-            self.emit(.utterance(text: text, speechEnd: speechEnd, finalizeMs: 30))
+            self.emit(.utterance(text: text, speechEnd: Endpoint.now() - 30, finalizeMs: 30))
         }
     }
 
