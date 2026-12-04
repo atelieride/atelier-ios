@@ -358,10 +358,12 @@ extension ChangesNotice where Actions == EmptyView {
     }
 }
 
-/// A pull that couldn't read the changes again, over the list that stays as it was: a floating card with a rim in the
-/// waiting colour, as the conversation's notices are, until dismissed.
+/// A read again that failed (the list's pull, a file's lines), over what stays on screen as it was: a floating card
+/// with a rim in the waiting colour, as the conversation's notices are, until dismissed.
 struct RefreshFailedNotice: View {
     let message: String
+    /// Its identifier; its × is `<id>-dismiss`.
+    var id = "changes-refresh-failed"
     let dismiss: () -> Void
 
     var body: some View {
@@ -384,12 +386,14 @@ struct RefreshFailedNotice: View {
             }
             .buttonStyle(RowButtonStyle())
             .accessibilityLabel("Dismiss")
-            .accessibilityIdentifier("changes-refresh-failed-dismiss")
+            .accessibilityIdentifier("\(id)-dismiss")
         }
         .padding(12)
         .background {
             RoundedRectangle(cornerRadius: Aurora.radiusCard, style: .continuous).fill(Aurora.bgFloat)
         }
+        // Blurred under its fill, as floating surfaces are: over a file's lines their text would show through.
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Aurora.radiusCard, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: Aurora.radiusCard, style: .continuous)
                 .strokeBorder(Aurora.waiting.opacity(0.5), lineWidth: 1)
@@ -397,7 +401,7 @@ struct RefreshFailedNotice: View {
         .shadow(color: Aurora.shade(0.35), radius: 14, y: 6)
         .padding(.horizontal, 12)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("changes-refresh-failed")
+        .accessibilityIdentifier(id)
     }
 }
 

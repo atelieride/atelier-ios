@@ -74,6 +74,17 @@ public enum ChangeScopes {
         }
     }
 
+    /// How many of the files the computer left out a scope may be missing: all of them for the whole project and a
+    /// workspace (which keeps hand edits). A session's or an activity's files are among those some session changed,
+    /// which the computer lists first: none of them was left out unless the list ends on one, and never one of those
+    /// git's status itself left out (`truncated`), which no session is known to have made.
+    public static func leftOut(_ list: ChangeList, scope: ChangeScope) -> Int {
+        switch scope {
+        case .project, .workspace: list.more
+        case .session, .activity: list.files.last?.by.isEmpty == false ? max(list.more - list.truncated, 0) : 0
+        }
+    }
+
     /// Where each session sits in a project's layout.
     private struct Finder {
         let placeIDs: Set<String>

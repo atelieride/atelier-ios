@@ -5,7 +5,8 @@ import SwiftUI
 /// "Line <n>", removed rows rose and added rows green, long lines wrapping; previous and next go through the files the
 /// list shows ("2 of 4"). A binary file, one too large for the computer to diff, or one committed since the list was
 /// read say so instead of showing an empty page. The lines are read again when the file's counts change while it is
-/// open, and on a pull.
+/// open, when the computer is back online, and on a pull; a read again that fails keeps the lines on screen and says
+/// so in a notice.
 struct FileDiffScreen: View {
     let model: ChangesModel
     let connection: ComputerConnection
@@ -21,6 +22,9 @@ struct FileDiffScreen: View {
     @State private var prepared: PreparedDiff?
     /// The file as last listed, kept once the list no longer has it (committed meanwhile).
     @State private var lastListed: ChangedFile?
+    /// Why the last read of the lines on screen failed: said over them, which stay, until dismissed or until a read
+    /// works.
+    @State private var refreshFailure: String?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.motionReduced) private var reduced
 
@@ -46,16 +50,19 @@ struct FileDiffScreen: View {
     /// Where the file is among those the list shows.
     private var index: Int? { model.files.firstIndex { $0.key == key } }
 
-    /// What the lines depend on: the file, and its counts as the list last said them (a change reads them again).
+    /// What the lines depend on: the file, its counts as the list last said them (a change reads them again), and
+    /// whether the computer is reachable (back online, they are read again).
     private struct Watch: Equatable {
         var key: String
         var added: Int?
         var removed: Int?
         var listed: Bool
+        var online: Bool
     }
 
     private var watch: Watch {
-        Watch(key: key, added: listed?.added, removed: listed?.removed, listed: listed != nil)
+        Watch(key: key, added: listed?.added, removed: listed?.removed, listed: listed != nil,
+              online: connection.status == .online)
     }
 
     var body: some View {
@@ -73,10 +80,24 @@ struct FileDiffScreen: View {
             // At the bottom, not in the bar: there the buttons get a finger's 44 pt (the bar holds its items to 36),
             // and the thumb reaches them.
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                stepper
-                    .padding(.bottom, 6)
+                VStack(spacing: 10) {
+                    if let refreshFailure {
+                        RefreshFailedNotice(message: refreshFailure, id: "change-file-refresh-failed") {
+                            self.refreshFailure = nil
+                        }
+                        .transition(reduced ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    }
+                    stepper
+                }
+                .padding(.bottom, 6)
+                .animation(reduced ? Aurora.fast : Aurora.medium, value: refreshFailure)
             }
-            .task(id: watch) { await read() }
+            .sensoryFeedback(.error, trigger: refreshFailure) { _, new in new != nil }
+            .task(id: watch) {
+                // Offline, the lines on screen stay as they are: they are read again once the computer is back.
+                if !watch.online, shownKey == key { return }
+                await read()
+            }
             .onChange(of: listed, initial: true) { _, listed in
                 if let listed { lastListed = listed }
             }
@@ -84,12 +105,23 @@ struct FileDiffScreen: View {
     }
 
     /// Reads the file's lines. Another file shows its own from the start; the same one again keeps what is on screen
-    /// until the new lines come.
+    /// until the new lines come, and through a failure that says nothing about the file (a dropped link), which a
+    /// notice says over them.
     private func read() async {
         let key = self.key
-        if shownKey != key { shown = .loading }
+        let again = shownKey == key
+        if !again {
+            shown = .loading
+            refreshFailure = nil
+        }
         let state = await model.diff(key)
         guard !Task.isCancelled, key == self.key else { return }
+        if again, case .failed(let message) = state, case .state(.loaded) = shown {
+            refreshFailure = message
+            AccessibilityNotification.Announcement("Couldn't refresh. \(message)").post()
+            return
+        }
+        refreshFailure = nil
         version += 1
         if case .loaded(let diff) = state { prepared = PreparedDiff(diff, version: version) } else { prepared = nil }
         shown = .state(state)

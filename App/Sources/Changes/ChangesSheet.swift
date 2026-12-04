@@ -131,7 +131,7 @@ struct ChangesSheet: View {
     /// The model's state, as one value that changes only when what shows changes kind (for the crossfade).
     private var phase: Int {
         switch displayed {
-        case .loading: 0
+        case .loading, .reading: 0
         case .loaded: 1
         case .closedWindow: 2
         case .needsUpdate: 3
@@ -141,7 +141,7 @@ struct ChangesSheet: View {
 
     @ViewBuilder private var content: some View {
         switch displayed {
-        case .loading:
+        case .loading, .reading:
             PatientProgress(text: "Reading the changes…", id: "changes-loading")
                 .transition(.opacity)
         case .loaded(let list):
@@ -176,9 +176,10 @@ struct ChangesSheet: View {
     /// The scope, the branch and the totals above the list of files; the files by repository; what the computer left
     /// out at the end.
     private func files(_ list: ChangeList) -> some View {
-        let files = model.files
-        let groups = Self.groups(files, in: list)
-        let leftOut = Self.leftOut(list, scope: model.scope)
+        // The same files, in the same order, as previous and next go through on the file screen.
+        let groups = model.groups
+        let files = groups.flatMap(\.files)
+        let leftOut = ChangeScopes.leftOut(list, scope: model.scope)
         return List {
             // The scope, the branch and the totals head the first section, so they scroll away with the files and
             // leave the room to them (at the largest text sizes above all).
@@ -199,7 +200,7 @@ struct ChangesSheet: View {
                 }
             } header: {
                 VStack(alignment: .leading, spacing: 18) {
-                    header(files, in: list)
+                    header(files, repos: groups.compactMap(\.repo))
                         .sheetCascade(step: 0)
                     if groups.count > 1, let repo = groups.first?.repo { RepoHeader(repo: repo) }
                 }
@@ -246,7 +247,7 @@ struct ChangesSheet: View {
     private static let headInsets = EdgeInsets(top: 0, leading: 4, bottom: 8, trailing: 4)
 
     /// One repository's files, a tap opening each; `first` is how many rows come before, for the rise.
-    private func rows(_ group: RepoGroup, from first: Int) -> some View {
+    private func rows(_ group: ChangeGroup, from first: Int) -> some View {
         ForEach(Array(group.files.enumerated()), id: \.element.id) { index, file in
             Button {
                 path.append(.file(file.key))
@@ -270,10 +271,10 @@ struct ChangesSheet: View {
     // MARK: Header
 
     /// The scope as a pull-down, then the branch, "Not committed" and the shown files' totals.
-    private func header(_ files: [ChangedFile], in list: ChangeList) -> some View {
+    private func header(_ files: [ChangedFile], repos: [ChangeRepo]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             scopeMenu
-            if !files.isEmpty { summary(files, in: list) }
+            if !files.isEmpty { summary(files, repos: repos) }
         }
         .padding(.top, 2)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -321,8 +322,7 @@ struct ChangesSheet: View {
 
     /// The branch (or how many repositories), "Not committed", and the shown files' lines; at the largest text sizes
     /// one under the other.
-    private func summary(_ files: [ChangedFile], in list: ChangeList) -> some View {
-        let repos = Self.groups(files, in: list).compactMap(\.repo)
+    private func summary(_ files: [ChangedFile], repos: [ChangeRepo]) -> some View {
         let added = files.reduce(0) { $0 + ($1.added ?? 0) }
         let removed = files.reduce(0) { $0 + ($1.removed ?? 0) }
         let totals = LineCounts(added: added, removed: removed)
@@ -351,41 +351,9 @@ struct ChangesSheet: View {
         }
     }
 
-    // MARK: Grouping
-
-    /// The shown files of one repository, in the list's order.
-    struct RepoGroup: Identifiable {
-        var repo: ChangeRepo?
-        var files: [ChangedFile]
-        var id: String { repo?.id ?? files.first?.repo ?? "" }
-    }
-
-    /// The files by repository, the repositories in the order their first file comes.
-    static func groups(_ files: [ChangedFile], in list: ChangeList) -> [RepoGroup] {
-        var groups: [RepoGroup] = []
-        for file in files {
-            if let index = groups.firstIndex(where: { $0.id == file.repo }) {
-                groups[index].files.append(file)
-            } else {
-                groups.append(RepoGroup(repo: list.repo(of: file), files: [file]))
-            }
-        }
-        return groups
-    }
-
     /// How many rows come before `section`'s first one, for the rows' rise.
-    private static func offset(of section: Int, in groups: [RepoGroup]) -> Int {
+    private static func offset(of section: Int, in groups: [ChangeGroup]) -> Int {
         groups.prefix(section).reduce(0) { $0 + $1.files.count }
-    }
-
-    /// How many of the files the computer left out this scope may be missing: all of them for the whole project and a
-    /// workspace (which keeps hand edits). A session's or an activity's files are among those some session changed,
-    /// which the computer lists first: none of them was left out unless the list ends on one.
-    static func leftOut(_ list: ChangeList, scope: ChangeScope) -> Int {
-        switch scope {
-        case .project, .workspace: list.more
-        case .session, .activity: list.files.last?.by.isEmpty == false ? list.more : 0
-        }
     }
 }
 

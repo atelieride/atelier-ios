@@ -73,7 +73,7 @@ struct ControlPanel: View {
                      arrowEdge: .top) {
                 GlancePopover(kind: kind, sessions: sessions, projects: connection.projects, answers: answers,
                               asSheet: typeSize.isAccessibilitySize, rowsRoom: rowsRoom, answer: answer, open: open,
-                              openChanges: showChanges)
+                              openChanges: showChanges, offersFiles: offersFiles(kind))
                     // A popup by the counter on a phone too; at the accessibility sizes a sheet, which has the room.
                     .presentationCompactAdaptation(typeSize.isAccessibilitySize ? .sheet : .popover)
                     .presentationDetents([.medium, .large])
@@ -86,6 +86,12 @@ struct ControlPanel: View {
     /// Never under three rows' worth, should the list not be measured yet.
     private var rowsRoom: CGFloat {
         max(listBottom - countersBottom - 76, 200)
+    }
+
+    /// To review's rows offer each session's files (what to look at before calling it done), while the computer is
+    /// reachable: offline the counts could be stale.
+    private func offersFiles(_ kind: ControlKind) -> Bool {
+        kind == .review && connection.status == .online
     }
 
     /// The popup goes first, then the session's changes open: a sheet under a popup still leaving would start under it.
@@ -191,6 +197,8 @@ private struct GlancePopover: View {
     let answer: (Session, PermissionChoice) -> Void
     let open: (String) -> Void
     let openChanges: (Session) -> Void
+    /// Each row with changes has a files button (To review's, while online).
+    let offersFiles: Bool
     /// The rows' height as laid out; until then, `estimatedHeight`.
     @State private var rowsHeight: CGFloat?
 
@@ -246,7 +254,8 @@ private struct GlancePopover: View {
             ForEach(sessions) { session in
                 Rectangle().fill(Aurora.line).frame(height: 1)
                 GlanceRow(session: session, project: projects.first { $0.id == session.project },
-                          feedback: answers[session.id], stacked: asSheet, open: { open(session.id) },
+                          feedback: answers[session.id], stacked: asSheet,
+                          changes: offersFiles ? session.changes : nil, open: { open(session.id) },
                           openChanges: { openChanges(session) }) { choice in
                     answer(session, choice)
                 }
@@ -265,6 +274,8 @@ private struct GlanceRow: View {
     /// The accessibility sizes: the name, then its project and time, each on a line of its own (side by side they
     /// would run past the screen's edge).
     let stacked: Bool
+    /// The session's changed files, when the row offers them (a files button beside it); nil otherwise.
+    let changes: ChangeCounts?
     let open: () -> Void
     let openChanges: () -> Void
     let answer: (PermissionChoice) -> Void
@@ -298,7 +309,7 @@ private struct GlanceRow: View {
 
     /// The name, then the project and time, then the state, each on a line of its own: at the accessibility sizes, and
     /// beside a files button, which takes the width the one-line form needs.
-    private var lines: Bool { stacked || session.changes != nil }
+    private var lines: Bool { stacked || changes != nil }
 
     private var row: some View {
         Button(action: open) {
@@ -329,7 +340,7 @@ private struct GlanceRow: View {
                         .lineLimit(stacked ? 3 : 1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if session.changes == nil {
+                if changes == nil {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Aurora.text4)
@@ -348,7 +359,7 @@ private struct GlanceRow: View {
 
     @ViewBuilder
     private var filesButton: some View {
-        if let changes = session.changes {
+        if let changes {
             GlanceFilesButton(session: session, counts: changes, open: openChanges)
         }
     }

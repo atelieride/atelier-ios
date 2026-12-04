@@ -7,9 +7,11 @@ import Foundation
 ///   edited (`src/auth/session.ts`), a new one (`src/auth/refresh.ts`) and an image (`assets/logo.png`, binary);
 /// - "Snapshot tests for rows" (s-tests, in the Review activity) rebuilt `dist/bundle.min.js`, one huge line;
 /// - "Docs pass" (s-docs, in To review) wrote `docs/guide.md`;
-/// - `README.md` was edited by hand: no session is named on it.
+/// - `README.md` was edited by hand: no session is named on it;
+/// - `TODO.md`, new in the sidebar-v2 worktree, was written by hand too (untracked: git counts no lines for it). It
+///   comes after the main checkout's authored files on the wire, but in its worktree's section on screen.
 ///
-/// So This session lists 3 files and Whole project 6. `Session.changes` and `Project.changes` add up the same rows.
+/// So This session lists 3 files and Whole project 7. `Session.changes` and `Project.changes` add up the same rows.
 enum FakeChanges {
     static let project = "p-aurora"
 
@@ -27,6 +29,7 @@ enum FakeChanges {
     static let bundleJS = "k_dist_bundle_min_js_d"
     static let guideMD = "k_docs_guide_md_ffffff"
     static let readme = "k_readme_md_eeeeeeeeee"
+    static let todoMD = "k_sidebar_todo_md_gggg"
 
     /// Those with authors first, then the hand edit, each group by repository then path, as the computer sends them.
     static let files: [ChangedFile] = [
@@ -38,6 +41,7 @@ enum FakeChanges {
         ChangedFile(key: bundleJS, repo: main.id, path: "dist/bundle.min.js", kind: .modified, added: 1, removed: 1,
                     by: [tests]),
         ChangedFile(key: guideMD, repo: main.id, path: "docs/guide.md", kind: .added, added: 9, removed: 0, by: [docs]),
+        ChangedFile(key: todoMD, repo: worktree.id, path: "TODO.md", kind: .untracked),
         ChangedFile(key: readme, repo: main.id, path: "README.md", kind: .modified, added: 3, removed: 1),
     ]
 
@@ -119,6 +123,14 @@ enum FakeChanges {
                 "+## Test it",
             ]],
         ],
+        todoMD: [
+            ["old": 0, "new": 1, "lines": [
+                "+# Sidebar v2",
+                "+",
+                "+- [x] Split the row",
+                "+- [ ] Snapshot the rows",
+            ]],
+        ],
         readme: [
             ["old": 12, "new": 12, "lines": [
                 " ## Development",
@@ -166,6 +178,15 @@ enum FakeChanges {
 
 extension FakeHost {
     static let changesClosedMessage = "Open this project's window on the computer to see its changes."
+    static let changesReadingMessage = "Atelier is still reading this project's changes."
+
+    /// A window that just opened answers "still reading" until git has read it (`changesReading`).
+    private func stillReading(_ rid: Int, _ link: FakeHostLink) -> Bool {
+        guard options.changesReading > 0 else { return false }
+        options.changesReading -= 1
+        refuse(rid, "busy", Self.changesReadingMessage, link)
+        return true
+    }
 
     func receiveChanges(_ message: [String: Any], rid: Int, link: FakeHostLink) {
         guard options.changes else { return refuse(rid, "invalid", Self.notUnderstood, link) }
@@ -173,6 +194,12 @@ extension FakeHost {
             return refuse(rid, "not-found", "No such project.", link)
         }
         guard listed.open, !options.changesClosed else { return refuse(rid, "invalid", Self.changesClosedMessage, link) }
+        changesAskedAt.append(stateVersion)
+        if stillReading(rid, link) { return }
+        if options.changesBusy > 0 {
+            options.changesBusy -= 1
+            return refuse(rid, "busy", "Too many requests; try again in a moment.", link)
+        }
         guard !options.changesFail else { return refuse(rid, "failed", "The changes couldn't be read.", link) }
         if let after = options.changesFailAfter, changesAnswered >= after {
             return refuse(rid, "failed", "The changes couldn't be read.", link)
@@ -200,6 +227,10 @@ extension FakeHost {
             return refuse(rid, "not-found", "No such project.", link)
         }
         guard listed.open, !options.changesClosed else { return refuse(rid, "invalid", Self.changesClosedMessage, link) }
+        if stillReading(rid, link) { return }
+        if let after = options.changesDiffFailAfter, diffsAnswered >= after {
+            return refuse(rid, "failed", "The file couldn't be read.", link)
+        }
         let key = message["key"] as? String
         // Committed between the list and the tap.
         if let key, key == options.changesGone {
@@ -211,6 +242,7 @@ extension FakeHost {
               let fields = FakeChanges.diffFields(key: key, rid: rid, cut: options.changesCut) else {
             return refuse(rid, "not-found", "That file is no longer changed.", link)
         }
+        diffsAnswered += 1
         link.deliver(Self.json(fields))
     }
 }

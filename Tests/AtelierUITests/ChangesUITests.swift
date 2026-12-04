@@ -1,9 +1,11 @@
+import notify
 import XCTest
 
 /// A session's changes: the Changes sheet (its files, narrowed to a scope) and the file screen (one file's changed
 /// lines), against the fake computer's aurora-web (`FakeChanges`): "Refactor the sidebar" changed session.ts,
-/// refresh.ts (new) and logo.png (binary); "Snapshot tests for rows" rebuilt bundle.min.js (too large); README.md was
-/// edited by hand. The sheet opens at launch through `-OpenChangesAtLaunch <session id>` (Debug only).
+/// refresh.ts (new) and logo.png (binary); "Snapshot tests for rows" rebuilt bundle.min.js (too large); README.md and
+/// the worktree's TODO.md were edited by hand. The sheet opens at launch through `-OpenChangesAtLaunch <session id>`
+/// (Debug only).
 @MainActor
 final class ChangesUITests: AtelierUITestCase {
     private let logoPNG = "k_assets_logo_png_cccc"
@@ -12,6 +14,10 @@ final class ChangesUITests: AtelierUITestCase {
     private let bundleJS = "k_dist_bundle_min_js_d"
     private let guideMD = "k_docs_guide_md_ffffff"
     private let readme = "k_readme_md_eeeeeeeeee"
+    private let todoMD = "k_sidebar_todo_md_gggg"
+
+    /// A Darwin notification name for `-FakeHostAwaySignal`, this test's own.
+    private let awaySignal = "dev.useatelier.ios.uitests.away.\(UUID().uuidString)"
 
     /// The Changes sheet of s-refactor, open over the sessions list once the fake computer's state has come.
     private func launchChanges(extra: [String] = []) {
@@ -120,7 +126,7 @@ final class ChangesUITests: AtelierUITestCase {
         shot("94a-changes-this-session")
     }
 
-    /// The scope menu offers the session's workspace and the whole project; the whole project lists all five files in
+    /// The scope menu offers the session's workspace and the whole project; the whole project lists all seven files in
     /// their two repositories. Closed and opened again, the sheet starts on the session once more.
     func testChangesScopeShowsTheWholeProject() {
         launchChanges()
@@ -132,8 +138,9 @@ final class ChangesUITests: AtelierUITestCase {
         shot("94b-changes-scope-menu")
         app.buttons["Whole project"].tap()
         waitUntil({ (self.element("changes-scope").value as? String) == "Whole project" }, "the scope didn't change")
-        waitUntil({ self.fileRows.count == 6 }, "the whole project doesn't list its 6 files: \(rowLabels)")
+        waitUntil({ self.fileRows.count == 7 }, "the whole project doesn't list its 7 files: \(rowLabels)")
         XCTAssertTrue(row(readme).exists, "the hand edit isn't listed")
+        XCTAssertTrue(row(todoMD).exists, "the worktree's hand edit isn't listed")
         XCTAssertTrue(row(bundleJS).label.contains("changed by Snapshot tests for rows"), row(bundleJS).label)
         XCTAssertTrue(element("changes-repo-r_aurora_sidebar").exists, "the worktree's files have no head")
         XCTAssertTrue(element("changes-repo-r_aurora_main_ck").exists, "the main checkout's files have no head")
@@ -209,6 +216,32 @@ final class ChangesUITests: AtelierUITestCase {
         shot("94e-changes-file-next")
     }
 
+    /// With two repositories, previous and next follow the list as it shows them, section by section: after the
+    /// worktree's last file (a hand edit, which the computer sends after every authored file) comes the main
+    /// checkout's first.
+    func testNextFollowsTheListAcrossRepositories() {
+        launchChanges()
+        waitUntil({ self.fileRows.count == 3 }, "This session doesn't list its 3 files: \(rowLabels)")
+        pickScope("Whole project")
+        waitUntil({ self.fileRows.count == 7 }, "the whole project doesn't list its 7 files: \(rowLabels)")
+        row(sessionTS).tap()
+        let position = element("change-file-position")
+        let title = element("change-file-title")
+        waitFor(position)
+        XCTAssertEqual(position.label, "3 of 7")
+        element("change-file-next").tap()
+        waitUntil({ position.label == "4 of 7" }, "next didn't go to the fourth file: \(position.label)")
+        waitUntil({ title.label.contains("TODO.md") }, "next didn't go to the worktree's last file: \(title.label)")
+        shot("94p-changes-next-in-the-same-repository")
+        element("change-file-next").tap()
+        waitUntil({ position.label == "5 of 7" }, "next didn't go to the fifth file: \(position.label)")
+        waitUntil({ title.label.contains("bundle.min.js") },
+                  "next didn't go to the main checkout's first file: \(title.label)")
+        element("change-file-previous").tap()
+        waitUntil({ title.label.contains("TODO.md") },
+                  "previous didn't go back to the worktree's last file: \(title.label)")
+    }
+
     /// An image says it is a binary file; a minified bundle of one huge line says it is too large to show, at once.
     func testBinaryAndLargeFiles() {
         launchChanges()
@@ -261,6 +294,71 @@ final class ChangesUITests: AtelierUITestCase {
         waitUntil({ self.element("changes-open-window").isEnabled }, "Open Window stayed busy")
         XCTAssertTrue(element("changes-closed").exists, "the closed window's state went")
         XCTAssertFalse(element("changes-open-window-failed").exists, "opening the window failed")
+    }
+
+    /// Open Window from the phone: the computer opens the project's window, then reads its repositories before it can
+    /// list the changes. Meanwhile the sheet says it is reading them (never "No changes"), and asks again until the
+    /// session's files come.
+    func testOpenWindowWaitsForTheComputerToReadTheChanges() {
+        launchChanges(extra: ["-FakeHostChangesOpening", "3", "-FakeHostProbe", "YES"])
+        waitFor(element("changes-closed"))
+        let open = element("changes-open-window")
+        waitFor(open)
+        let reads = probe()["changes"] ?? 0
+        open.tap()
+        waitFor(element("changes-loading"), timeout: 5)
+        XCTAssertFalse(element("changes-closed").exists, "the closed window's notice stayed while the computer read")
+        shot("94q-changes-reading-after-open-window")
+        waitUntil(timeout: 20, {
+            XCTAssertFalse(self.element("changes-empty").exists,
+                           "the sheet said \"No changes\" while the computer read")
+            XCTAssertFalse(self.element("changes-failed").exists, "the sheet failed while the computer read")
+            return self.fileRows.count == 3
+        }, "the session's files never came after Open Window: \(rowLabels)")
+        XCTAssertGreaterThanOrEqual((probe()["changes"] ?? 0) - reads, 4,
+                                    "the computer wasn't asked again while it read: \(probe())")
+        shot("94r-changes-after-open-window")
+    }
+
+    /// A file read again (a pull) that fails keeps its lines on screen; a notice says the refresh failed, until
+    /// dismissed.
+    func testAFailedReReadOfAFileKeepsItsLines() {
+        launchChanges(extra: ["-FakeHostChangesDiffFailAfter", "1"])
+        waitUntil({ self.fileRows.count == 3 }, "This session doesn't list its 3 files: \(rowLabels)")
+        row(sessionTS).tap()
+        waitUntil({ self.lines("added").count > 0 }, "no added rows")
+        let head = hunkHead("Line 21")
+        waitFor(head)
+        let start = head.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 380)))
+        let notice = element("change-file-refresh-failed")
+        waitFor(notice, timeout: 8)
+        XCTAssertTrue(app.staticTexts["Couldn't refresh. The file couldn't be read."].exists,
+                      "the notice doesn't say why")
+        XCTAssertGreaterThan(lines("added").count, 0, "the lines went with the failed read")
+        XCTAssertFalse(element("change-file-failed").exists, "the failure took the lines' place")
+        shot("94s-changes-file-reread-failed")
+        element("change-file-refresh-failed-dismiss").tap()
+        waitUntil({ !notice.exists }, "the notice stayed after its ×")
+    }
+
+    /// The computer goes away while a file is open, then comes back: the file's lines are read again.
+    func testAFileIsReadAgainWhenTheComputerComesBack() {
+        launchChanges(extra: ["-FakeHostAwaySignal", awaySignal, "-FakeHostProbe", "YES"])
+        waitUntil({ self.fileRows.count == 3 }, "This session doesn't list its 3 files: \(rowLabels)")
+        row(sessionTS).tap()
+        waitUntil({ self.lines("added").count > 0 }, "no added rows")
+        let reads = probe()["diff"] ?? 0
+        let lists = probe()["changes"] ?? 0
+        let status = element("connection-status")
+        notify_post(awaySignal)
+        waitUntil({ status.label.contains("offline") }, "the computer didn't go away: \(status.label)")
+        XCTAssertEqual(probe()["diff"] ?? 0, reads, "the file was read while the computer was away")
+        notify_post(awaySignal)
+        waitUntil(timeout: 10, { (self.probe()["diff"] ?? 0) > reads },
+                  "the file wasn't read again once the computer came back: \(probe())")
+        waitUntil({ (self.probe()["changes"] ?? 0) > lists }, "the list wasn't read again either: \(probe())")
+        XCTAssertGreaterThan(lines("added").count, 0, "the lines went")
     }
 
     /// A file committed between the list and the tap: its screen says it is no longer changed, and Back leads to the
@@ -438,6 +536,36 @@ final class ChangesUITests: AtelierUITestCase {
         waitFor(element("glance-row-s-docs"))
         element("glance-row-s-docs").tap()
         waitFor(app.collectionViews["conversation-list"], timeout: 10)
+    }
+
+    /// The files button is To review's alone: Working's popup lists a session with changes as a plain row, as tall as
+    /// one without.
+    func testToReviewAloneHasFilesButtons() {
+        openSessions()
+        element("counter-working").tap()
+        waitFor(element("glance-working"))
+        let withChanges = element("glance-row-s-tests")
+        let without = element("glance-row-s-limits")
+        waitFor(withChanges)
+        waitFor(without)
+        XCTAssertFalse(element("glance-changes-s-tests").exists, "Working's popup has a files button")
+        XCTAssertEqual(withChanges.frame.height, without.frame.height, accuracy: 1,
+                       "a session with changes takes another layout in Working's popup")
+        shot("95g-working-without-files-buttons")
+    }
+
+    /// While the computer is away, To review's rows offer no files button (the counts may be stale); back, they do.
+    func testToReviewHidesTheFilesButtonWhileTheComputerIsAway() {
+        openSessions(extra: ["-FakeHostAwaySignal", awaySignal])
+        element("counter-review").tap()
+        let files = element("glance-changes-s-docs")
+        waitFor(files)
+        notify_post(awaySignal)
+        waitUntil({ !files.exists }, "the files button stayed while the computer was away")
+        XCTAssertTrue(element("glance-row-s-docs").exists, "the row went with the button")
+        shot("95h-to-review-away")
+        notify_post(awaySignal)
+        waitFor(files, timeout: 10)
     }
 
     /// An Atelier older than the changes view: no pill, no button; ··· › Changes still opens the sheet, which says

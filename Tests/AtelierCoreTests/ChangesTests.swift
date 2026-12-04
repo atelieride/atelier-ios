@@ -1,4 +1,5 @@
 import Foundation
+import notify
 import Testing
 @testable import AtelierCore
 
@@ -34,6 +35,35 @@ struct ChangesTests {
         #expect(list.repo(of: list.files[2])?.name == "sidebar-v2")
     }
 
+    @Test("what was left out: a session's or an activity's own only past an authored last file, never git's truncated")
+    func leftOut() throws {
+        let json = #"""
+        {"t":"changes","rid":1,"project":"p1","repos":[],"more":50,"truncated":30,
+         "files":[{"key":"k1","repo":"r1","path":"a.ts","kind":"M","by":[{"id":"s1","color":"#A78BFA","title":"t"}]}]}
+        """#
+        guard case .changes(_, let list) = try MessageCodingTests.decode(json) else {
+            Issue.record("not changes"); return
+        }
+        #expect(list.more == 50 && list.truncated == 30)
+        // The list ends on a file a session changed: some of the 20 cut there may be the session's; the 30 git left out
+        // are nobody's.
+        #expect(ChangeScopes.leftOut(list, scope: .session("s1")) == 20)
+        #expect(ChangeScopes.leftOut(list, scope: .activity("a1")) == 20)
+        #expect(ChangeScopes.leftOut(list, scope: .workspace("w1")) == 50)
+        #expect(ChangeScopes.leftOut(list, scope: .project) == 50)
+        // Ending on a hand edit, every file a session changed is listed.
+        var handEnd = list
+        handEnd.files.append(ChangedFile(key: "k2", repo: "r1", path: "b.ts", kind: .modified))
+        #expect(ChangeScopes.leftOut(handEnd, scope: .session("s1")) == 0)
+        #expect(ChangeScopes.leftOut(handEnd, scope: .project) == 50)
+        // An older host's list, `truncated` absent: none.
+        let olderJSON = #"{"t":"changes","rid":1,"project":"p1","repos":[],"files":[],"more":3}"#
+        guard case .changes(_, let older) = try MessageCodingTests.decode(olderJSON) else {
+            Issue.record("not changes"); return
+        }
+        #expect(older.truncated == 0)
+    }
+
     @Test("a file or a kind this version can't read doesn't spoil the list")
     func lossyChanges() throws {
         let json = #"""
@@ -67,6 +97,19 @@ struct ChangesTests {
         // Blank lines are kept (the prefix is the whole line).
         #expect(diff.hunks[1].lines.map(\.text) == ["", "", ""])
         #expect(diff.hunks[1].lines.map(\.newNumber) == [45, nil, 46])
+    }
+
+    @Test("a line's sign is its first character, even before a combining mark, a joiner or a selector")
+    func signByScalar() throws {
+        // Each line's text starts with a scalar that joins the sign into one grapheme ("+́", "-‍", " ️").
+        let json = #"""
+        {"t":"diff","rid":1,"key":"k","hunks":[{"old":3,"new":3,"lines":["+\u0301x","-\u200dy"," \ufe0fz"]}]}
+        """#
+        guard case .diff(_, let diff) = try MessageCodingTests.decode(json) else { Issue.record("not a diff"); return }
+        let lines = diff.hunks[0].lines
+        #expect(lines.map(\.kind) == [.added, .removed, .context])
+        #expect(lines.map(\.text) == ["\u{301}x", "\u{200D}y", "\u{FE0F}z"])
+        #expect(lines.map(\.newNumber) == [3, nil, 4])
     }
 
     @Test("a binary and a large file come without hunks")
@@ -254,12 +297,12 @@ struct ChangesTests {
 
     // MARK: The fake host
 
-    @Test("the fake world's counts add up its files: this session 3, the project 6")
+    @Test("the fake world's counts add up its files: this session 3, the project 7")
     func fakeWorld() async throws {
         let (_, connection) = try await FakeHostTests.online()
         let refactor = try #require(FakeHostTests.session(connection, "s-refactor"))
         let project = try #require(connection.projects.first { $0.id == "p-aurora" })
-        #expect(refactor.changes?.files == 3 && project.changes?.files == 6)
+        #expect(refactor.changes?.files == 3 && project.changes?.files == 7)
         #expect(FakeHostTests.session(connection, "s-tests")?.changes?.files == 1)
         // Docs pass (in To review) wrote docs/guide.md.
         #expect(FakeHostTests.session(connection, "s-docs")?.changes == ChangeCounts(files: 1, added: 9, removed: 0))
@@ -280,9 +323,10 @@ struct ChangesTests {
     func connectionRoundTrip() async throws {
         let (host, connection) = try await FakeHostTests.online()
         let list = try await connection.changes(in: "p-aurora")
-        #expect(list.files.count == 6 && list.repos.count == 2 && list.more == 0)
+        #expect(list.files.count == 7 && list.repos.count == 2 && list.more == 0)
+        // As the computer sends them: those with authors first, then the hand edits, each by repository then path.
         #expect(list.files.map(\.path) == ["assets/logo.png", "src/auth/refresh.ts", "src/auth/session.ts",
-                                           "dist/bundle.min.js", "docs/guide.md", "README.md"])
+                                           "dist/bundle.min.js", "docs/guide.md", "TODO.md", "README.md"])
         #expect(list.files.last?.by.isEmpty == true)
         #expect(list.repo(of: list.files[0])?.worktree == true)
         let session = try #require(list.files.first { $0.path == "src/auth/session.ts" })
@@ -339,19 +383,38 @@ struct ChangesTests {
         #expect(model.state == .loading && model.scope == .session("s-refactor"))
         await model.load()
         guard case .loaded(let list) = model.state else { Issue.record("not loaded: \(model.state)"); return }
-        #expect(list.files.count == 6)
+        #expect(list.files.count == 7)
         #expect(model.files.map(\.path) == ["assets/logo.png", "src/auth/refresh.ts", "src/auth/session.ts"])
         #expect(model.choices.map(\.title) == ["This session", "Sidebar v2", "Whole project"])
         model.scope = .project
-        #expect(model.files.count == 6)
+        #expect(model.files.count == 7)
         model.scope = .workspace("w-sidebar")
-        #expect(model.files.count == 5)
+        #expect(model.files.count == 6)
         // Snapshot tests for rows is in the Review activity: its own scope lists the bundle.
         let tests = ChangesModel(connection: connection, project: "p-aurora", session: "s-tests")
         await tests.load()
         #expect(tests.choices.map(\.title) == ["This session", "Review", "Sidebar v2", "Whole project"])
         tests.scope = .activity("a-review")
         #expect(tests.files.map(\.path) == ["dist/bundle.min.js"])
+    }
+
+    @Test("the files come by repository, in the order the list shows them, and so do previous and next")
+    func filesInTheListsOrder() async throws {
+        let (_, connection) = try await FakeHostTests.online()
+        let model = ChangesModel(connection: connection, project: "p-aurora", session: "s-refactor")
+        await model.load()
+        model.scope = .project
+        // The worktree's hand edit (TODO.md) comes after the main checkout's authored files on the wire; on screen it
+        // is in its repository's section, so it comes right after session.ts.
+        #expect(model.groups.map { $0.repo?.name } == ["sidebar-v2", "aurora-web"])
+        #expect(model.groups.map { $0.files.map(\.path) } == [
+            ["assets/logo.png", "src/auth/refresh.ts", "src/auth/session.ts", "TODO.md"],
+            ["dist/bundle.min.js", "docs/guide.md", "README.md"],
+        ])
+        #expect(model.files.map(\.path) == model.groups.flatMap { $0.files.map(\.path) })
+        model.scope = .session("s-refactor")
+        #expect(model.groups.count == 1 && model.files.map(\.path) == ["assets/logo.png", "src/auth/refresh.ts",
+                                                                       "src/auth/session.ts"])
     }
 
     @Test("a closed window says so, never an empty list")
@@ -394,21 +457,136 @@ struct ChangesTests {
         #expect(await closed.diff(FakeChanges.sessionTS) == .closedWindow)
     }
 
+    /// Quick waits, so the tests of what the model reads by itself don't wait seconds.
+    static let quick = ChangesModel.Timing(followSpacing: .milliseconds(250), busyRetry: .milliseconds(100),
+                                           readingRetry: .milliseconds(40), readingTries: 4)
+
     @Test("the list is read again when the session's or the project's counts change, not when the state repeats")
     func modelFollowsCounts() async throws {
         let (host, connection) = try await FakeHostTests.online()
-        let model = ChangesModel(connection: connection, project: "p-aurora", session: "s-refactor")
+        let model = ChangesModel(connection: connection, project: "p-aurora", session: "s-refactor",
+                                 timing: Self.quick)
         await model.load()
         let following = Task { await model.follow() }
         defer { following.cancel() }
-        try await Task.sleep(for: .milliseconds(50))
-        // The same counts again: nothing to read.
+        #expect(await eventually { model.followWaits == 1 })
+        // The same counts again: the model looks, and reads nothing.
         host.update("s-docs") { $0.unread = false }
-        try await Task.sleep(for: .milliseconds(100))
+        #expect(await eventually { model.followWaits == 2 })
         #expect(host.log.counts["changes"] == 1)
         // A new count on the session.
         host.update("s-refactor") { $0.changes = ChangeCounts(files: 4, added: 60, removed: 6) }
         #expect(await eventually { host.log.counts["changes"] == 2 })
+    }
+
+    @Test("a burst of count changes reads the list a few times, spaced, the last read after the last change")
+    func followSpacesItsReads() async throws {
+        let (host, connection) = try await FakeHostTests.online()
+        let model = ChangesModel(connection: connection, project: "p-aurora", session: "s-refactor",
+                                 timing: Self.quick)
+        await model.load()
+        let following = Task { await model.follow() }
+        defer { following.cancel() }
+        #expect(await eventually { model.followWaits == 1 })
+        // Thirty edits over about 600 ms, as two or three sessions at work make them: each changes the counts.
+        for n in 1...30 {
+            host.update("s-refactor") { $0.changes = ChangeCounts(files: 3, added: 52 + n, removed: 6) }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let last = host.stateVersion
+        // The last change is read, after it went out.
+        #expect(await eventually { host.changesAskedAt.last == last })
+        // One read at once, then at most one every 250 ms, and the last: far from one per edit.
+        let reads = host.log.counts["changes"] ?? 0
+        #expect(reads >= 3 && reads <= 7, "\(reads) reads")
+        #expect(await eventually { model.followWaits >= 2 })
+        guard case .loaded = model.state else { Issue.record("not loaded: \(model.state)"); return }
+    }
+
+    @Test("a read the computer refuses as too many is tried once more after a while, then left to the next change")
+    func followRetriesABusyReadOnce() async throws {
+        let (host, connection) = try await FakeHostTests.online()
+        let model = ChangesModel(connection: connection, project: "p-aurora", session: "s-refactor",
+                                 timing: Self.quick)
+        await model.load()
+        guard case .loaded(let list) = model.state else { Issue.record("not loaded: \(model.state)"); return }
+        let following = Task { await model.follow() }
+        defer { following.cancel() }
+        #expect(await eventually { model.followWaits == 1 })
+        host.options.changesBusy = 1
+        host.update("s-refactor") { $0.changes = ChangeCounts(files: 4, added: 60, removed: 6) }
+        // Refused, then read again once the while is over: the list stays meanwhile.
+        #expect(await eventually { host.log.counts["changes"] == 3 })
+        #expect(host.options.changesBusy == 0 && model.state == .loaded(list))
+        // Refused twice: one retry only, then nothing until the counts change again.
+        host.options.changesBusy = 5
+        host.update("s-refactor") { $0.changes = ChangeCounts(files: 5, added: 70, removed: 6) }
+        #expect(await eventually { host.log.counts["changes"] == 5 })
+        #expect(await eventually { model.followWaits >= 3 })
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(host.log.counts["changes"] == 5)
+    }
+
+    @Test("the fake computer goes away and comes back on its signal: offline, then online with its state, answering")
+    func fakeComputerAwayAndBack() async throws {
+        let signal = "dev.useatelier.ios.tests.away.\(UUID().uuidString)"
+        let (host, connection) = try await FakeHostTests.online { $0.awaySignal = signal }
+        notify_post(signal)
+        #expect(await eventually { connection.status == .waitingForComputer })
+        await #expect(throws: RequestError.self) { try await connection.changes(in: "p-aurora") }
+        notify_post(signal)
+        #expect(await eventually { connection.status == .online })
+        #expect(try await connection.changes(in: "p-aurora").files.count == 7)
+        #expect(host.log.counts["changes"] == 1)
+    }
+
+    // MARK: A window that just opened
+
+    @Test("while the computer still reads a window just opened, the sheet shows it reading and asks again")
+    func loadWaitsWhileTheComputerReads() async throws {
+        let (host, connection) = try await FakeHostTests.online { $0.changesReading = 2 }
+        let model = ChangesModel(connection: connection, project: "p-aurora", session: "s-refactor",
+                                 timing: Self.quick)
+        let loading = Task { await model.load() }
+        // Never an empty list nor a failure: reading, then the list.
+        #expect(await eventually { model.state == .reading })
+        #expect(await loading.value == nil)
+        guard case .loaded(let list) = model.state else { Issue.record("not loaded: \(model.state)"); return }
+        #expect(list.files.count == 7)
+        #expect(host.log.counts["changes"] == 3)
+    }
+
+    @Test("a file asked while the computer still reads is read once it has, never \"no longer changed\"")
+    func diffWaitsWhileTheComputerReads() async throws {
+        let (host, connection) = try await FakeHostTests.online { $0.changesReading = 2 }
+        let model = ChangesModel(connection: connection, project: "p-aurora", session: "s-refactor",
+                                 timing: Self.quick)
+        guard case .loaded(let diff) = await model.diff(FakeChanges.sessionTS) else { Issue.record("no diff"); return }
+        #expect(diff.hunks.count == 2)
+        #expect(host.log.counts["diff"] == 3)
+    }
+
+    @Test("a list on screen stays while the computer reads again; reading too long is a failure with Try Again")
+    func readingKeepsTheListAndGivesUp() async throws {
+        let (host, connection) = try await FakeHostTests.online()
+        let model = ChangesModel(connection: connection, project: "p-aurora", session: "s-refactor",
+                                 timing: Self.quick)
+        await model.load()
+        guard case .loaded(let list) = model.state else { Issue.record("not loaded: \(model.state)"); return }
+        // Atelier relaunched with the sheet up: the list stays while it reads.
+        host.options.changesReading = 2
+        let again = Task { await model.load() }
+        #expect(await eventually { host.log.counts["changes"] == 2 })
+        #expect(model.state == .loaded(list))
+        #expect(await again.value == nil)
+        #expect(model.state == .loaded(list) && host.log.counts["changes"] == 4)
+        // Still reading after every try: said so, with the computer's words.
+        host.options.changesReading = 100
+        let fresh = ChangesModel(connection: connection, project: "p-aurora", session: "s-refactor",
+                                 timing: Self.quick)
+        await fresh.load()
+        #expect(fresh.state == .failed(FakeHost.changesReadingMessage))
+        #expect(await fresh.diff(FakeChanges.sessionTS) == .failed(FakeHost.changesReadingMessage))
     }
 
     @Test("a cancelled follow returns at once and reads nothing more")

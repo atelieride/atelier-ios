@@ -44,6 +44,12 @@ import UIKit
 ///                               the lists leave it out from then on
 ///   -FakeHostChangesCut YES     refresh.ts's diff is 2000 added lines and cut, as a file over the computer's cap
 ///   -FakeHostChangesFailAfter <n>   the fake computer answers that many `changes`, then fails every one after
+///   -FakeHostChangesDiffFailAfter <n>   the fake computer answers that many `diff`, then fails every one after
+///   -FakeHostChangesOpening <n>   aurora-web's window opens only with the phone's Open Window (until then `changes`
+///                               and `diff` are refused as a closed window's); its first n after are answered "Atelier
+///                               is still reading this project's changes.", as before git has read a window just opened
+///   -FakeHostAwaySignal <name>  each post of the Darwin notification <name> sends the fake computer away (asleep:
+///                               offline, nothing reaches it) or brings it back (online, its state sent again)
 ///   -FakeHostContextLag <ms>    how long the fake computer's analysis of a session's context takes (1200 by default)
 ///   -FakeClipboardImages <n>    a paste finds that many fixture images and no text, in place of the system
 ///                               pasteboard (UI tests never touch the real one, which a simulator can share with the Mac)
@@ -147,6 +153,9 @@ struct LaunchOptions {
     var fakeHostChangesGone: String?
     var fakeHostChangesCut = false
     var fakeHostChangesFailAfter: Int?
+    var fakeHostChangesDiffFailAfter: Int?
+    var fakeHostChangesOpening: Int?
+    var fakeHostAwaySignal: String?
     var fakeHostContextLag: Duration?
     /// The fixture images a paste finds instead of the system pasteboard's; nil reads the pasteboard.
     var fakeClipboardImages: Int?
@@ -245,6 +254,9 @@ struct LaunchOptions {
         options.fakeHostChangesGone = defaults.string(forKey: "FakeHostChangesGone")
         options.fakeHostChangesCut = defaults.bool(forKey: "FakeHostChangesCut")
         options.fakeHostChangesFailAfter = defaults.string(forKey: "FakeHostChangesFailAfter").flatMap(Int.init)
+        options.fakeHostChangesDiffFailAfter = defaults.string(forKey: "FakeHostChangesDiffFailAfter").flatMap(Int.init)
+        options.fakeHostChangesOpening = defaults.string(forKey: "FakeHostChangesOpening").flatMap(Int.init)
+        options.fakeHostAwaySignal = defaults.string(forKey: "FakeHostAwaySignal")
         if let milliseconds = defaults.string(forKey: "FakeHostContextLag").flatMap(Double.init) {
             options.fakeHostContextLag = .milliseconds(milliseconds)
         }
@@ -426,6 +438,12 @@ enum AppServices {
         hostOptions.changesGone = options.fakeHostChangesGone
         hostOptions.changesCut = options.fakeHostChangesCut
         hostOptions.changesFailAfter = options.fakeHostChangesFailAfter
+        hostOptions.changesDiffFailAfter = options.fakeHostChangesDiffFailAfter
+        if let reading = options.fakeHostChangesOpening {
+            hostOptions.changesClosed = true
+            hostOptions.changesOpening = reading
+        }
+        hostOptions.awaySignal = options.fakeHostAwaySignal
         // An Atelier without the changes view is the last release that had none, unless a version is given.
         if options.fakeHostChangesOlderAtelier { hostOptions.atelierVersion = ComputerConnection.lastWithoutChanges }
         if let version = options.fakeHostAtelierVersion { hostOptions.atelierVersion = version }

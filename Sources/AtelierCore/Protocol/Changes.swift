@@ -178,15 +178,20 @@ public struct ChangeList: Sendable, Equatable, Decodable {
     public var files: [ChangedFile]
     /// How many files the computer left out of `files`.
     public var more: Int
+    /// How many of those git's status itself left out (past its limit: thousands of untracked files): no session is
+    /// known to have made them.
+    public var truncated: Int
 
-    public init(project: String, repos: [ChangeRepo] = [], files: [ChangedFile] = [], more: Int = 0) {
+    public init(project: String, repos: [ChangeRepo] = [], files: [ChangedFile] = [], more: Int = 0,
+                truncated: Int = 0) {
         self.project = project
         self.repos = repos
         self.files = files
         self.more = more
+        self.truncated = truncated
     }
 
-    private enum CodingKeys: String, CodingKey { case project, repos, files, more }
+    private enum CodingKeys: String, CodingKey { case project, repos, files, more, truncated }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -194,11 +199,37 @@ public struct ChangeList: Sendable, Equatable, Decodable {
         repos = (try? c.decodeIfPresent(Lossy<ChangeRepo>.self, forKey: .repos))?.items ?? []
         files = (try? c.decodeIfPresent(Lossy<ChangedFile>.self, forKey: .files))?.items ?? []
         more = max((try? c.decodeIfPresent(Int.self, forKey: .more)) ?? 0, 0)
+        truncated = min(max((try? c.decodeIfPresent(Int.self, forKey: .truncated)) ?? 0, 0), more)
     }
 
     /// The repository a file belongs to.
     public func repo(of file: ChangedFile) -> ChangeRepo? {
         repos.first { $0.id == file.repo }
+    }
+}
+
+/// A repository's files among those a scope lists, in the list's order.
+public struct ChangeGroup: Sendable, Equatable, Identifiable {
+    public var repo: ChangeRepo?
+    public var files: [ChangedFile]
+    public var id: String { repo?.id ?? files.first?.repo ?? "" }
+
+    public init(repo: ChangeRepo?, files: [ChangedFile]) {
+        self.repo = repo
+        self.files = files
+    }
+
+    /// `files` by repository, the repositories in the order their first file comes.
+    public static func of(_ files: [ChangedFile], in list: ChangeList) -> [ChangeGroup] {
+        var groups: [ChangeGroup] = []
+        for file in files {
+            if let index = groups.firstIndex(where: { $0.id == file.repo }) {
+                groups[index].files.append(file)
+            } else {
+                groups.append(ChangeGroup(repo: list.repo(of: file), files: [file]))
+            }
+        }
+        return groups
     }
 }
 
@@ -280,12 +311,14 @@ public struct FileDiff: Sendable, Equatable, Decodable {
     }
 
     /// A hunk's lines with their numbers counted from where it starts: each line's first character says whether it is
-    /// context (both files), removed (the old one) or added (the new one).
+    /// context (both files), removed (the old one) or added (the new one). That character is the line's first scalar:
+    /// a text starting with a combining mark, a joiner or a variation selector makes one grapheme with it, which would
+    /// hide the sign and take that mark with it.
     private static func hunk(_ wire: WireHunk) -> DiffHunk {
         var old = wire.old, new = wire.new
         let lines: [DiffLine] = wire.lines.map { raw in
-            let text = String(raw.dropFirst())
-            switch raw.first {
+            let text = String(raw.unicodeScalars.dropFirst())
+            switch raw.unicodeScalars.first {
             case "+":
                 defer { new += 1 }
                 return DiffLine(kind: .added, text: text, newNumber: new)

@@ -124,6 +124,20 @@ public final class FakeHost {
         public var changesCut = false
         /// That many `changes` are answered; every one after fails, as a dropped read does.
         public var changesFailAfter: Int?
+        /// That many `diff` are answered; every one after fails, as a dropped read does.
+        public var changesDiffFailAfter: Int?
+        /// The next that many `changes` and `diff` (in all) are refused `busy` "Atelier is still reading this
+        /// project's changes.", as a window that just opened answers before git has read its repositories.
+        public var changesReading = 0
+        /// p-aurora's window opens only with the phone's Open Window: until then `changes` and `diff` are refused as
+        /// `changesClosed` does; then its first that many are answered as `changesReading` says.
+        public var changesOpening: Int?
+        /// The next that many `changes` are refused `busy` "Too many requests; try again in a moment.", as past the
+        /// computer's budget.
+        public var changesBusy = 0
+        /// The name of a Darwin notification: each post sends the "Mac" away (asleep: every link says it is offline,
+        /// and nothing reaches it) or brings it back (online again, its welcome and state sent once more).
+        public var awaySignal: String?
         /// The Atelier version `welcome` names.
         public var atelierVersion = "2.4.0"
         public init() {}
@@ -217,6 +231,14 @@ public final class FakeHost {
     var changesAnswered = 0
     /// `changesGone`'s diff has been refused: the lists leave it out from then on.
     var changesGoneRefused = false
+    /// How many `diff` were answered with lines (`changesDiffFailAfter`).
+    var diffsAnswered = 0
+    /// How many `state` messages went out to the links, and that number when each `changes` was asked: a test reads
+    /// whether the last count it changed was read.
+    private(set) var stateVersion = 0
+    var changesAskedAt: [Int] = []
+    /// The "Mac" is away (`awaySignal`).
+    private(set) var away = false
     /// The last number given to each kind of request's `ask` ("a-plan-1"…).
     var askCounts: [String: Int] = [:]
     /// The wait the "Mac" really has for a session whose row hasn't caught up with it yet.
@@ -282,6 +304,23 @@ public final class FakeHost {
                 entries: refactor
                     ? FakeConversation.refactor(now: now) : FakeConversation.short(for: session, now: now),
                 dialog: dialog, readTarget: FakeConversation.readTarget(project: session.project))
+        }
+        if let signal = options.awaySignal { listenAway(signal) }
+    }
+
+    /// Each post of `signal` sends the "Mac" away or brings it back.
+    private func listenAway(_ signal: String) {
+        var token: Int32 = 0
+        notify_register_dispatch(signal, &token, .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.toggleAway() }
+        }
+    }
+
+    /// The "Mac" goes away (asleep: its links say it is offline) or comes back (online, its welcome and state again).
+    func toggleAway() {
+        away.toggle()
+        for entry in links {
+            if away { entry.link?.goAway() } else { entry.link?.comeBack() }
         }
     }
 
@@ -411,6 +450,7 @@ public final class FakeHost {
     }
 
     private func broadcastState() {
+        stateVersion += 1
         broadcast(stateJSON)
     }
 
@@ -575,6 +615,12 @@ public final class FakeHost {
             }
             if type == "closeWindow" {
                 closeWindow(project, sessions: message["sessions"] as? String)
+            }
+            // The window opens now: git reads its repositories before the changes can be listed.
+            if type == "openWindow", project == FakeChanges.project, let reading = options.changesOpening {
+                options.changesOpening = nil
+                options.changesClosed = false
+                options.changesReading = reading
             }
             projects[index].open = type == "openWindow"
             link.deliver(Self.json(["t": "ok", "rid": rid]))
@@ -1167,17 +1213,34 @@ public final class FakeHostLink: HostLink {
     }
 
     public func send(_ message: DeviceMessage) async {
-        guard !finished, secured, let data = try? message.encoded() else { return }
+        // Nothing reaches a "Mac" that is away.
+        guard !finished, secured, !host.away, let data = try? message.encoded() else { return }
         host.receive(data, from: self)
+    }
+
+    /// The "Mac" went away (asleep): the relay says it is offline.
+    func goAway() {
+        guard !finished else { return }
+        continuation.yield(.hostPresence(online: false))
+    }
+
+    /// The "Mac" is back: online again, then its welcome and state, as after a new handshake.
+    func comeBack() {
+        guard !finished else { return }
+        continuation.yield(.hostPresence(online: true))
+        secure()
+        deliver(FakeHost.json(["t": "welcome",
+                               "host": ["name": host.name, "platform": "darwin", "app": host.options.atelierVersion]]))
+        sendState()
     }
 
     public func close() async {
         finish(.cancelled)
     }
 
-    /// One host message, through the same decoding as a real one.
+    /// One host message, through the same decoding as a real one. None while the "Mac" is away.
     func deliver(_ json: String) {
-        guard !finished else { return }
+        guard !finished, !host.away else { return }
         guard let message = try? HostMessage.decode(Data(json.utf8)) else {
             finish(.protocolError("fake host sent an unreadable message"))
             return
