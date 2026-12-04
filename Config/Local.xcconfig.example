@@ -1,3 +1,9 @@
 // Copy to Config/Local.xcconfig (git-ignored) to build for a device.
 // Your team id is in Xcode › Settings › Accounts, or developer.apple.com › Membership.
 DEVELOPMENT_TEAM = ABCDE12345
+
+// On a team other than the one that registered dev.useatelier.ios, your own identifiers too: an App ID and an App
+// Group belong to one team. Set for device builds only, so the simulators and the tests keep the defaults. Pushes
+// don't reach such a build: the relay's APNs key sends for dev.useatelier.ios.
+// ATELIER_BUNDLE_ID[sdk=iphoneos*] = com.example.atelier
+// ATELIER_APP_GROUP[sdk=iphoneos*] = group.com.example.atelier

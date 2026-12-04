@@ -167,7 +167,7 @@ if [[ -n "$device" ]]; then
   if (( build )) || [[ ! -d "$app" ]]; then
     say "Building the app for \"$device\" (log: $TRY/ios-build.log)…"
     say "The first time, this registers the app, its App Group and this iPhone on your Apple Developer account (team $team)."
-    # Automatic signing may create the App IDs (app and notification extension), the App Group, a development
+    # Automatic signing may create the App IDs (the app and its extensions), the App Group, a development
     # certificate and profiles, and register the device: hence the provisioning flags, here and nowhere else.
     xcodebuild build -project Atelier.xcodeproj -scheme Atelier -configuration Debug \
       -destination "$destination" -derivedDataPath build/DerivedData \
@@ -176,6 +176,8 @@ if [[ -n "$device" ]]; then
       || { tail -30 "$TRY/ios-build.log" >&2
            fail "The app's build failed. Is \"$device\" connected and unlocked, and signed in to Xcode › Settings › Accounts?"; }
   fi
+  # Opened by the bundle id it was built with: a build for another team has its own (Config/Local.xcconfig).
+  BUNDLE_ID=$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")
   say "Installing it on \"$device\" (earlier pairings stay)…"
   xcrun devicectl device install app --device "$device" "$app" >"$TRY/device.log" 2>&1 \
     || { tail -20 "$TRY/device.log" >&2

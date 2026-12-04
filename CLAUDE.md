@@ -26,9 +26,9 @@ copy of the relay's: change it there first, then here and in Atelier. Why things
   clicks go off before anything types, the live relay runs with blank APNs credentials (`wrangler dev --var` beats
   `.dev.vars`), and since the notification permission survives until the app is removed, `push-check.sh` removes it.
 - **Secrets stay on the device:** keys in the Keychain (`WhenUnlockedThisDeviceOnly`, never synced; push keys
-  `AfterFirstUnlockThisDeviceOnly` in the group `group.dev.useatelier.ios`, so the extension reads them while the phone is
-  locked), no terminal content or keys in logs, the fake host and the ATS exception for local networking only in Debug
-  builds.
+  `AfterFirstUnlockThisDeviceOnly` in the App Group (`SharedGroup`, `group.dev.useatelier.ios` by default), so the
+  extension reads them while the phone is locked), no terminal content or keys in logs, the fake host and the ATS
+  exception for local networking only in Debug builds.
 - **The Mac side is never yours to touch:** the live scripts start their own Atelier from source with a temporary
   home and a fresh project; `live-e2e.sh` runs the e2e stand-in for Claude Code, `try-local.sh` the real one on the
   default account (`--fake-claude` for the stand-in). That Atelier's test environment points the real relay address
@@ -59,7 +59,7 @@ copy of the relay's: change it there first, then here and in Atelier. Why things
 | Motion, app | `App/Sources/Motion/` | The curves and the scale every duration goes through (`Motion.swift`), the Reduce Motion gate (`\.motionReduced`: opacity only), the Debug probes (`MotionProbe.swift`), the signposts (`MotionSignposts.swift`, one `MotionInterval` per moment under way), and each moment's views: the launch, entering a session, a new session's spark, state cues, sheets in depth, the split column, the selector. |
 | Notifications | `Extensions/Notifications/` | The notification service extension: opens what a computer sealed for this device (protocol §7). Links AtelierCore, embedded once in the app. |
 | Widgets | `Extensions/Widgets/` | The widget extension (`AtelierWidgets`): widgets, Lock Screen widgets, controls, the intents and App Shortcuts. Links AtelierCore (`Widgets/`: the snapshot the app writes into the App Group, links, the feed), embedded once. `Shared/` holds the views, fixtures and intents and is compiled into the app too, for the Debug gallery `App/Sources/Debug/WidgetGallery.swift` (`-WidgetGallery YES`, one widget alone with `-WidgetGallerySection <name>`), which the UI tests screenshot. |
-| Config | `Config/` | `Base.xcconfig`, the git-ignored `Local.xcconfig` (the signing team), the app's and the extensions' entitlements (push, App Group `group.dev.useatelier.ios`). |
+| Config | `Config/` | `Base.xcconfig` (the bundle id every target's starts with, `ATELIER_BUNDLE_ID`, and the App Group, `ATELIER_APP_GROUP`, which the entitlements and each bundle's Info.plist name), the git-ignored `Local.xcconfig` (the signing team; another team's own ids, for device builds only), the app's and the extensions' entitlements (push, the App Group). |
 | Tests | `Tests/` | `AtelierCoreTests` (Swift Testing), `AtelierUITests` (XCTest against the fake host; `AtelierLiveTests` only through `scripts/live-e2e.sh`, `PushCheckTests` only through `scripts/push-check.sh`), `Fixtures/` (test vectors). |
 | Scripts | `scripts/` | The commands below, and `seal-push.swift`: seals a notice as a computer does and prints the APNs payload, without a sound, for `push-check.sh`'s `simctl push`. |
 | Project | `project.yml` | XcodeGen. `Atelier.xcodeproj` and the Debug Info.plist are generated and committed (`scripts/generate.sh`); edit `project.yml`, never the project. |
@@ -102,7 +102,9 @@ checkout, whose branch, working tree and worktrees are never touched. `ATELIER_D
 Atelier branch not merged yet). They stop everything they started on exit or Ctrl+C, and leave screenshots in
 `.scratch/live/`.
 `try-local.sh --device` (implies `--lan`) builds for a real iPhone signed for the team in `Config/Local.xcconfig`
-(copy the example, set `DEVELOPMENT_TEAM`), installs and opens it with `devicectl`, and leaves it there on Ctrl+C.
+(copy the example, set `DEVELOPMENT_TEAM`; a team other than the one that registered `dev.useatelier.ios` also sets
+its own bundle id and App Group there, for device builds only), installs and opens it with `devicectl`, and leaves it
+there on Ctrl+C.
 `motion-perf.sh --device` is the second way onto a device: the Debug app compiled with `-O` (the fake host stays, the
 numbers are realistic) and its UI test runner, through `xcodebuild test-without-building` on that device alone (a name
 is turned into that one iPhone's UDID with `devicectl list devices`, and refused if two share it); with
