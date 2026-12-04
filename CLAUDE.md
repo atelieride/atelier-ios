@@ -16,8 +16,8 @@ copy of the relay's: change it there first, then here and in Atelier. Why things
   worktree) and frees it when it ends; with all busy it waits by itself. `scripts/test.sh` then takes up to two more
   that are free and shares its tests out across them. Never two runs from one worktree (they share its `build/`). Run
   tests only through the scripts, never a bare `xcodebuild test` (it takes no lock). Never boot, erase or install on
-  any other simulator, nor on a connected device outside `try-local.sh --device` and `motion-perf.sh --device`: they
-  belong to other work.
+  any other simulator, nor on a connected device outside `try-local.sh --device`, `motion-perf.sh --device` and
+  `device-test.sh`: they belong to other work.
 - **Test what the change can affect while iterating, everything once before merging:** `scripts/test.sh affected`
   (the unit tests and the UI tests of the areas the branch touched, `scripts/ui_tests.py`) or the tests by name
   (`-only-testing:`); the full `scripts/test.sh` before a merge into main. A new source folder or UI test class gets
@@ -91,6 +91,8 @@ scripts/motion-perf.sh        # the motion's hitches per moment on your iPhone, 
                               # against the bar (< 5 ms/s): --device <UDID or name> [--baseline main]; --simulator
                               # checks the script and tests, --results <xcresult> prints the table again, --dry-run
                               # says what it would do
+scripts/device-test.sh        # the unit and UI tests on your iPhone, on the cable: <UDID or name> [unit | ui | all |
+                              # -only-testing:<test>…] [--dry-run]; results in build/device-tests/
 ```
 
 The live scripts find `../atelier-relay` by themselves (`RELAY_DIR` overrides it) and run Atelier's current
@@ -109,9 +111,15 @@ there on Ctrl+C.
 numbers are realistic) and its UI test runner, through `xcodebuild test-without-building` on that device alone (a name
 is turned into that one iPhone's UDID with `devicectl list devices`, and refused if two share it); with
 `--baseline <ref>` it measures that ref first in a temporary worktree (`.scratch/motion-perf-baseline`, removed at
-the end). These two and `testflight.sh`'s full run are the only places that pass `-allowProvisioningUpdates`: the
-first device build registered the App IDs, the App Group and the iPhone on that team's account, the first upload the
-App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App ID and profile.
+the end). These two, `device-test.sh` (next) and `testflight.sh`'s full run are the only places that pass
+`-allowProvisioningUpdates`: the first device build registered the App IDs, the App Group and the iPhone on that
+team's account, the first upload the App Store profiles; `motion-perf.sh` and `device-test.sh` need them for the UI
+test runner's own App ID and profile.
+`device-test.sh` is the third: the Debug app with its unit tests and its UI test runner, signed for that team and
+installed on the named iPhone alone, for a Mac without the iOS simulator runtime and for what only a device has (the
+microphone's routes, voice processing, the phone locked). It runs the unit tests, the UI tests or both, or the tests
+named, and leaves "Atelier Local" there. The iPhone stays on the cable, unlocked and awake for the whole run; the UI
+tests also need Settings › Developer › Enable UI Automation.
 
 ## Pitfalls we already hit
 

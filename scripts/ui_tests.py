@@ -58,6 +58,11 @@ CONVERSATION_TESTS = (
 # owns selects every UI test, so a missing line costs time, never a test. A file belongs to the first area whose
 # prefix it starts with: a file an area claims inside another's folder comes before that folder's area.
 AREAS = [
+    # Voice mode: its screen and engine, the fake computer's voice and the silent stand-in for the microphone, and the
+    # Live Activity's views and buttons (before "widgets", which owns the rest of the widget extension).
+    ("voice", ("App/Sources/Voice/", "Sources/AtelierCore/Voice/", "Sources/AtelierCore/Fake/FakeVoice.swift",
+               "Sources/AtelierCore/Fake/FakeSpeechEngine.swift", "Extensions/Widgets/Shared/Voice",
+               "Extensions/Widgets/VoiceLiveActivity.swift"), ("VoiceUITests",)),
     # Images from the phone: the pasteboard, the Photos picker's stand-ins and their preparation, for the composer and
     # the live terminal alike.
     ("images", ("App/Sources/Images/", "Sources/AtelierCore/Images/"), CONVERSATION_TESTS + TERMINAL_TESTS),
