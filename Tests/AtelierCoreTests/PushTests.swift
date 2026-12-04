@@ -285,10 +285,11 @@ struct SharedGroupTests {
         }
     }
 
-    @Test("the app and every extension it embeds name the same App Group, the default one in a simulator build")
+    @Test("the app and every extension it embeds name the App Group the app uses: the build's own, the same for all")
     func builtBundles() throws {
-        #expect(Bundle.main.object(forInfoDictionaryKey: SharedGroup.infoKey) as? String == "group.dev.useatelier.ios")
-        #expect(SharedGroup.identifier == "group.dev.useatelier.ios")
+        let group = try #require(Bundle.main.object(forInfoDictionaryKey: SharedGroup.infoKey) as? String)
+        #expect(group.hasPrefix("group.") && !group.contains("$("))
+        #expect(SharedGroup.identifier == group)
         let plugins = try #require(Bundle.main.builtInPlugInsURL)
         let extensions = try FileManager.default.contentsOfDirectory(at: plugins, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "appex" }
@@ -296,7 +297,7 @@ struct SharedGroupTests {
                 == ["AtelierNotifications", "AtelierWidgets"])
         for url in extensions {
             let info = try #require(Bundle(url: url)?.infoDictionary)
-            #expect(info[SharedGroup.infoKey] as? String == "group.dev.useatelier.ios", "\(url.lastPathComponent)")
+            #expect(info[SharedGroup.infoKey] as? String == group, "\(url.lastPathComponent)")
         }
     }
 }
