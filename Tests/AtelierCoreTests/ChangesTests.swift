@@ -254,16 +254,21 @@ struct ChangesTests {
 
     // MARK: The fake host
 
-    @Test("the fake world's counts add up its files: this session 3, the project 5")
+    @Test("the fake world's counts add up its files: this session 3, the project 6")
     func fakeWorld() async throws {
         let (_, connection) = try await FakeHostTests.online()
         let refactor = try #require(FakeHostTests.session(connection, "s-refactor"))
         let project = try #require(connection.projects.first { $0.id == "p-aurora" })
-        #expect(refactor.changes?.files == 3 && project.changes?.files == 5)
+        #expect(refactor.changes?.files == 3 && project.changes?.files == 6)
         #expect(FakeHostTests.session(connection, "s-tests")?.changes?.files == 1)
-        // Docs pass (in To review) edited README.md, which the file list leaves without an author.
-        #expect(FakeHostTests.session(connection, "s-docs")?.changes?.files == 1)
+        // Docs pass (in To review) wrote docs/guide.md.
+        #expect(FakeHostTests.session(connection, "s-docs")?.changes == ChangeCounts(files: 1, added: 9, removed: 0))
         #expect(FakeHostTests.session(connection, "s-polish")?.changes == nil)
+        // A session's counts add up only the files its own name is on.
+        for session in connection.sessions {
+            let named = FakeChanges.files.filter { $0.by.contains { $0.id == session.id } }
+            #expect(session.changes == (named.isEmpty ? nil : FakeChanges.counts(named)), "\(session.id)")
+        }
         #expect(connection.projects.first { $0.id == "p-relay" }?.changes == nil)
         #expect(FakeChanges.files.allSatisfy { $0.key.utf16.count == 22 })
         #expect(FakeChanges.worktree.id.count == 16 && FakeChanges.main.id.count == 16)
@@ -275,9 +280,9 @@ struct ChangesTests {
     func connectionRoundTrip() async throws {
         let (host, connection) = try await FakeHostTests.online()
         let list = try await connection.changes(in: "p-aurora")
-        #expect(list.files.count == 5 && list.repos.count == 2 && list.more == 0)
+        #expect(list.files.count == 6 && list.repos.count == 2 && list.more == 0)
         #expect(list.files.map(\.path) == ["assets/logo.png", "src/auth/refresh.ts", "src/auth/session.ts",
-                                           "dist/bundle.min.js", "README.md"])
+                                           "dist/bundle.min.js", "docs/guide.md", "README.md"])
         #expect(list.files.last?.by.isEmpty == true)
         #expect(list.repo(of: list.files[0])?.worktree == true)
         let session = try #require(list.files.first { $0.path == "src/auth/session.ts" })
@@ -334,11 +339,11 @@ struct ChangesTests {
         #expect(model.state == .loading && model.scope == .session("s-refactor"))
         await model.load()
         guard case .loaded(let list) = model.state else { Issue.record("not loaded: \(model.state)"); return }
-        #expect(list.files.count == 5)
+        #expect(list.files.count == 6)
         #expect(model.files.map(\.path) == ["assets/logo.png", "src/auth/refresh.ts", "src/auth/session.ts"])
         #expect(model.choices.map(\.title) == ["This session", "Sidebar v2", "Whole project"])
         model.scope = .project
-        #expect(model.files.count == 5)
+        #expect(model.files.count == 6)
         model.scope = .workspace("w-sidebar")
         #expect(model.files.count == 5)
         // Snapshot tests for rows is in the Review activity: its own scope lists the bundle.

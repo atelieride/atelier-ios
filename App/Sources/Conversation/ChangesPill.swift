@@ -64,7 +64,6 @@ struct ChangesPill: View {
         .buttonStyle(ChipsButtonStyle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(ChangeWords.spoken(counts))
-        .accessibilityHint("Shows the files the session changed")
         .accessibilityIdentifier("conversation-changes")
     }
 
@@ -116,7 +115,6 @@ struct GlanceFilesButton: View {
         .buttonStyle(ChipsButtonStyle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(ChangeWords.spoken(counts))
-        .accessibilityHint("Shows the files \(session.title) changed")
         .accessibilityIdentifier("glance-changes-\(session.id)")
     }
 }

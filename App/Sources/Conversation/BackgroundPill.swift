@@ -2,8 +2,8 @@ import AtelierCore
 import SwiftUI
 
 /// A session's background work and next wake-up as the sessions list's chips show them, read by VoiceOver in words.
-/// The conversation's bottom row (`BottomChips`) and the live terminal's bar show them. A button that lists what runs once the computer
-/// sends the items one by one (an older Atelier sends only the counts).
+/// The conversation's bottom row (`BottomChips`) and the live terminal's bar show them. A button that lists what runs
+/// once the computer sends the items one by one (an older Atelier sends only the counts).
 struct BackgroundChips: View {
     let session: Session
     let id: String

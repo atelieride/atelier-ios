@@ -88,8 +88,8 @@ struct ControlPanel: View {
         max(listBottom - countersBottom - 76, 200)
     }
 
-    /// The popup goes first, then the session opens: a push under a popup still leaving would start under it. Not if
-    /// another popup came up meanwhile.
+    /// The popup goes first, then the session's changes open: a sheet under a popup still leaving would start under it.
+    /// Not if another popup came up meanwhile.
     private func showChanges(_ session: Session) {
         glance = nil
         Task {
@@ -98,6 +98,8 @@ struct ControlPanel: View {
         }
     }
 
+    /// The popup goes first, then the session opens: a push under a popup still leaving would start under it. Not if
+    /// another popup came up meanwhile.
     private func open(_ id: String) {
         glance = nil
         Task {

@@ -10,6 +10,7 @@ final class ChangesUITests: AtelierUITestCase {
     private let refreshTS = "k_auth_refresh_ts_bbbb"
     private let sessionTS = "k_auth_session_ts_aaaa"
     private let bundleJS = "k_dist_bundle_min_js_d"
+    private let guideMD = "k_docs_guide_md_ffffff"
     private let readme = "k_readme_md_eeeeeeeeee"
 
     /// The Changes sheet of s-refactor, open over the sessions list once the fake computer's state has come.
@@ -131,13 +132,14 @@ final class ChangesUITests: AtelierUITestCase {
         shot("94b-changes-scope-menu")
         app.buttons["Whole project"].tap()
         waitUntil({ (self.element("changes-scope").value as? String) == "Whole project" }, "the scope didn't change")
-        waitUntil({ self.fileRows.count == 5 }, "the whole project doesn't list its 5 files: \(rowLabels)")
+        waitUntil({ self.fileRows.count == 6 }, "the whole project doesn't list its 6 files: \(rowLabels)")
         XCTAssertTrue(row(readme).exists, "the hand edit isn't listed")
         XCTAssertTrue(row(bundleJS).label.contains("changed by Snapshot tests for rows"), row(bundleJS).label)
         XCTAssertTrue(element("changes-repo-r_aurora_sidebar").exists, "the worktree's files have no head")
         XCTAssertTrue(element("changes-repo-r_aurora_main_ck").exists, "the main checkout's files have no head")
         XCTAssertTrue(element("changes-branch").label.contains("2 repositories"), element("changes-branch").label)
-        XCTAssertEqual(element("changes-totals").label, "56 lines added, 8 removed")
+        XCTAssertTrue(row(guideMD).label.contains("changed by Docs pass"), row(guideMD).label)
+        XCTAssertEqual(element("changes-totals").label, "65 lines added, 8 removed")
         shot("94c-changes-whole-project")
         element("changes-done").tap()
         waitUntil({ !self.element("changes-sheet").exists }, "the sheet stayed up")
@@ -416,7 +418,7 @@ final class ChangesUITests: AtelierUITestCase {
         waitFor(element("glance-review"))
         let files = element("glance-changes-s-docs")
         waitFor(files)
-        XCTAssertEqual(files.label, "1 file changed, 3 lines added, 1 removed. Opens the changes.")
+        XCTAssertEqual(files.label, "1 file changed, 9 lines added. Opens the changes.")
         XCTAssertTrue(app.staticTexts["1 file"].exists, "the button doesn't say \"1 file\"")
         XCTAssertFalse(element("glance-changes-s-polish").exists, "a session without changes has a button")
         let row = element("glance-row-s-docs")
@@ -427,6 +429,9 @@ final class ChangesUITests: AtelierUITestCase {
         XCTAssertFalse(element("glance-review").exists, "the popup stayed up")
         XCTAssertFalse(app.collectionViews["conversation-list"].exists, "the conversation opened")
         XCTAssertTrue(element("changes-title").label.contains("Docs pass"), element("changes-title").label)
+        // The sheet lists the file the button counted.
+        waitFor(element("changes-file-\(guideMD)"))
+        XCTAssertEqual(fileRows.count, 1, "Docs pass lists more than its guide: \(rowLabels)")
         element("changes-done").tap()
         waitUntil({ !self.element("changes-sheet").exists }, "the sheet stayed up")
         element("counter-review").tap()
@@ -451,5 +456,30 @@ final class ChangesUITests: AtelierUITestCase {
         item.tap()
         waitFor(element("changes-update"))
         XCTAssertFalse(pill.exists)
+    }
+
+    /// The counts change while the conversation is open (a file is committed): the pill says so in place, and
+    /// nothing around it moves, the list above the composer included.
+    func testTheCountsChangeInPlace() {
+        openConversation("s-refactor", extra: ["-FakeHostChangesGone", sessionTS])
+        waitFor(pill)
+        let before = (pill: pill.frame, list: app.collectionViews["conversation-list"].frame)
+        XCTAssertTrue(pill.label.hasPrefix("3 files changed"), pill.label)
+        pill.tap()
+        waitFor(element("changes-sheet"))
+        waitFor(row(sessionTS))
+        row(sessionTS).tap()
+        waitFor(element("change-file-gone"), timeout: 10)
+        element("change-file-back").tap()
+        waitUntil({ !self.element("change-file-position").exists }, "Back left the file screen up")
+        element("changes-done").tap()
+        waitUntil({ !self.element("changes-sheet").exists }, "the sheet stayed up")
+        waitUntil({ self.pill.label.hasPrefix("2 files changed") }, "the pill kept its count: \(pill.label)")
+        XCTAssertEqual(pill.label, "2 files changed, 38 lines added. Opens the changes.")
+        XCTAssertEqual(pill.frame.minY, before.pill.minY, accuracy: 0.5, "the pill moved")
+        XCTAssertEqual(pill.frame.height, before.pill.height, accuracy: 0.5, "the pill's row changed height")
+        XCTAssertEqual(app.collectionViews["conversation-list"].frame.height, before.list.height, accuracy: 0.5,
+                       "the conversation was pushed")
+        shot("95f-changes-pill-count-changed")
     }
 }

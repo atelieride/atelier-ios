@@ -6,9 +6,10 @@ import Foundation
 /// - the "Refactor the sidebar" session (s-refactor, in the sidebar-v2 worktree) changed three files: a text file
 ///   edited (`src/auth/session.ts`), a new one (`src/auth/refresh.ts`) and an image (`assets/logo.png`, binary);
 /// - "Snapshot tests for rows" (s-tests, in the Review activity) rebuilt `dist/bundle.min.js`, one huge line;
+/// - "Docs pass" (s-docs, in To review) wrote `docs/guide.md`;
 /// - `README.md` was edited by hand: no session is named on it.
 ///
-/// So This session lists 3 files and Whole project 5. `Session.changes` and `Project.changes` add up the same rows.
+/// So This session lists 3 files and Whole project 6. `Session.changes` and `Project.changes` add up the same rows.
 enum FakeChanges {
     static let project = "p-aurora"
 
@@ -18,11 +19,13 @@ enum FakeChanges {
 
     static let refactor = ChangeAuthor(id: "s-refactor", color: "#A78BFA", title: "Refactor the sidebar")
     static let tests = ChangeAuthor(id: "s-tests", color: "#5EEAD4", title: "Snapshot tests for rows")
+    static let docs = ChangeAuthor(id: "s-docs", color: "#F472B6", title: "Docs pass")
 
     static let sessionTS = "k_auth_session_ts_aaaa"
     static let refreshTS = "k_auth_refresh_ts_bbbb"
     static let logoPNG = "k_assets_logo_png_cccc"
     static let bundleJS = "k_dist_bundle_min_js_d"
+    static let guideMD = "k_docs_guide_md_ffffff"
     static let readme = "k_readme_md_eeeeeeeeee"
 
     /// Those with authors first, then the hand edit, each group by repository then path, as the computer sends them.
@@ -34,6 +37,7 @@ enum FakeChanges {
                     removed: 6, by: [refactor]),
         ChangedFile(key: bundleJS, repo: main.id, path: "dist/bundle.min.js", kind: .modified, added: 1, removed: 1,
                     by: [tests]),
+        ChangedFile(key: guideMD, repo: main.id, path: "docs/guide.md", kind: .added, added: 9, removed: 0, by: [docs]),
         ChangedFile(key: readme, repo: main.id, path: "README.md", kind: .modified, added: 3, removed: 1),
     ]
 
@@ -43,10 +47,7 @@ enum FakeChanges {
     }
 
     /// What each session's `changes` say, and the project's.
-    static func sessionCounts(_ id: String) -> ChangeCounts? {
-        // "Docs pass" (s-docs, in To review) edited README.md; the computer names it there only as a candidate, so
-        // the file list carries no author for it.
-        if id == "s-docs" { return counts(files.filter { $0.key == readme }) }
+    static func sessionCounts(_ id: String, in files: [ChangedFile] = FakeChanges.files) -> ChangeCounts? {
         let named = files.filter { $0.by.contains { $0.id == id } }
         return named.isEmpty ? nil : counts(named)
     }
@@ -103,6 +104,19 @@ enum FakeChanges {
                 "+  const body = (await response.json()) as { value: string; expiresIn: number }",
                 "+  return { ...token, value: body.value, expiresAt: Date.now() + body.expiresIn * 1000 }",
                 "+}",
+            ]],
+        ],
+        guideMD: [
+            ["old": 0, "new": 1, "lines": [
+                "+# Working on the sidebar",
+                "+",
+                "+The sidebar lives in `src/sidebar/`.",
+                "+",
+                "+## Run it",
+                "+",
+                "+`npm start` serves the app on http://localhost:5173.",
+                "+",
+                "+## Test it",
             ]],
         ],
         readme: [
@@ -190,6 +204,7 @@ extension FakeHost {
         // Committed between the list and the tap.
         if let key, key == options.changesGone {
             changesGoneRefused = true
+            recountChanges(without: [key])
             return refuse(rid, "not-found", "That file is no longer changed.", link)
         }
         guard project == FakeChanges.project, let key,

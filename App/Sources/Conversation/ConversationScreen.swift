@@ -289,7 +289,9 @@ struct ConversationScreen: View {
         .animation(reduceMotion ? nil : Aurora.medium, value: stream.missingPrompts)
         .animation(reduceMotion ? nil : Aurora.medium, value: dialog.card)
         .animation(reduceMotion ? nil : Aurora.medium, value: dialog.field)
-        .animation(reduceMotion ? nil : Aurora.medium, value: showsBackground || showsChanges)
+        .animation(reduceMotion ? nil : Aurora.medium, value: showsBackground)
+        // The row is taller with the pill: it grows with it when the chips were there already.
+        .animation(reduceMotion ? nil : Aurora.medium, value: showsChanges)
     }
 
     /// The background pill shows while the computer, reachable, lists background work or a wake-up for the session:
@@ -298,7 +300,9 @@ struct ConversationScreen: View {
 
     /// The files pill shows while the computer, reachable, counts changed files for the session (an older Atelier sends
     /// none): offline its counts could be stale.
-    private var showsChanges: Bool { online && listed && session.claude && session.changes != nil }
+    private var showsChanges: Bool {
+        online && listed && session.claude && (session.changes?.files ?? 0) > 0
+    }
 
     /// A card at the bottom takes at most 60 % of the screen.
     private var cardLimit: CGFloat { screenHeight > 0 ? screenHeight * 0.6 : .infinity }

@@ -399,6 +399,17 @@ public final class FakeHost {
         links.compactMap(\.link).filter { $0.following.contains(id) }
     }
 
+    /// A file committed: the counts in `state` follow, as the computer's do, and the phone is told.
+    func recountChanges(without gone: Set<String>) {
+        guard options.changes else { return }
+        let left = FakeChanges.files.filter { !gone.contains($0.key) }
+        for index in sessions.indices { sessions[index].changes = FakeChanges.sessionCounts(sessions[index].id, in: left) }
+        for index in projects.indices where projects[index].changes != nil && projects[index].id == FakeChanges.project {
+            projects[index].changes = FakeChanges.counts(left)
+        }
+        broadcastState()
+    }
+
     private func broadcastState() {
         broadcast(stateJSON)
     }
