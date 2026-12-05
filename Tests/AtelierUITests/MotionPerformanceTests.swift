@@ -9,7 +9,8 @@ import XCTest
 /// there. `ATELIER_PERF_SIGNPOSTS` names the moments that build signs, comma-separated, or `none` (all of them when
 /// unset); a moment it doesn't sign is skipped, except entering a session, which every build also measures through the
 /// system's navigation transition (the push), so the two compare. The list's scroll at rest, what every row costs
-/// once nothing animates, is measured through the system's scroll signposts in every build.
+/// once nothing animates, is measured through the system's scroll signposts in every build, and so is the
+/// conversation's, over its richest entries.
 @MainActor
 final class MotionPerformanceTests: XCTestCase {
     private var app: XCUIApplication!
@@ -160,6 +161,32 @@ final class MotionPerformanceTests: XCTestCase {
         }
     }
 
+    /// s-refactor's conversation scrolled at rest, dragged then gliding, from its start (the overview's table, the
+    /// rich reply where the fake host has it, the plan, the diff) toward newer entries and back, each run from the
+    /// start: what the conversation's rows cost. The app's CPU use is recorded too, the one cost a simulator reports.
+    func testConversationScrollHitches() {
+        launch(oldAtelier: false, extra: ["-FakeHostRichReply", "YES", "-SteadyCaret", "YES"])
+        waitFor(element("session-s-polish"))
+        scrollTo("session-s-refactor").tap()
+        let list = app.collectionViews["conversation-list"]
+        waitFor(list)
+        waitFor(element("entry-160"))
+        toTheConversationsStart()
+        measure(metrics: [XCTOSSignpostMetric.scrollDraggingMetric, XCTOSSignpostMetric.scrollDecelerationMetric,
+                          XCTCPUMetric(application: app)],
+                options: fiveRuns) {
+            startMeasuring()
+            flick(list, older: false)
+            RunLoop.current.run(until: Date().addingTimeInterval(2))
+            flick(list, older: true)
+            RunLoop.current.run(until: Date().addingTimeInterval(2))
+            stopMeasuring()
+            // Back to the start, unmeasured: the two flicks needn't cancel out.
+            tapStatusBar()
+            RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        }
+    }
+
     func testSelectorHitches() throws {
         try requireSignpost("selector")
         launch()
@@ -224,14 +251,41 @@ final class MotionPerformanceTests: XCTestCase {
     // MARK: Driving the app
 
     /// The fake host, paired, silent; the launch animation only when asked; the moments' probes in sight. Claude
-    /// sessions open as their terminal (an Atelier older than conversations): entering a session is the terminal's
-    /// moment, measured against main's.
-    private func launch(animation: Bool = false, extra: [String] = []) {
+    /// sessions open as their terminal (an Atelier older than conversations) unless `oldAtelier` is false: entering a
+    /// session is the terminal's moment, measured against main's.
+    private func launch(animation: Bool = false, oldAtelier: Bool = true, extra: [String] = []) {
         app = XCUIApplication()
         app.launchArguments = ["-UseFakeHost", "YES", "-FakeHostFast", "YES", "-FakeHostPaired", "YES",
                                "-DisableNotifications", "YES", "-LaunchAnimation", animation ? "YES" : "NO",
-                               "-ExposeMotion", "YES", "-FakeHostOldAtelier", "YES"] + extra
+                               "-ExposeMotion", "YES"] + (oldAtelier ? ["-FakeHostOldAtelier", "YES"] : []) + extra
         app.launch()
+    }
+
+    /// The status bar's tap: the conversation goes to the top of the entries it has.
+    private func tapStatusBar() {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0)).withOffset(CGVector(dx: 0, dy: 25)).tap()
+    }
+
+    /// The conversation at its first entry, every page loaded: each status bar tap goes to the top of the entries
+    /// loaded, and the next older page comes in.
+    private func toTheConversationsStart() {
+        let first = element("entry-1")
+        for _ in 0..<12 where !first.exists {
+            tapStatusBar()
+            RunLoop.current.run(until: Date().addingTimeInterval(2))
+        }
+        waitFor(first)
+        tapStatusBar()
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+    }
+
+    /// A fast flick on the conversation, from below the navigation bar it runs under (a swipe can start on the bar,
+    /// which takes the touch): `older`, toward its start.
+    private func flick(_ list: XCUIElement, older: Bool) {
+        let (from, to): (CGFloat, CGFloat) = older ? (0.35, 0.9) : (0.9, 0.35)
+        list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: from))
+            .press(forDuration: 0.01, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: to)),
+                   withVelocity: .fast, thenHoldForDuration: 0)
     }
 
     /// The list, with the fake host's state script on.
