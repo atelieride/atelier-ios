@@ -90,6 +90,9 @@ public final class FakeHost {
         /// conversation draws, in one entry (a UI test selects and copies text from it). The transcript keeps its
         /// length: the middle's filler is one step shorter.
         public var richReply = false
+        /// s-flaky's conversation ends with one more reply: a code block of 40 lines, which the conversation folds at
+        /// 30 (a UI test shows the rest and selects it).
+        public var longCode = false
         /// The name of a Darwin notification: once s-refactor's conversation is followed, posting it replaces that
         /// conversation with another, as `/clear` on the computer does. A UI test posts it once its reader is in place.
         public var startOverSignal: String?
@@ -306,7 +309,8 @@ public final class FakeHost {
             chats[session.id] = FakeChat(
                 key: "c-\(session.id)",
                 entries: refactor
-                    ? FakeConversation.refactor(now: now, richReply: options.richReply) : FakeConversation.short(for: session, now: now),
+                    ? FakeConversation.refactor(now: now, richReply: options.richReply)
+                    : FakeConversation.short(for: session, now: now, longCode: options.longCode),
                 dialog: dialog, readTarget: FakeConversation.readTarget(project: session.project))
         }
         if let signal = options.awaySignal { listenAway(signal) }

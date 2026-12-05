@@ -14,9 +14,9 @@ final class SelectionUITests: AtelierUITestCase {
     private static let sizes = ["UICTContentSizeCategoryXS", "UICTContentSizeCategoryAccessibilityL"]
 
     /// s-refactor's conversation with the rich reply (entry 5, after the overview, entry 4), in `style` (nil: the
-    /// default, Conversation) and at text size `size` (nil: the default).
-    func openRichConversation(style: String?, size: String?) {
-        var extra = ["-FakeHostRichReply", "YES", "-SteadyCaret", "YES", "-FakePasteboard", "YES"]
+    /// default, Conversation) and at text size `size` (nil: the default); `more` adds launch arguments.
+    func openRichConversation(style: String?, size: String?, more: [String] = []) {
+        var extra = ["-FakeHostRichReply", "YES", "-SteadyCaret", "YES", "-FakePasteboard", "YES"] + more
         if let style { extra += ["-ClaudeSessionStyle", style] }
         if let size { extra += ["-UIPreferredContentSizeCategoryName", size] }
         openSessions(extra: extra)
@@ -220,49 +220,124 @@ final class SelectionUITests: AtelierUITestCase {
         XCTAssertFalse(text.contains("selectedRange"), "the selection ran into the code block: \(text)")
     }
 
-    /// Copy Message copies the whole reply as Claude wrote it, in Markdown.
+    /// Copy Message copies the whole reply as Claude wrote it, in Markdown, in both styles.
     func testCopyMessageCopiesTheMarkdown() {
-        openTheRichReply()
-        holdTheWordParagraph()
-        menuItem("Copy Message").tap()
-        waitUntil({ self.copied.hasPrefix("# Selection sample") }, "Copy Message put \"\(copied)\"")
-        XCTAssertTrue(copied.contains("`inline code`"), copied)
+        for style in Self.styles {
+            openTheRichReply(style: style)
+            holdTheWordParagraph()
+            menuItem("Copy Message").tap()
+            waitUntil({ self.copied.hasPrefix("# Selection sample") }, "Copy Message put \"\(copied)\"")
+            XCTAssertTrue(copied.contains("`inline code`"), copied)
+            app.terminate()
+        }
     }
 
-    /// A prompt's words select too, and Copy Message copies the prompt as it was typed.
+    /// Holding a word, then dragging the selection's end handle down onto the next paragraph, takes the words between
+    /// them, in both styles: the handles move over a reply's prose as over one text.
+    func testTheEndHandleDragsIntoTheNextParagraph() {
+        for style in Self.styles {
+            openTheRichReply(style: style)
+            holdTheWordParagraph()
+            // The end handle, at the end of "paragraph" (84 pt from the paragraph's start; 82.5 in the Terminal
+            // style), dragged down past the heading after the paragraph ("Lists") onto the list's second item, 25 pt
+            // into it: UIKit keeps the handle's end a line or two above the finger, on the heading or the first item.
+            let item = rich.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Second step")).firstMatch
+            waitFor(item)
+            let handle = paragraph.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 83, dy: 8))
+            let onto = item.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+                .withOffset(CGVector(dx: 25, dy: 0))
+            handle.press(forDuration: 0.3, thenDragTo: onto, withVelocity: .slow, thenHoldForDuration: 0.3)
+            waitUntil({ self.menuItem("Copy").exists }, "no edit menu after the handle's drag")
+            shot("selection-next-paragraph-\(style ?? "conversation")")
+            menuItem("Copy").tap()
+            waitUntil({ self.copied.hasPrefix("paragraph with bold") && self.copied.contains("width.\nL") },
+                      "the selection didn't reach the next paragraph: Copy put \"\(copied)\"")
+            app.terminate()
+        }
+    }
+
+    /// A prompt's words select too, in both styles, and Copy Message copies the prompt as it was typed.
     func testAPromptIsSelectable() {
-        openRichConversation(style: nil, size: nil)
-        waitFor(element("pasteboard-probe"))
-        bring("entry-149", absentIsOlder: true)
-        let prompt = element("entry-149")
-        XCTAssertEqual(prompt.label, "You: Explain the focus handling before you go on.")
-        // The bubble stands against the trailing edge of the row, as wide as its words: on its first line.
-        prompt.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0)).withOffset(CGVector(dx: 0, dy: 18))
-            .press(forDuration: 0.8)
-        waitUntil({ self.menuItem("Copy Message").exists }, "holding a prompt's word shows no Copy Message")
-        menuItem("Copy Message").tap()
-        waitUntil({ self.copied == "Explain the focus handling before you go on." }, "Copy Message put \"\(copied)\"")
+        for style in Self.styles {
+            openRichConversation(style: style, size: nil)
+            waitFor(element("pasteboard-probe"))
+            bring("entry-149", absentIsOlder: true)
+            let prompt = element("entry-149")
+            XCTAssertEqual(prompt.label, "You: Explain the focus handling before you go on.")
+            // On its first line: the bubble stands against the trailing edge of the row, as wide as its words; the
+            // Terminal style's line runs across the row after its ">".
+            prompt.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0)).withOffset(CGVector(dx: 0, dy: 18))
+                .press(forDuration: 0.8)
+            waitUntil({ self.menuItem("Copy Message").exists }, "holding a prompt's word shows no Copy Message")
+            menuItem("Copy Message").tap()
+            waitUntil({ self.copied == "Explain the focus handling before you go on." },
+                      "Copy Message put \"\(copied)\"")
+            app.terminate()
+        }
     }
 
-    /// A tap on a reply's text selects nothing and shows no menu, and the composer keeps the keyboard.
+    /// A tap on a reply's text selects nothing and shows no menu, and the composer keeps the keyboard, in both styles.
     func testATapOnTextSelectsNothing() {
-        openRichConversation(style: nil, size: nil)
-        // s-refactor waits on a permission: its card's "No, and tell Claude…" opens the composer.
-        let amend = element("dialog-amend")
-        waitFor(amend, timeout: 10)
-        for _ in 0..<10 where !amend.isHittable { drag(older: false) }
-        amend.tap()
-        waitFor(element("composer-field"))
-        waitUntil({ self.app.keyboards.count > 0 }, "the keyboard didn't come")
-        goToTheStart()
-        bring("entry-5")
-        waitFor(paragraph)
-        XCTAssertEqual(app.keyboards.count, 1, "the keyboard went before the tap")
-        wordParagraph.tap()
-        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
-        XCTAssertFalse(menuItem("Copy").exists, "a tap showed the edit menu")
-        XCTAssertFalse(menuItem("Copy Message").exists, "a tap showed the edit menu")
-        XCTAssertEqual(app.keyboards.count, 1, "the tap took the keyboard away from the composer")
+        for style in Self.styles {
+            openRichConversation(style: style, size: nil)
+            // s-refactor waits on a permission: its card's "No, and tell Claude…" opens the composer.
+            let amend = element("dialog-amend")
+            waitFor(amend, timeout: 10)
+            for _ in 0..<10 where !amend.isHittable { drag(older: false) }
+            amend.tap()
+            waitFor(element("composer-field"))
+            waitUntil({ self.app.keyboards.count > 0 }, "the keyboard didn't come")
+            goToTheStart()
+            bring("entry-5")
+            waitFor(paragraph)
+            XCTAssertEqual(app.keyboards.count, 1, "the keyboard went before the tap")
+            wordParagraph.tap()
+            RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+            XCTAssertFalse(menuItem("Copy").exists, "a tap showed the edit menu")
+            XCTAssertFalse(menuItem("Copy Message").exists, "a tap showed the edit menu")
+            XCTAssertEqual(app.keyboards.count, 1, "the tap took the keyboard away from the composer")
+            app.terminate()
+        }
+    }
+
+    /// A tap on a link in a reply's text opens it, in both styles, as before the text could be selected: the app's
+    /// stand-in for the browser (`-FakeOpenURL YES`) gets its address, and nothing is selected.
+    func testATapOnALinkOpensIt() {
+        for style in Self.styles {
+            openRichConversation(style: style, size: nil, more: ["-FakeOpenURL", "YES"])
+            let opened = element("opened-link-probe")
+            waitFor(opened)
+            goToTheStart()
+            bring("entry-5")
+            let link = rich.links["link"]
+            waitFor(link)
+            XCTAssertEqual(opened.label, "", "a link was open before the tap")
+            link.tap()
+            waitUntil({ opened.label == "https://example.org" }, "the tap opened no link: \"\(opened.label)\"")
+            XCTAssertFalse(menuItem("Copy").exists, "the tap on the link selected")
+            app.terminate()
+        }
+    }
+
+    /// Holding a task's box selects as holding words does, in both styles: the text's edit menu, with Copy and Copy
+    /// Message, never an image's (Copy Image, Save to Camera Roll), whose Copy would put a picture on the real
+    /// pasteboard and whose Save would ask for the photo library.
+    func testHoldingATaskBoxSelects() {
+        for style in Self.styles {
+            openTheRichReply(style: style)
+            let box = rich.images["Checked"]
+            waitFor(box)
+            hold(box, at: CGVector(dx: box.frame.width / 2, dy: box.frame.height / 2), "the done task's box")
+            shot("selection-task-box-\(style ?? "conversation")")
+            XCTAssertTrue(menuItem("Copy").exists, "holding the box shows no Copy")
+            for item in ["Copy Image", "Save to Camera Roll", "Save to Photos", "Save Image"] {
+                XCTAssertFalse(menuItem(item).exists, "holding the box offers \(item)")
+            }
+            menuItem("Copy").tap()
+            waitUntil({ !self.copied.isEmpty }, "Copy put nothing")
+            XCTAssertFalse(copied.contains("\u{FFFC}"), "Copy put an image's placeholder: \"\(copied)\"")
+            app.terminate()
+        }
     }
 
     /// The middle colour of `rect` on screen, channel by channel: the box behind a word rather than the word's letters.
@@ -303,47 +378,78 @@ final class SelectionUITests: AtelierUITestCase {
         waitUntil({ self.copied == "paragraph" }, "Copy put \"\(copied)\"")
     }
 
-    /// Holding a task's box selects as holding words does, in both styles: the text's edit menu, with Copy and Copy
-    /// Message, never an image's (Copy Image, Save to Camera Roll), whose Copy would put a picture on the real
-    /// pasteboard and whose Save would ask for the photo library.
-    func testHoldingATaskBoxSelects() {
-        for style in Self.styles {
-            openTheRichReply(style: style)
-            let box = rich.images["Checked"]
-            waitFor(box)
-            hold(box, at: CGVector(dx: box.frame.width / 2, dy: box.frame.height / 2), "the done task's box")
-            shot("selection-task-box-\(style ?? "conversation")")
-            XCTAssertTrue(menuItem("Copy").exists, "holding the box shows no Copy")
-            for item in ["Copy Image", "Save to Camera Roll", "Save to Photos", "Save Image"] {
-                XCTAssertFalse(menuItem(item).exists, "holding the box offers \(item)")
-            }
-            menuItem("Copy").tap()
-            waitUntil({ !self.copied.isEmpty }, "Copy put nothing")
-            XCTAssertFalse(copied.contains("\u{FFFC}"), "Copy put an image's placeholder: \"\(copied)\"")
-            app.terminate()
-        }
-    }
-
     // MARK: Code, tables and quotes
 
     /// The rich reply's Swift line, on its own in its code block.
     private static let swiftLine = "let selection = text.selectedRange // a line long enough to scroll sideways inside "
         + "its block on any iPhone width"
 
-    /// A code block's words select on their own: holding one, then Select All, takes its whole line, and nothing of
-    /// the prose around the block.
+    /// A code block's words select on their own, in both styles: holding one, then Select All, takes its whole line as
+    /// written (without the Terminal style's two columns before it), and nothing of the prose around the block.
     func testACodeBlockIsSelectable() {
-        openTheRichReply()
-        bring("entry-5-code-0")
-        let code = element("entry-5-code-0")
-        // "selection", the second word: 12 pt of padding, then four columns of 7.8 pt ("let "); 10 pt down to the line.
-        code.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 74, dy: 18)).press(forDuration: 0.8)
-        waitUntil({ self.menuItem("Copy").exists }, "holding a word of code shows no edit menu")
-        menuItem("Select All").tap()
-        waitUntil({ self.menuItem("Copy").exists }, "no edit menu over the whole block")
-        shot("selection-code")
-        menuItem("Copy").tap()
-        waitUntil({ self.copied == Self.swiftLine }, "Select All, Copy put \"\(copied)\"")
+        for style in Self.styles {
+            openTheRichReply(style: style)
+            bring("entry-5-code-0")
+            let code = element("entry-5-code-0")
+            // "selection", the second word. Conversation: 12 pt of padding, then four columns of 7.8 pt ("let "), 10 pt
+            // down to the line. Terminal: two columns in and four more, of 7.5 pt, no padding.
+            let word = style == nil ? CGVector(dx: 74, dy: 18) : CGVector(dx: 78, dy: 8)
+            code.coordinate(withNormalizedOffset: .zero).withOffset(word).press(forDuration: 0.8)
+            waitUntil({ self.menuItem("Copy").exists }, "holding a word of code shows no edit menu")
+            menuItem("Select All").tap()
+            waitUntil({ self.menuItem("Copy").exists }, "no edit menu over the whole block")
+            shot("selection-code-\(style ?? "conversation")")
+            menuItem("Copy").tap()
+            waitUntil({ self.copied == Self.swiftLine }, "Select All, Copy put \"\(copied)\"")
+            app.terminate()
+        }
+    }
+
+    /// The lines of s-flaky's last reply's code block (`-FakeHostLongCode YES`): a test file of 40.
+    private static let longCode = ["import { describe, expect, it } from \"vitest\";",
+                                   "import { backoff } from \"../src/backoff\";", "", "describe(\"backoff\", () => {"]
+        + (1...35).map { n in
+            "  it(\"caps attempt \(n) at 30 s\", () => expect(backoff(\(n))).toBeLessThanOrEqual(30_000));"
+        }
+        + ["});"]
+
+    /// A code block longer than 30 lines shows the first 30 and "Show all 40 lines", in both styles: the tap shows the
+    /// rest in place, and Select All then takes all 40 lines, as written.
+    func testShowAllLinesShowsTheRestAndSelectsIt() {
+        for style in Self.styles {
+            var extra = ["-FakeHostLongCode", "YES", "-SteadyCaret", "YES", "-FakePasteboard", "YES"]
+            if let style { extra += ["-ClaudeSessionStyle", style] }
+            openSessions(extra: extra)
+            scrollTo("session-s-flaky").tap()
+            waitFor(conversationList, timeout: 10)
+            waitFor(element("pasteboard-probe"))
+            let id = "entry-48-code-0"
+            let more = element("\(id)-more")
+            waitFor(more, timeout: 10)
+            bring("\(id)-more", end: true)
+            XCTAssertTrue(more.label.contains("Show all 40 lines"), more.label)
+            let code = element(id)
+            let lines = code.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "describe(")).firstMatch
+            waitFor(lines)
+            XCTAssertTrue(lines.label.contains("caps attempt 26 "), "the first 30 lines aren't shown: \(lines.label)")
+            XCTAssertFalse(lines.label.contains("caps attempt 27 "), "more than 30 lines are shown: \(lines.label)")
+            let folded = code.frame.height
+            more.tap()
+            waitUntil({ lines.label.contains("caps attempt 35 ") }, "the hidden lines didn't come: \(lines.label)")
+            waitUntil({ code.frame.height > folded + 150 },
+                      "the block didn't grow: \(code.frame.height), \(folded) folded")
+            bring(id)
+            // "import", the first line's first word: 12 pt of padding and 10 pt down to the line in the Conversation
+            // style, two columns in (7.5 pt each) in the Terminal style.
+            let word = style == nil ? CGVector(dx: 35, dy: 18) : CGVector(dx: 37, dy: 8)
+            hold(code, at: word, "a word of the code")
+            menuItem("Select All").tap()
+            waitUntil({ self.menuItem("Copy").exists }, "no edit menu over the whole block")
+            menuItem("Copy").tap()
+            waitUntil({ self.copied.components(separatedBy: "\n") == Self.longCode },
+                      "Select All, Copy put \(copied.components(separatedBy: "\n").count) lines: \"\(copied)\"")
+            app.terminate()
+        }
     }
 
     /// A selection's end handle drags along a code line as in prose: the block doesn't take the drag to scroll
@@ -485,6 +591,27 @@ final class SelectionUITests: AtelierUITestCase {
             hold(command, at: CGVector(dx: 10, dy: 8), "a word of the card's command")
             menuItem("Copy").tap()
             waitUntil({ self.copied == "npm" }, "Copy put \"\(copied)\"")
+            app.terminate()
+        }
+    }
+
+    /// An agent's report selects, in both styles, and Copy Message copies the report as the agent wrote it.
+    func testAnAgentsReportOffersCopyMessage() {
+        for style in Self.styles {
+            openTheRichReply(style: style)
+            // The agent after the rich reply, the question, the answer, the plan and the task list.
+            bring("entry-10")
+            element("entry-10").tap()
+            waitFor(element("entry-10-detail"))
+            bring("entry-10-detail")
+            let report = element("entry-10-detail").staticTexts
+                .matching(NSPredicate(format: "label BEGINSWITH %@", "Three handlers")).firstMatch
+            waitFor(report)
+            hold(report, at: CGVector(dx: 20, dy: 8), "a word of the agent's report")
+            menuItem("Copy Message").tap()
+            waitUntil({ self.copied.hasPrefix("Three handlers, all in `Sidebar.tsx`:\n") },
+                      "Copy Message put \"\(copied)\"")
+            XCTAssertTrue(copied.hasSuffix("Nothing outside the sidebar listens to these keys."), copied)
             app.terminate()
         }
     }

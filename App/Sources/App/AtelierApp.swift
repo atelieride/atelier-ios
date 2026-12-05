@@ -36,6 +36,7 @@ struct AtelierApp: App {
         }
         #if DEBUG
         Pasteboard.fake = options.fakePasteboard
+        OpenedLinks.standsIn = options.fakeOpenURL
         // The gallery draws without a model: it wears the fake "Mac"'s theme itself.
         if options.widgetGallery, let theme = options.fakeHostTheme {
             LiveLook.shared.wear(FakeHost.look(theme: theme, terminalColors: .theme))
@@ -164,8 +165,8 @@ struct AtelierApp: App {
         }
     }
 
-    /// What the fake host received (`-FakeHostProbe YES`) and what the stand-in pasteboard holds
-    /// (`-FakePasteboard YES`), for a UI test to read (Debug only).
+    /// What the fake host received (`-FakeHostProbe YES`), what the stand-in pasteboard holds (`-FakePasteboard YES`)
+    /// and the last link opened (`-FakeOpenURL YES`), for a UI test to read (Debug only).
     @ViewBuilder
     private var probe: some View {
         #if DEBUG
@@ -174,6 +175,9 @@ struct AtelierApp: App {
         }
         if options.fakePasteboard {
             PasteboardProbe()
+        }
+        if options.fakeOpenURL {
+            OpenedLinkProbe()
         }
         // The alternate icon on the Home Screen, for the icon's UI tests (`-AppIconFollows YES`): one point in the
         // corner, so it never takes a tap.

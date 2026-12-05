@@ -57,7 +57,12 @@ struct SelectableTextHost: UIViewRepresentable {
     }
 
     func updateUIView(_ box: SelectableTextBox, context: Context) {
+        #if DEBUG
+        // With `-FakeOpenURL YES`, links open into the app's stand-in, never the browser: a UI test stays in the app.
+        context.coordinator.openURL = OpenedLinks.standsIn ? OpenedLinks.action : context.environment.openURL
+        #else
         context.coordinator.openURL = context.environment.openURL
+        #endif
         context.coordinator.messageText = context.environment.messageText
         box.textView.wraps = wraps
         box.textView.show(text)

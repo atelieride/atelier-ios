@@ -58,6 +58,9 @@ import UIKit
 ///   -FakePasteboard YES         Copy and Copy Message in the conversation go to a stand-in in the app instead of the
 ///                               system pasteboard (UI tests never touch the real one), shown as the label of
 ///                               `pasteboard-probe` (a nearly transparent point over the app)
+///   -FakeOpenURL YES            links tapped in the conversation's text open into a stand-in in the app instead of
+///                               the browser (a UI test stays in the app), the last one shown as the label of
+///                               `opened-link-probe` (a nearly transparent point over the app)
 ///   -FakeHostProbe YES          what the fake host received, by message type, as the label of `fake-host-probe`
 ///                               (a nearly transparent point over the app)
 ///   -FakeHostClaudeLag <ms>     how long the fake Claude works on a prompt, in milliseconds, instead of 900
@@ -66,6 +69,8 @@ import UIKit
 ///                               reply), so a UI test holds each phase while it looks at it
 ///   -FakeHostRichReply YES      with the fake host: s-refactor's conversation gets one more reply after its overview
 ///                               (entry 5) with every Markdown construct the conversation draws
+///   -FakeHostLongCode YES       with the fake host: s-flaky's conversation ends with one more reply (entry 48), a code
+///                               block of 40 lines that the conversation folds at 30
 ///   -FakeHostDropOnOlderPage YES   the network drops while the first older page of a conversation is on its way;
 ///                               the app connects again by itself
 ///   -FakeHostStartOverSignal <name>   once s-refactor's conversation is followed, posting the Darwin notification
@@ -168,11 +173,14 @@ struct LaunchOptions {
     var fakePhotoPicks: Int?
     /// Copies go to the in-app stand-in pasteboard (`Pasteboard.fake`).
     var fakePasteboard = false
+    /// Links in the conversation's text open into the in-app stand-in (`OpenedLinks`).
+    var fakeOpenURL = false
     var fakeHostProbe = false
     var fakeHostClaudeLag: Duration?
     var fakeHostPromptSignal: String?
     var fakeHostDropOnOlderPage = false
     var fakeHostRichReply = false
+    var fakeHostLongCode = false
     var fakeHostStartOverSignal: String?
     var fakeHostOlderPageSignal: String?
     var fakeHostQuestionGap: Duration?
@@ -271,6 +279,7 @@ struct LaunchOptions {
         options.fakeClipboardImages = defaults.string(forKey: "FakeClipboardImages").flatMap(Int.init)
         options.fakePhotoPicks = defaults.string(forKey: "FakePhotoPicks").flatMap(Int.init)
         options.fakePasteboard = defaults.bool(forKey: "FakePasteboard")
+        options.fakeOpenURL = defaults.bool(forKey: "FakeOpenURL")
         options.fakeHostProbe = defaults.bool(forKey: "FakeHostProbe")
         if let milliseconds = defaults.string(forKey: "FakeHostClaudeLag").flatMap(Double.init) {
             options.fakeHostClaudeLag = .milliseconds(milliseconds)
@@ -281,6 +290,7 @@ struct LaunchOptions {
         options.fakeHostPromptSignal = defaults.string(forKey: "FakeHostPromptSignal")
         options.fakeHostDropOnOlderPage = defaults.bool(forKey: "FakeHostDropOnOlderPage")
         options.fakeHostRichReply = defaults.bool(forKey: "FakeHostRichReply")
+        options.fakeHostLongCode = defaults.bool(forKey: "FakeHostLongCode")
         options.fakeHostStartOverSignal = defaults.string(forKey: "FakeHostStartOverSignal")
         options.fakeHostOlderPageSignal = defaults.string(forKey: "FakeHostOlderPageSignal")
         options.claudeSessionStyle = defaults.string(forKey: "ClaudeSessionStyle")
@@ -441,6 +451,7 @@ enum AppServices {
         hostOptions.promptSignal = options.fakeHostPromptSignal
         hostOptions.dropOnOlderPage = options.fakeHostDropOnOlderPage
         hostOptions.richReply = options.fakeHostRichReply
+        hostOptions.longCode = options.fakeHostLongCode
         hostOptions.startOverSignal = options.fakeHostStartOverSignal
         hostOptions.olderPageSignal = options.fakeHostOlderPageSignal
         if let gap = options.fakeHostQuestionGap { hostOptions.questionGap = gap }
