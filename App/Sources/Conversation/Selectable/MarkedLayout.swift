@@ -13,6 +13,10 @@ extension NSAttributedString.Key {
     /// text's frame is, so the paragraphs after it stand where the stacked texts stood (`TextMeasure`), and it is drawn
     /// with its first baseline on the nearest pixel, as a text is (`MarkedLayoutFragment`).
     static let atelierPixelBlock = NSAttributedString.Key("atelierPixelBlock")
+    /// How much higher a paragraph's text is drawn (a `CGFloat`, in points) than TextKit puts it: a line made taller
+    /// than its text (`minimumLineHeight`) has the room above its text, and this centres it. Its line stays where it
+    /// is (washes, selection).
+    static let atelierTextRaise = NSAttributedString.Key("atelierTextRaise")
 }
 
 /// Hands out a `MarkedLayoutFragment` for the paragraphs that carry a mark or are pixel blocks, and TextKit's own
@@ -47,7 +51,8 @@ final class MarkedLayoutFragment: NSTextLayoutFragment {
         var marked = false
         text.enumerateAttributes(in: NSRange(location: 0, length: text.length)) { attributes, _, stop in
             if attributes[.atelierInlineCode] != nil || attributes[.atelierLineWash] != nil
-                || attributes[.atelierRule] != nil || attributes[.atelierPixelBlock] != nil {
+                || attributes[.atelierRule] != nil || attributes[.atelierPixelBlock] != nil
+                || attributes[.atelierTextRaise] != nil {
                 marked = true
                 stop.pointee = true
             }
@@ -63,7 +68,8 @@ final class MarkedLayoutFragment: NSTextLayoutFragment {
     }
 
     override func draw(at point: CGPoint, in context: CGContext) {
-        let shift = baselineShift(at: point, in: context)
+        let text = CGPoint(x: point.x, y: point.y - raise)
+        let shift = baselineShift(at: text, in: context)
         for mark in marks() {
             let rect = mark.rect.offsetBy(dx: point.x, dy: point.y)
             context.setFillColor(mark.color.cgColor)
@@ -75,7 +81,14 @@ final class MarkedLayoutFragment: NSTextLayoutFragment {
                 context.fill(rect)
             }
         }
-        super.draw(at: CGPoint(x: point.x, y: point.y + shift), in: context)
+        super.draw(at: CGPoint(x: text.x, y: text.y + shift), in: context)
+    }
+
+    /// How much higher its text is drawn than TextKit puts it (`atelierTextRaise`).
+    private var raise: CGFloat {
+        guard let paragraph = (textElement as? NSTextParagraph)?.attributedString, paragraph.length > 0,
+              let raise = paragraph.attribute(.atelierTextRaise, at: 0, effectiveRange: nil) as? CGFloat else { return 0 }
+        return raise
     }
 
     /// How far a pixel block's text moves for its first baseline to stand on the nearest pixel of `context`, in its
@@ -107,12 +120,13 @@ final class MarkedLayoutFragment: NSTextLayoutFragment {
     /// fragment's view stands on the container's pixel grid).
     func codeBoxes(scale: CGFloat) -> [CGRect] {
         let origin = drawnOrigin(scale: scale)
+        let top = origin.y - raise
         let shift = firstBaselineToSnap.map { first in
-            let baseline = origin.y + first
+            let baseline = top + first
             return (baseline * scale).rounded() / scale - baseline
         } ?? 0
         return textLineFragments.flatMap { codeBoxes(on: $0) }
-            .map { $0.offsetBy(dx: origin.x, dy: origin.y + shift) }
+            .map { $0.offsetBy(dx: origin.x, dy: top + shift) }
     }
 
     /// Where UIKit draws the fragment, in the text container's coordinates: it puts the fragment's view on the pixel

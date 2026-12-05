@@ -21,7 +21,7 @@ struct TerminalDialogCard: View {
         CardBody(placement: placement) {
             VStack(alignment: .leading, spacing: 2) {
                 titleRow(armed: armed)
-                if !armed { request }
+                if !armed { request.environment(\.messageText, content.request.copied) }
                 if let problem = dialog.problem {
                     DialogProblem(message: SessionsView.answerError(problem), mono: true)
                         .padding(.horizontal, 10)
@@ -109,7 +109,8 @@ struct TerminalDialogCard: View {
     // MARK: The request
 
     /// What the entry gives (the command, the diff, the plan, the question), drawn once, with the dialog's rows the card
-    /// still needs around it (`CardContent.terminalRows`), the question last.
+    /// still needs around it (`CardContent.terminalRows`), the question last. Its words select (the command, the diff,
+    /// the plan, the question), and Copy Message copies it whole (`CardContent.Request.copied`).
     @ViewBuilder
     private var request: some View {
         let shown = content.terminalRows(screen.rows)
@@ -117,7 +118,12 @@ struct TerminalDialogCard: View {
         case .command(let command):
             // As Claude Code draws it: the command and what it is for between dashed rules.
             DashedRule()
-            row(command, tone: Aurora.text, indent: 26)
+            PlainText(text: command, font: { AuroraFont.monoFont(12.5, traits: $0) }, color: Aurora.text,
+                      lineSpacing: TerminalText.lineSpacing)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, 26)
+                .padding(.trailing, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
             ForEach(Array(shown.about.enumerated()), id: \.offset) { _, line in
                 row(line.trimmingCharacters(in: .whitespaces), tone: Aurora.text3, indent: 26)
             }
@@ -136,9 +142,8 @@ struct TerminalDialogCard: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
         case .question(_, let text, _, _):
-            Text(verbatim: text)
-                .font(TerminalText.bold)
-                .foregroundStyle(Aurora.text)
+            PlainText(text: text, font: { AuroraFont.monoFont(12.5, .bold, traits: $0) }, color: Aurora.text,
+                      lineSpacing: TerminalText.lineSpacing)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)

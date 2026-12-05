@@ -186,7 +186,7 @@ enum StyledText {
     }()
 
     /// The text kept under `key`, unless it was styled in a theme no longer worn: otherwise made by `make`, and kept.
-    private static func kept(_ key: String, make: () -> NSAttributedString) -> NSAttributedString {
+    static func kept(_ key: String, make: () -> NSAttributedString) -> NSAttributedString {
         let palette = LiveLook.shared.look.palette
         if let hit = textCache.object(forKey: key as NSString), hit.palette == palette { return hit.text }
         let text = make()

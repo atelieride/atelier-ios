@@ -380,5 +380,126 @@ final class SelectionUITests: AtelierUITestCase {
         waitUntil({ self.copied == "A quote with bold inside." }, "Select All, Copy put \"\(copied)\"")
     }
 
+    // MARK: Tool details, questions and the card
+
+    /// The two conversation styles: the default, Conversation, and Terminal.
+    private static let styles: [String?] = [nil, "terminal"]
+
+    /// Holds the point `offset` from `target`'s top-left corner until the edit menu shows, with Copy Message on it:
+    /// the selection's own menu, never another one (a Copy there could reach the real pasteboard).
+    private func hold(_ target: XCUIElement, at offset: CGVector, _ what: String, file: StaticString = #filePath,
+                      line: UInt = #line) {
+        target.coordinate(withNormalizedOffset: .zero).withOffset(offset).press(forDuration: 0.8)
+        waitUntil({ self.menuItem("Copy Message").exists }, "holding \(what) shows no selection menu", file: file,
+                  line: line)
+    }
+
+    /// An unfolded tool row's output selects: holding its first word, "PASS", in a test run's output, and Copy puts
+    /// that word, in both styles.
+    func testAnUnfoldedOutputIsSelectable() {
+        for style in Self.styles {
+            openRichConversation(style: style, size: nil)
+            waitFor(element("pasteboard-probe"))
+            bring("entry-146", absentIsOlder: true)
+            let row = element("entry-146")
+            XCTAssertTrue(row.label.hasPrefix("Bash npm test -- "), row.label)
+            row.tap()
+            waitFor(element("entry-146-detail"))
+            bring("entry-146-detail")
+            // "PASS", the output's first word.
+            let output = element("entry-146-detail").staticTexts.firstMatch
+            waitFor(output)
+            hold(output, at: CGVector(dx: 12, dy: 8), "a word of the output")
+            menuItem("Copy").tap()
+            waitUntil({ self.copied == "PASS" }, "Copy put \"\(copied)\"")
+            app.terminate()
+        }
+    }
+
+    /// An unfolded edit's diff selects as one text, in both styles: Select All and Copy take its lines as they show,
+    /// each with its sign; Copy Message copies the diff as it came.
+    func testADiffIsSelectable() {
+        for style in Self.styles {
+            openRichConversation(style: style, size: nil)
+            waitFor(element("pasteboard-probe"))
+            bring("entry-154", absentIsOlder: true)
+            element("entry-154").tap()
+            waitFor(element("entry-154-detail"))
+            bring("entry-154-detail")
+            let detail = element("entry-154-detail")
+            // "import", two columns in on the diff's second and third lines (under the hunk's line): 19 pt lines 6 pt
+            // down and 20 pt in in the Conversation style; lines a text's height, 48 pt in, in the Terminal style.
+            let (word, next) = style == nil ? (CGVector(dx: 44, dy: 34), CGVector(dx: 44, dy: 53))
+                : (CGVector(dx: 74, dy: 25), CGVector(dx: 74, dy: 42))
+            hold(detail, at: word, "a word of the diff")
+            menuItem("Copy Message").tap()
+            waitUntil({ self.copied.contains("\n+type Props = {\n") }, "Copy Message put \"\(copied)\"")
+            hold(detail, at: next, "a word of the diff's next line")
+            menuItem("Select All").tap()
+            waitUntil({ self.menuItem("Copy").exists }, "no edit menu over the whole diff")
+            shot("selection-diff-\(style ?? "conversation")")
+            menuItem("Copy").tap()
+            waitUntil({ self.copied.contains("\n+ type Props = {\n") }, "Select All, Copy put \"\(copied)\"")
+            XCTAssertTrue(copied.hasPrefix("@@ -1,10 +1,18 @@\n  import type { KeyboardEvent } from \"react\";\n"),
+                          copied)
+            XCTAssertTrue(copied.contains("\n- import { useSidebar } from \"./useSidebar\";\n"), copied)
+            app.terminate()
+        }
+    }
+
+    /// The dialog card: the list's cell that holds it (the rows' texts can say the same).
+    private var card: XCUIElement { conversationList.cells.containing(.any, identifier: "dialog-card").firstMatch }
+
+    /// The permission card's command selects, in both styles: holding its first word, Copy puts that word.
+    func testTheCardsCommandIsSelectable() {
+        for style in Self.styles {
+            openRichConversation(style: style, size: nil)
+            waitFor(element("pasteboard-probe"))
+            waitFor(element("dialog-card"), timeout: 10)
+            let command = card.staticTexts["npm test -- sidebar"]
+            waitFor(command)
+            settle(command)
+            // "npm", the command's first word.
+            hold(command, at: CGVector(dx: 10, dy: 8), "a word of the card's command")
+            menuItem("Copy").tap()
+            waitUntil({ self.copied == "npm" }, "Copy put \"\(copied)\"")
+            app.terminate()
+        }
+    }
+
+    /// What Claude asks selects, in both styles: the question on its card (holding its first word, Copy puts it), and
+    /// the question in the conversation's "Claude asked" entry (Select All takes the question).
+    func testClaudesQuestionIsSelectable() {
+        let question = "Which cap should reconnects use?"
+        for style in Self.styles {
+            var extra = ["-SteadyCaret", "YES", "-FakePasteboard", "YES"]
+            if let style { extra += ["-ClaudeSessionStyle", style] }
+            openSessions(extra: extra)
+            scrollTo("session-s-question").tap()
+            waitFor(conversationList, timeout: 10)
+            waitFor(element("pasteboard-probe"))
+            waitFor(element("dialog-card"), timeout: 10)
+            let onCard = card.staticTexts[question]
+            waitFor(onCard)
+            settle(onCard)
+            hold(onCard, at: CGVector(dx: 12, dy: 9), "a word of the card's question")
+            menuItem("Copy").tap()
+            waitUntil({ self.copied == "Which" }, "Copy put \"\(copied)\"")
+
+            bring("entry-4", absentIsOlder: true)
+            let asked = element("entry-4")
+            XCTAssertTrue(asked.label.hasPrefix("Claude asked: \(question)"), asked.label)
+            // The question's line ("· " before it in the Terminal style): a word on it.
+            let line = asked.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", question)).firstMatch
+            waitFor(line)
+            hold(line, at: CGVector(dx: 30, dy: 8), "a word of the asked question")
+            menuItem("Select All").tap()
+            waitUntil({ self.menuItem("Copy").exists }, "no edit menu over the whole question")
+            menuItem("Copy").tap()
+            waitUntil({ self.copied.hasSuffix(question) }, "Select All, Copy put \"\(copied)\"")
+            app.terminate()
+        }
+    }
+
     private var rich: XCUIElement { element("entry-5") }
 }

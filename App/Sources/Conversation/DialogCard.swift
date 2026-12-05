@@ -99,7 +99,7 @@ struct DialogCard: View {
         CardBody(placement: placement) {
             VStack(alignment: .leading, spacing: 12) {
                 titleRow(armed: armed)
-                if !armed { request }
+                if !armed { request.environment(\.messageText, content.request.copied) }
                 if let problem = dialog.problem {
                     DialogProblem(message: SessionsView.answerError(problem))
                         .transition(.opacity)
@@ -204,6 +204,8 @@ struct DialogCard: View {
 
     // MARK: The request
 
+    /// What Claude asks about: its words select (a command, a diff, the plan, the question), and Copy Message copies
+    /// it whole (`CardContent.Request.copied`).
     @ViewBuilder
     private var request: some View {
         switch content.request {
@@ -226,10 +228,8 @@ struct DialogCard: View {
         case .plan(let plan):
             PlanBox(markdown: plan)
         case .question(_, let text, _, _):
-            Text(verbatim: text)
-                .font(AuroraFont.ui(16.5, .semibold, relativeTo: .title3))
-                .foregroundStyle(Aurora.text)
-                .lineSpacing(3)
+            PlainText(text: text, font: { AuroraFont.uiFont(16.5, .semibold, relativeTo: .title3, traits: $0) },
+                      color: Aurora.text, lineSpacing: 3)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
         case .rows(let rows):
@@ -367,6 +367,21 @@ extension CardContent.Choice {
     }
 }
 
+extension CardContent.Request {
+    /// What Copy Message copies on a card, in both styles: the command (a tool's name and target), the diff's lines as
+    /// they show, the plan's Markdown or the question; nil for the dialog's own rows, which don't select.
+    var copied: String? {
+        switch self {
+        case .command(let command): command
+        case .edit(_, let diff): DiffView.shown(diff)
+        case .tool(let name, let target): [name, target].compactMap { $0 }.joined(separator: " ")
+        case .plan(let plan): plan
+        case .question(_, let text, _, _): text
+        case .rows: nil
+        }
+    }
+}
+
 /// An option's fill: the brand gradient with a light hairline, or `bg3` with a strong one. Pressed, it darkens;
 /// nothing shrinks or shifts.
 private struct OptionButtonStyle: ButtonStyle {
@@ -410,23 +425,19 @@ private struct LinkButtonStyle: ButtonStyle {
     }
 }
 
-/// A command on `bg0`, in mono, as the computer will run it.
+/// A command on `bg0`, in mono, as the computer will run it. Its words select.
 private struct CodeBox: View {
     let text: String
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Aurora.radius, style: .continuous)
-        Text(verbatim: text)
-            .font(AuroraFont.mono(13))
-            .foregroundStyle(Aurora.text)
-            .lineSpacing(3)
+        PlainText(text: text, font: { AuroraFont.monoFont(13, traits: $0) }, color: Aurora.text, lineSpacing: 3)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(shape.fill(Aurora.bg0))
             .overlay(shape.strokeBorder(Aurora.lineSoft, lineWidth: 1))
-            .textSelection(.enabled)
     }
 }
 

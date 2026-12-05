@@ -198,6 +198,25 @@ struct TypedText: View {
     }
 }
 
+/// Text as it came (a command, a tool's output, Claude's question), selectable, drawn as the SwiftUI text it replaces:
+/// one font and colour, `lineSpacing` between its lines, as wide as its widest line, its first baseline as a text's.
+struct PlainText: View {
+    let text: String
+    /// The font, for the text size of the traits given (`AuroraFont.uiFont`, `AuroraFont.monoFont`).
+    let font: (UITraitCollection) -> UIFont
+    let color: Color
+    var lineSpacing: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        let traits = StyledText.traits(dynamicTypeSize, scale: displayScale)
+        SelectableText(StyledText.plain(text, font: font(traits), color: UIColor(color), lineSpacing: lineSpacing),
+                       hugs: true, label: text)
+            .alignedOnFirstBaseline()
+    }
+}
+
 /// What the user said: on the right, in a violet-tinted bubble. The images Claude Code marks as `[Image #N]` show as
 /// chips: the ones pasted before the words in a row of their own, any others where they are in the text. Empty words
 /// (a prompt of images alone still on its way) leave the bubble out. The words select, and Copy Message copies the
@@ -645,30 +664,33 @@ struct FoldingCard<Header: View, Detail: View>: View {
 }
 
 /// An unfolded tool row's detail: an edit's diff (a write's new content as added lines), or the detail as it came.
+/// Its words select, and Copy Message copies the detail as it came.
 struct ToolDetail: View {
     let call: ToolCall
 
     var body: some View {
         let detail = call.detail ?? ""
-        if ToolLook.isEdit(call) {
-            DiffView(lines: ToolLook.diff(detail))
-        } else if ToolLook.isWrite(call) {
-            DiffView(lines: ToolLook.additions(detail))
-        } else {
-            Text(verbatim: detail)
-                .font(AuroraFont.mono(11.5))
-                .foregroundStyle(Aurora.text3)
-                .lineSpacing(4)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: Aurora.radiusInset, style: .continuous).fill(Aurora.bg0))
+        Group {
+            if ToolLook.isEdit(call) {
+                DiffView(lines: ToolLook.diff(detail))
+            } else if ToolLook.isWrite(call) {
+                DiffView(lines: ToolLook.additions(detail))
+            } else {
+                PlainText(text: detail, font: { AuroraFont.monoFont(11.5, traits: $0) }, color: Aurora.text3,
+                          lineSpacing: 4)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: Aurora.radiusInset, style: .continuous).fill(Aurora.bg0))
+            }
         }
+        .environment(\.messageText, call.detail)
     }
 }
 
-/// A diff on `bg0`: removed lines on a rose wash, added ones on a green one, the rest quiet; long lines scroll
-/// sideways.
+/// A diff on `bg0`: removed lines on a rose wash, added ones on a green one, the rest quiet, each line at least 19 pt
+/// tall; long lines scroll sideways. Its lines select as one text. VoiceOver reads them line by line, as the texts
+/// they were drawn with before.
 struct DiffView: View {
     let lines: [DiffLine]
     /// The box's width: a short line's wash still reaches across it.
@@ -677,19 +699,21 @@ struct DiffView: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Aurora.radiusInset, style: .continuous)
         ScrollView(.horizontal) {
-            WidestRows(minWidth: width) {
-                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                    Text(verbatim: Self.sign(line.kind) + line.text)
-                        .font(AuroraFont.mono(11.5))
-                        .foregroundStyle(Self.ink(line.kind))
-                        .lineLimit(1)
-                        .fixedSize()
-                        .padding(.horizontal, 10)
-                        .frame(maxWidth: .infinity, minHeight: 19, alignment: .leading)
-                        .background(Self.wash(line.kind))
+            DiffText(lines: lines, font: { AuroraFont.monoFont(11.5, traits: $0) }, indent: 10, trailing: 10,
+                     lineHeight: 19, minWidth: width)
+                .accessibilityRepresentation {
+                    WidestRows(minWidth: width) {
+                        ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                            Text(verbatim: Self.sign(line.kind) + line.text)
+                                .font(AuroraFont.mono(11.5))
+                                .lineLimit(1)
+                                .fixedSize()
+                                .padding(.horizontal, 10)
+                                .frame(maxWidth: .infinity, minHeight: 19, alignment: .leading)
+                        }
+                    }
                 }
-            }
-            .padding(.vertical, 6)
+                .padding(.vertical, 6)
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
@@ -697,6 +721,57 @@ struct DiffView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background(shape.fill(Aurora.bg0))
         .clipShape(shape)
+    }
+
+    /// The lines as they show, one under another: what Copy Message copies of a diff on its own (the card's).
+    static func shown(_ lines: [DiffLine]) -> String {
+        lines.map { sign($0.kind) + $0.text }.joined(separator: "\n")
+    }
+
+    /// The lines as one text for `DiffText`, each a paragraph of its own drawn as a SwiftUI text in a row: its sign
+    /// and ink, its wash (`atelierLineWash`) across the whole width, `indent` in. Each row as tall as its text, or
+    /// `lineHeight` when that is more, the text centred in it as SwiftUI centres a text in a taller frame; on whole
+    /// pixels at `scale` (pixel blocks), never wrapped. Kept by lines, font, indent, height and scale, styled again in
+    /// a new theme.
+    static func styled(_ lines: [DiffLine], font: UIFont, indent: CGFloat, lineHeight: CGFloat,
+                       scale: CGFloat) -> NSAttributedString {
+        let key = "diff\u{0}\(font.fontName)\u{0}\(font.pointSize)\u{0}\(indent)\u{0}\(lineHeight)\u{0}\(scale)"
+            + lines.map { "\u{0}\(sign($0.kind))\($0.text)" }.joined()
+        return StyledText.kept(key) {
+            let scale = max(scale, 1)
+            // A SwiftUI text's height (its line, up to the pixel) and the row's, whose wash fills it all; where the
+            // text stands in it as SwiftUI centres it, half the room above, on the nearest pixel. TextKit puts a
+            // taller line's room above its text: the text goes up by what belongs below (`atelierTextRaise`).
+            let text = (font.lineHeight * scale - 0.001).rounded(.up) / scale
+            let row = max(lineHeight, text)
+            let above = ((row - text) / 2 * scale).rounded() / scale
+            // Tab stops count from the line's start, as the text's own did, not from the container's edge.
+            let tabs = NSParagraphStyle.default.tabStops.map {
+                NSTextTab(textAlignment: $0.alignment, location: $0.location + indent, options: $0.options)
+            }
+            let result = NSMutableAttributedString()
+            for (index, line) in lines.enumerated() {
+                let style = NSMutableParagraphStyle()
+                style.firstLineHeadIndent = indent
+                style.headIndent = indent
+                style.tabStops = tabs
+                style.lineBreakMode = .byClipping
+                style.minimumLineHeight = row
+                style.maximumLineHeight = row
+                var attributes: [NSAttributedString.Key: Any] = [
+                    .font: font, .foregroundColor: UIColor(ink(line.kind)), .paragraphStyle: style,
+                    .atelierPixelBlock: true, .atelierTextRaise: row - font.lineHeight - above,
+                ]
+                if line.kind == .added || line.kind == .removed {
+                    attributes[.atelierLineWash] = UIColor(wash(line.kind))
+                }
+                // One paragraph a line: a carriage return (a file with Windows line ends) would end it.
+                let words = sign(line.kind) + line.text.replacingOccurrences(of: "\r", with: "")
+                result.append(NSAttributedString(string: words + (index < lines.count - 1 ? "\n" : ""),
+                                                 attributes: attributes))
+            }
+            return result
+        }
     }
 
     static func sign(_ kind: DiffLine.Kind) -> String {
@@ -726,6 +801,37 @@ struct DiffView: View {
     }
 }
 
+/// A diff's lines as one selectable text (`DiffView.styled`), `indent` in and `trailing` past its widest line, never
+/// narrower than `minWidth` (the box it scrolls in), so a short line's wash still reaches across. Select All takes the
+/// lines as they show, signs included.
+struct DiffText: View {
+    let lines: [DiffLine]
+    /// The font, for the text size of the traits given.
+    let font: (UITraitCollection) -> UIFont
+    let indent: CGFloat
+    let trailing: CGFloat
+    /// The least height of a line (its text centred in it).
+    var lineHeight: CGFloat = 0
+    let minWidth: CGFloat
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        if lines.isEmpty {
+            Color.clear.frame(width: minWidth, height: 0)
+        } else {
+            let traits = StyledText.traits(dynamicTypeSize, scale: displayScale)
+            let scale = max(displayScale, 1)
+            // Where SwiftUI would put the text: on the nearest pixel.
+            let text = DiffView.styled(lines, font: font(traits), indent: (indent * scale).rounded() / scale,
+                                       lineHeight: lineHeight, scale: scale)
+            let width = TextMeasure.measure(text, width: nil, scale: scale).lineWidth + trailing
+            SelectableText(text, label: DiffView.shown(lines))
+                .frame(width: max(minWidth, width), alignment: .leading)
+        }
+    }
+}
+
 // MARK: Questions, answers, todos, compaction
 
 /// A small card on `bg1` with a hairline: questions and the task list.
@@ -740,7 +846,8 @@ private struct EntryCard: ViewModifier {
     }
 }
 
-/// What Claude asked: each question with its header chip and its options, and whether it still waits.
+/// What Claude asked: each question with its header chip and its options, and whether it still waits. A question's
+/// words select, and Copy Message copies the questions.
 struct AskedCard: View {
     let questions: [AskedQuestion]
     let status: EntryStatus
@@ -764,9 +871,8 @@ struct AskedCard: View {
                             .padding(.vertical, 3)
                             .background(Capsule().fill(Aurora.bg3))
                     }
-                    Text(verbatim: question.question)
-                        .font(AuroraFont.ui(15, .medium))
-                        .foregroundStyle(Aurora.text)
+                    PlainText(text: question.question, font: { AuroraFont.uiFont(15, .medium, traits: $0) },
+                              color: Aurora.text)
                         .fixedSize(horizontal: false, vertical: true)
                     ForEach(Array(question.options.enumerated()), id: \.offset) { _, option in
                         HStack(alignment: .firstTextBaseline, spacing: 7) {
@@ -788,6 +894,12 @@ struct AskedCard: View {
             }
         }
         .modifier(EntryCard())
+        .environment(\.messageText, Self.asked(questions))
+    }
+
+    /// The questions, one a line: what Copy Message copies of them.
+    static func asked(_ questions: [AskedQuestion]) -> String {
+        questions.map(\.question).joined(separator: "\n")
     }
 }
 

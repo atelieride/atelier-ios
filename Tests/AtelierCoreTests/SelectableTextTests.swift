@@ -240,4 +240,61 @@ struct SelectableTextTests {
             }
         }
     }
+
+    /// The first row of pixels with ink in the first paragraph of `text`, drawn at 3x as a selectable text draws it.
+    private func inkTop(_ text: NSAttributedString) throws -> Int {
+        let marks = MarkedLayout()
+        let storage = NSTextContentStorage()
+        let manager = NSTextLayoutManager()
+        manager.delegate = marks
+        storage.addTextLayoutManager(manager)
+        let container = NSTextContainer(size: CGSize(width: 300, height: 0))
+        container.lineFragmentPadding = 0
+        manager.textContainer = container
+        storage.attributedString = text
+        var first: NSTextLayoutFragment?
+        manager.enumerateTextLayoutFragments(from: manager.documentRange.location, options: [.ensuresLayout]) {
+            first = $0
+            return false
+        }
+        let fragment = try #require(first as? MarkedLayoutFragment)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 3
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 40), format: format).image { context in
+            fragment.draw(at: .zero, in: context.cgContext)
+        }
+        let cg = try #require(image.cgImage)
+        var pixels = [UInt8](repeating: 0, count: cg.width * cg.height * 4)
+        let bitmap = try #require(CGContext(data: &pixels, width: cg.width, height: cg.height, bitsPerComponent: 8,
+                                            bytesPerRow: cg.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        bitmap.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        // Rows from the top: the bitmap's memory starts at its top row.
+        return try #require((0..<cg.height).first { y in
+            (0..<cg.width).contains { pixels[(y * cg.width + $0) * 4 + 3] > 128 }
+        })
+    }
+
+    @Test("a diff's lines are rows of their own, 19 pt tall, washed when added or removed, their text drawn centred in them")
+    func diffLinesAreCentredRows() throws {
+        let traits = StyledText.traits(.large, scale: 3)
+        let font = AuroraFont.monoFont(11.5, traits: traits)
+        let lines = [DiffLine(kind: .hunk, text: "@@ -1 +1 @@"), DiffLine(kind: .removed, text: "old"),
+                     DiffLine(kind: .added, text: "new"), DiffLine(kind: .context, text: "same")]
+        let text = DiffView.styled(lines, font: font, indent: 10, lineHeight: 19, scale: 3)
+        #expect(text.string == "@@ -1 +1 @@\n- old\n+ new\n  same")
+        #expect(abs(TextMeasure.measure(text, width: nil, scale: 3).size.height - 4 * 19) < 0.001)
+        let string = text.string as NSString
+        let washed = ["@@", "- old", "+ new", "  same"].map {
+            text.attribute(.atelierLineWash, at: string.range(of: $0).location, effectiveRange: nil) != nil
+        }
+        #expect(washed == [false, true, true, false])
+        // TextKit puts a 19 pt line's room above its text; the text is drawn higher, half the room above it.
+        let raise = try #require(text.attribute(.atelierTextRaise, at: 0, effectiveRange: nil) as? CGFloat)
+        #expect(raise > 1)
+        let bottomed = NSMutableAttributedString(attributedString: text)
+        bottomed.removeAttribute(.atelierTextRaise, range: NSRange(location: 0, length: bottomed.length))
+        let moved = try inkTop(bottomed) - inkTop(text)
+        #expect(abs(CGFloat(moved) - raise * 3) <= 1, "drawn \(moved) px higher for a raise of \(raise) pt")
+    }
 }
