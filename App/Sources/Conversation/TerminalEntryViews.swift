@@ -420,7 +420,8 @@ private struct TerminalDiff: View {
     }
 }
 
-/// A subagent: `⏺ Agent(what it was asked)` and the first line of its report under ⎿; a tap unfolds the report.
+/// A subagent: `⏺ Agent(what it was asked)` and the first line of its report under ⎿; a tap unfolds the report,
+/// whose words select, and Copy Message copies the report as it came.
 private struct TerminalAgent: View {
     let entry: Entry
     let run: AgentRun
@@ -444,6 +445,7 @@ private struct TerminalAgent: View {
             if let report = run.report {
                 MarkdownView(blocks: MarkdownCache.blocks(report), look: .terminal, prefix: "entry-\(entry.n)",
                              state: state)
+                    .environment(\.messageText, report)
                     .padding(.leading, indent)
             }
         }

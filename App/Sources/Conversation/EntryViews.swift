@@ -520,7 +520,8 @@ struct ToolRow: View {
     }
 }
 
-/// A subagent: a tool-like row ("Agent", what it was asked) that unfolds its report.
+/// A subagent: a tool-like row ("Agent", what it was asked) that unfolds its report. The report's words select, and
+/// Copy Message copies the report as it came.
 struct AgentRow: View {
     let entry: Entry
     let run: AgentRun
@@ -538,6 +539,7 @@ struct AgentRow: View {
             if let report = run.report {
                 MarkdownView(blocks: MarkdownCache.blocks(report), look: .conversation, prefix: "entry-\(entry.n)",
                              state: state)
+                    .environment(\.messageText, report)
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: Aurora.radiusInset, style: .continuous).fill(Aurora.bg0))

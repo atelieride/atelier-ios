@@ -790,4 +790,36 @@ struct SelectableTextTests {
         let second = try #require(try inkColumns(block.image, rows: middle..<(middle + 60)))
         #expect(abs(first.upperBound - second.upperBound) <= 1, "the short line at \(first), the long one at \(second)")
     }
+
+    // MARK: Messages and code
+
+    /// The selectable text views under `view`.
+    private func textViews(in view: UIView) -> [SelectableTextView] {
+        ((view as? SelectableTextView).map { [$0] } ?? []) + view.subviews.flatMap { textViews(in: $0) }
+    }
+
+    @Test("an agent's report offers Copy Message, for the report as it came, in both styles")
+    func anAgentsReportIsItsMessage() async throws {
+        let report = "Three handlers, all in `Sidebar.tsx`.\n\n- `onKeyDown` on the list"
+        let entry = Entry(n: 9, .agent(AgentRun(description: "Find the handlers", status: .ok, report: report)))
+        for terminal in [false, true] {
+            let state = ConversationViewState()
+            state.toggleUnfolded(9)
+            let content = RowContent.entry(entry, place: .alone, waiting: false)
+            let cell = Group {
+                if terminal { TerminalCell(content: content, state: state) } else {
+                    ConversationCell(content: content, state: state)
+                }
+            }
+            let window = try window(height: 400, UIHostingController(rootView: cell))
+            defer { window.isHidden = true }
+            try await Task.sleep(for: .milliseconds(300))
+            let views = textViews(in: window)
+            #expect(!views.isEmpty, "terminal \(terminal): no text")
+            for view in views {
+                let host = view.delegate as? SelectableTextHost.Coordinator
+                #expect(host?.messageText == report, "terminal \(terminal): \(view.text ?? "")")
+            }
+        }
+    }
 }
