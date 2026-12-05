@@ -671,7 +671,7 @@ struct SelectableTextTests {
             if let fragment = $0 as? MarkedLayoutFragment { fragments.append(fragment) }
             return true
         }
-        return fragments.flatMap { $0.codeBoxes(scale: 3) }
+        return fragments.flatMap { $0.codeBoxes(scale: 3).map(\.rect) }
     }
 
     /// `view` alone in a window `width` wide, on black, drawn at 3x once laid out; the size SwiftUI gives it for that

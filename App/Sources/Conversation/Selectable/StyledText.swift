@@ -639,19 +639,19 @@ private struct ProseStyle {
         return (box.text, box.width)
     }
 
-    /// A rule: a paragraph as tall as the hairline and the room around it, whose words ("---", as it is written)
-    /// never show.
+    /// A rule: a paragraph as tall as the hairline and the room around it, in `lineSoft`, whose words ("---", as it is
+    /// written) never show.
     private func rule() -> Paragraph {
         let font = body.withSize(1)
         let text = NSMutableAttributedString(string: "---", attributes: [.font: font, .foregroundColor: UIColor.clear,
-                                                                         .atelierRule: true])
+                                                                         .atelierRule: UIColor(Aurora.lineSoft)])
         return Paragraph(text: text, font: font, lineSpacing: 0, above: look.blockSpacing,
                          lineHeight: MarkedLayoutFragment.ruleHeight)
     }
 
     /// Inline Markdown in `font` and `color`: strong runs in `strong` and `text`, emphasis in `emphasis`, links in
     /// `link` keeping their target, struck runs struck; code in the look's code font and colour, marked for its box
-    /// and padded with thin spaces in the Conversation look.
+    /// (in `bg3`) and padded with thin spaces in the Conversation look.
     func inline(_ markdown: String, font: UIFont, color: UIColor) -> NSMutableAttributedString {
         let parsed = MarkdownCache.inlineParse(markdown)
         let result = NSMutableAttributedString()
@@ -665,7 +665,7 @@ private struct ProseStyle {
                 var attributes: [NSAttributedString.Key: Any] = [
                     .font: code, .foregroundColor: UIColor(look.inlineCodeColor),
                 ]
-                if boxed { attributes[.atelierInlineCode] = true }
+                if boxed { attributes[.atelierInlineCode] = UIColor(Aurora.bg3) }
                 let padding = boxed ? StyledText.codePadding : ""
                 result.append(NSAttributedString(string: padding + piece + padding, attributes: attributes))
                 continue

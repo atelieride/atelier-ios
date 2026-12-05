@@ -34,14 +34,14 @@ struct StyledTextTests {
         #expect(prose("- a bullet").string == "•\ta bullet")
     }
 
-    @Test("inline code is marked for its box and padded in the Conversation look; plain in the Terminal look")
+    @Test("inline code is marked for its box, in bg3, and padded in the Conversation look; plain in the Terminal look")
     func inlineCodeIsMarkedAndPadded() {
         let boxed = prose("`x`")
         #expect(boxed.string == "\u{2009}x\u{2009}")
         var range = NSRange()
         let mark = boxed.attribute(.atelierInlineCode, at: 0, longestEffectiveRange: &range,
                                    in: NSRange(location: 0, length: boxed.length))
-        #expect(mark as? Bool == true)
+        #expect(rgba(mark) == rgba(UIColor(Aurora.bg3)))
         #expect(range == NSRange(location: 0, length: 3))
 
         let plain = prose("`x`", look: .terminal)
@@ -152,5 +152,26 @@ struct StyledTextTests {
         LiveLook.shared.wear(.aurora)
         #expect(rgba(prose(reply).attribute(.foregroundColor, at: 0, effectiveRange: nil))
                 == rgba(UIColor(EffectiveLook.aurora.palette.text2)))
+    }
+
+    @Test("a theme that changes only the code boxes' or the rules' colour styles the text again into a text that differs, so a view showing it draws it anew")
+    func boxesAndRulesFollowTheTheme() {
+        defer { LiveLook.shared.wear(.aurora) }
+        let reply = "Run `npm test` now.\n\n---\n\nAfter the rule."
+        func cell() -> NSAttributedString {
+            StyledText.inline("`SidebarList.tsx`", look: .conversation,
+                              font: MarkdownLook.conversation.bodyFont(traits), color: .white, traits: traits)
+        }
+        LiveLook.shared.wear(.aurora)
+        let aurora = (prose: prose(reply), cell: cell())
+        let tokens: [(String, WritableKeyPath<ThemePalette, RGBA>)] = [("bg3", \.bg3), ("lineSoft", \.lineSoft)]
+        for (name, token) in tokens {
+            var palette = EffectiveLook.aurora.palette
+            // Another of the theme's own colours.
+            palette[keyPath: token] = palette.text
+            LiveLook.shared.wear(palette: palette)
+            #expect(!prose(reply).isEqual(to: aurora.prose), "a new \(name) left the prose as it was")
+            if name == "bg3" { #expect(!cell().isEqual(to: aurora.cell), "a new bg3 left a cell's code as it was") }
+        }
     }
 }
