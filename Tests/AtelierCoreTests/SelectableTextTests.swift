@@ -218,4 +218,26 @@ struct SelectableTextTests {
             #expect(TextMeasure.measure(aligned, width: offered, scale: 3).lineWidth == offered)
         }
     }
+
+    @Test("a centred or right-aligned cell of right-to-left or mixed text is as wide as the SwiftUI text it replaces, with a width offered or none")
+    func alignedRightToLeftWidthIsTheTextsWidth() {
+        let traits = UITraitCollection(preferredContentSizeCategory: .large)
+        let look = MarkdownLook.conversation
+        for words in ["שלום עולם", "مرحبا 123", "abc שלום"] {
+            // The SwiftUI text the cell was drawn with: as wide as its one line.
+            let text = MarkdownCache.text(words, look: look).text.font(look.body).fixedSize()
+                .environment(\.dynamicTypeSize, .large)
+            let swiftUI = UIHostingController(rootView: text).sizeThatFits(in: CGSize(width: 1000, height: 1000)).width
+            #expect(swiftUI > 20)
+            for alignment in [NSTextAlignment.center, .right] {
+                let cell = StyledText.inline(words, look: look, font: look.bodyFont(traits), color: .white,
+                                             traits: traits, alignment: alignment)
+                for width: CGFloat? in [nil, 240] {
+                    let measured = TextMeasure.measure(cell, width: width, scale: 3).lineWidth
+                    #expect(abs(measured - swiftUI) < 0.01,
+                            "\(words), alignment \(alignment.rawValue), width \(String(describing: width)): \(measured)")
+                }
+            }
+        }
+    }
 }

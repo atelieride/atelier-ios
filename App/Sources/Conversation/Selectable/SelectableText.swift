@@ -422,6 +422,7 @@ enum TextMeasure {
         let used = manager.usageBoundsForTextContainer
         var firstBaseline: CGFloat?
         var lineWidth: CGFloat = 0
+        var aligned = false
         var paragraphs: [(range: NSRange, height: CGFloat)] = []
         manager.enumerateTextLayoutFragments(from: document.location, options: []) { fragment in
             let lines = fragment.textLineFragments
@@ -431,14 +432,13 @@ enum TextMeasure {
             }
             // A line's bounds, as SwiftUI measures a text's lines: the space a wrapped line ends with counts, up to
             // the width offered (it hangs past it), and its line break doesn't.
-            let alignment = ((fragment.textElement as? NSTextParagraph)?.attributedString
-                .attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.alignment
             for line in lines {
-                if alignment == .center || alignment == .right {
-                    lineWidth = max(lineWidth, min(alignedLineWidth(line), width ?? .greatestFiniteMagnitude))
-                } else {
-                    lineWidth = max(lineWidth, fragment.layoutFragmentFrame.minX + line.typographicBounds.maxX)
-                }
+                lineWidth = max(lineWidth, fragment.layoutFragmentFrame.minX + line.typographicBounds.maxX)
+            }
+            if let style = (fragment.textElement as? NSTextParagraph)?.attributedString
+                .attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle,
+               style.alignment == .center || style.alignment == .right {
+                aligned = true
             }
             let range = fragment.rangeInElement
             let start = contentStorage.offset(from: document.location, to: range.location)
@@ -447,23 +447,25 @@ enum TextMeasure {
                                last.typographicBounds.maxY - first.typographicBounds.minY))
             return true
         }
+        // A centred or right-aligned paragraph's lines stand where the alignment put them, in either writing
+        // direction, and lose the space they end with where it would pass the width: its widest line is measured
+        // flush left, where it breaks the same way (alignment moves a line, never breaks it).
+        if aligned { lineWidth = natural(flushLeft(text), width: width).lineWidth }
         let result = Natural(size: used.size, lineWidth: lineWidth, firstBaseline: firstBaseline ?? 0,
                              paragraphs: paragraphs)
         natural.setObject(Box(result), forKey: key)
         return result
     }
 
-    /// A centred or right-aligned line's width: from its first character to the end of the space it ends with,
-    /// without its line break. Not its bounds: those start where the alignment put the line, and stop at the width
-    /// offered where the space it ends with would reach past it.
-    private static func alignedLineWidth(_ line: NSTextLineFragment) -> CGFloat {
-        let string = line.attributedString.string as NSString
-        let range = line.characterRange
-        let breaks: Set<String> = ["\n", "\u{2028}", "\u{2029}"]
-        var end = range.upperBound
-        while end > range.location, breaks.contains(string.substring(with: NSRange(location: end - 1, length: 1))) {
-            end -= 1
+    /// `text` with its centred and right-aligned paragraphs set flush left.
+    private static func flushLeft(_ text: NSAttributedString) -> NSAttributedString {
+        let copy = NSMutableAttributedString(attributedString: text)
+        copy.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: copy.length)) { value, range, _ in
+            guard let style = value as? NSParagraphStyle, style.alignment == .center || style.alignment == .right,
+                  let left = style.mutableCopy() as? NSMutableParagraphStyle else { return }
+            left.alignment = .left
+            copy.addAttribute(.paragraphStyle, value: left, range: range)
         }
-        return line.locationForCharacter(at: end).x - line.locationForCharacter(at: range.location).x
+        return copy
     }
 }
