@@ -689,3 +689,26 @@ Asked by the product owner: answer a permission request from its notification, t
 
 - [ ] A real push about a permission shows Allow and Deny when pressed.
 - [ ] Allow from the Lock Screen: the phone's unlock, then Face ID once for that request, then the answer.
+
+## v1.13: a session's changes
+
+Asked by the product owner: see from the phone what a session changed, read-only, filtered as the computer's Changes
+(spec: `docs/superpowers/specs/2026-11-30-session-changes-design.md`, plan:
+`docs/superpowers/plans/2026-12-04-session-changes.md`).
+
+### Decisions
+
+- Owner's rulings: no commit or push from the phone, no comments on lines; scopes as on the computer (this session, its
+  activity, its workspace, the whole project), and every opening starts on this session.
+- The computer sends counts in `state` (`Session.changes`, `Project.changes`, open windows only), the project's files
+  on `changes` (opaque keys, never a path from the phone) and one file's hunks on `diff`; the phone scopes the list
+  itself from `layout`, with the computer's rules (a session placed elsewhere only through `members`).
+- Ways in: a files pill beside the background chips above the composer, ··· › Changes in Claude sessions, a files
+  button on each To review row (online only). The sheet has its own list → file navigation; previous/next follow the
+  list as shown (repositories in order).
+- Removed lines carry no number, so the column always reads upward; a deleted file's lines keep their old numbers.
+- Automatic re-reads are spaced 3 s (the computer's budget is 20 a minute) and always read the last change; a `busy`
+  is tried once more. Right after a window opens the computer answers `busy` "still reading" and the phone waits.
+- UI tests: `-OpenChangesAtLaunch <session>`, `-FakeHostChangesOlderAtelier`, `-FakeHostChangesClosed`,
+  `-FakeHostChangesGone <key>`, `-FakeHostChangesCut`, `-FakeHostChangesOpening <n>`,
+  `-FakeHostChangesDiffFailAfter <n>`, `-FakeHostAwaySignal <name>`.
