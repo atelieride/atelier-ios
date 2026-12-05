@@ -8,6 +8,16 @@ commit count of HEAD).
 Each change is a bullet, `**what**` first. A change whose computer side isn't in an Atelier release yet starts with
 `[Atelier > <the last release without it>]`: the app marks it until the computer runs a newer Atelier.
 
+## 274
+
+- **The "+" of an activity opens New session**: tap the "+" of a window, workspace or activity and New session opens
+  already on that place, ready to start, with the account still yours to change. Hold the "+" to start at once, as
+  before.
+- **Name a session as you start it**: New session has a name field. Leave it empty for the automatic name; the
+  keyboard comes up only when you tap it, and Return starts.
+- **The likeliest account**: New session picks the account most sessions in that place use; in an empty activity,
+  the one its workspace's sessions use.
+
 ## 272
 
 - [Atelier > 0.2.0-beta.37] **Allow or Deny from the notification**: when a session asks for a permission, press and
