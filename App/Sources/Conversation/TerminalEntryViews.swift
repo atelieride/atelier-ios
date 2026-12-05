@@ -158,12 +158,15 @@ struct TerminalEntry: View {
                 Text("Answered Claude's questions:")
             }
             ResultLine {
+                // Each line a text of its own, as Claude Code prints them: no line spacing between them.
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(text.split(separator: "\n").enumerated()), id: \.offset) { _, line in
-                        Text(verbatim: String(line))
+                        TypedText(text: String(line), font: { AuroraFont.monoFont(12.5, traits: $0) },
+                                  color: Aurora.text3, lineSpacing: TerminalText.lineSpacing)
                     }
                 }
             }
+            .environment(\.messageText, text)
         case .todos(let items):
             MarkedLine(mark: TerminalText.callMark, tint: Aurora.done) {
                 Text("Update Todos")
@@ -188,7 +191,8 @@ struct TerminalEntry: View {
     }
 }
 
-/// What the user said, or a prompt on its way: Claude Code's `>` on `bg2`.
+/// What the user said, or a prompt on its way: Claude Code's `>` on `bg2`. The words select, and Copy Message copies
+/// the prompt as typed.
 private struct TerminalPrompt: View {
     let text: String
     let tone: Color
@@ -196,18 +200,13 @@ private struct TerminalPrompt: View {
 
     var body: some View {
         MarkedLine(mark: ">", tint: Aurora.text4) {
-            Group {
-                if let suffix {
-                    Text(verbatim: text) + Text(verbatim: " ") + Text(suffix)
-                } else {
-                    Text(verbatim: text)
-                }
-            }
-            .foregroundStyle(tone)
+            TypedText(text: suffix.map { "\(text) \($0)" } ?? text, font: { AuroraFont.monoFont(12.5, traits: $0) },
+                      color: tone, lineSpacing: TerminalText.lineSpacing)
         }
         .padding(.vertical, 8)
         .padding(.horizontal, 10)
         .background(RoundedRectangle(cornerRadius: Aurora.radiusSmall, style: .continuous).fill(Aurora.bg2))
+        .environment(\.messageText, text)
     }
 }
 
@@ -232,7 +231,8 @@ private struct TerminalTodo: View {
 }
 
 /// Claude's reply after its ⏺, in Markdown drawn as a terminal draws it. A reply with code or a table keeps them as
-/// elements of their own (they scroll sideways); any other reply reads as one.
+/// elements of their own (they scroll sideways); any other reply reads as one. Copy Message copies its Markdown as
+/// it came.
 private struct TerminalReply: View {
     let text: String
     let id: String
@@ -248,6 +248,7 @@ private struct TerminalReply: View {
             }
             if interrupted { TerminalInterrupted() }
         }
+        .environment(\.messageText, text)
         if blocks.contains(where: ReplyView.scrollsSideways) {
             reply
                 .accessibilityElement(children: .contain)

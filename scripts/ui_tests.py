@@ -67,10 +67,11 @@ AREAS = [
     ("terminal", ("App/Sources/Terminal/", "Sources/AtelierCore/Terminal/"), TERMINAL_TESTS),
     # The screen every session opens on: a Claude session's conversation, else its terminal.
     ("session screen", ("App/Sources/Conversation/SessionScreen.swift",), TERMINAL_TESTS + CONVERSATION_TESTS),
-    # The conversation's views, the Markdown its replies are read with, and what the fake host received (its UI tests
-    # read it).
+    # The conversation's views, the Markdown its replies are read with, and what the fake host received and the
+    # stand-in pasteboard holds (its UI tests read them).
     ("conversation", ("App/Sources/Conversation/", "Sources/AtelierCore/Conversation/",
-                      "App/Sources/Debug/FakeHostProbe.swift"), CONVERSATION_TESTS),
+                      "App/Sources/Debug/FakeHostProbe.swift", "App/Sources/Debug/PasteboardProbe.swift"),
+     CONVERSATION_TESTS),
     # A session's changed files and each file's lines; the scopes sit in the sidebar's folder, so this comes first.
     ("changes", ("App/Sources/Changes/", "Sources/AtelierCore/Sidebar/ChangeScope.swift"), ("ChangesUITests",)),
     # The home and its control center (To review's files buttons open Changes).

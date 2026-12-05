@@ -55,6 +55,9 @@ import UIKit
 ///                               pasteboard (UI tests never touch the real one, which a simulator can share with the Mac)
 ///   -FakePhotoPicks <n>         the composer's "+" adds that many fixture images instead of opening the Photos picker
 ///                               (it runs out of the app's process)
+///   -FakePasteboard YES         Copy and Copy Message in the conversation go to a stand-in in the app instead of the
+///                               system pasteboard (UI tests never touch the real one), shown as the label of
+///                               `pasteboard-probe` (a nearly transparent point over the app)
 ///   -FakeHostProbe YES          what the fake host received, by message type, as the label of `fake-host-probe`
 ///                               (a nearly transparent point over the app)
 ///   -FakeHostClaudeLag <ms>     how long the fake Claude works on a prompt, in milliseconds, instead of 900
@@ -163,6 +166,8 @@ struct LaunchOptions {
     var fakeClipboardImages: Int?
     /// The fixture images "+" adds instead of opening the Photos picker; nil opens it.
     var fakePhotoPicks: Int?
+    /// Copies go to the in-app stand-in pasteboard (`Pasteboard.fake`).
+    var fakePasteboard = false
     var fakeHostProbe = false
     var fakeHostClaudeLag: Duration?
     var fakeHostPromptSignal: String?
@@ -265,6 +270,7 @@ struct LaunchOptions {
         }
         options.fakeClipboardImages = defaults.string(forKey: "FakeClipboardImages").flatMap(Int.init)
         options.fakePhotoPicks = defaults.string(forKey: "FakePhotoPicks").flatMap(Int.init)
+        options.fakePasteboard = defaults.bool(forKey: "FakePasteboard")
         options.fakeHostProbe = defaults.bool(forKey: "FakeHostProbe")
         if let milliseconds = defaults.string(forKey: "FakeHostClaudeLag").flatMap(Double.init) {
             options.fakeHostClaudeLag = .milliseconds(milliseconds)

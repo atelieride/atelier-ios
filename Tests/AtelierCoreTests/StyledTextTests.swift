@@ -67,6 +67,34 @@ struct StyledTextTests {
         #expect((large?.pointSize ?? 0) > (small?.pointSize ?? .infinity))
     }
 
+    @Test("what a person typed is one paragraph and one pixel block, as the one SwiftUI text it replaces")
+    func typedTextIsOneBlock() {
+        let text = StyledText.typed("one\ntwo\r\nthree", font: .systemFont(ofSize: 15), color: .white, lineSpacing: 3,
+                                    markerColor: nil, scale: 3)
+        #expect(text.string == "one\u{2028}two\u{2028}three")
+        var range = NSRange()
+        let block = text.attribute(.atelierPixelBlock, at: 0, longestEffectiveRange: &range,
+                                   in: NSRange(location: 0, length: text.length))
+        #expect(block as? Bool == true)
+        #expect(range == NSRange(location: 0, length: text.length))
+        let style = text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+        #expect(style?.lineSpacing == 3)
+        #expect(style?.lineBreakStrategy == .standard)
+    }
+
+    @Test("a prompt's image markers show as a photo and Image N in the markers' colour; without one they stay as typed")
+    func typedImageMarkers() {
+        let marked = StyledText.typed("Compare [Image #1] with it", font: .systemFont(ofSize: 15), color: .white,
+                                      lineSpacing: 3, markerColor: .red, scale: 3)
+        #expect(marked.string == "Compare \u{FFFC} Image 1 with it")
+        let at = (marked.string as NSString).range(of: "Image").location
+        #expect(rgba(marked.attribute(.foregroundColor, at: at, effectiveRange: nil)) == rgba(UIColor.red))
+        #expect(marked.attribute(.attachment, at: at - 2, effectiveRange: nil) != nil)
+        let plain = StyledText.typed("[Image #1] x", font: .systemFont(ofSize: 15), color: .white, lineSpacing: 2,
+                                     markerColor: nil, scale: 3)
+        #expect(plain.string == "[Image #1] x")
+    }
+
     @Test("prose styled in one look is styled again in the next, and kept while that look lasts")
     func restyledInANewLook() {
         defer { LiveLook.shared.wear(.aurora) }

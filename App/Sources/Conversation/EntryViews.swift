@@ -176,9 +176,32 @@ private let bubbleShape = UnevenRoundedRectangle(topLeadingRadius: Aurora.radius
                                                  bottomTrailingRadius: Aurora.radiusSmall,
                                                  topTrailingRadius: Aurora.radiusSheet, style: .continuous)
 
+/// What a person typed (a prompt, an answer), selectable, drawn as the SwiftUI text it replaces: one font and colour,
+/// `lineSpacing` between its lines, as wide as its widest line, its first baseline as a text's. With `markers`,
+/// Claude Code's image markers among the words show as a photo symbol and "Image N" in that colour.
+struct TypedText: View {
+    let text: String
+    /// The font, for the text size of the traits given (`AuroraFont.uiFont`, `AuroraFont.monoFont`).
+    let font: (UITraitCollection) -> UIFont
+    let color: Color
+    var lineSpacing: CGFloat = 0
+    var markers: Color?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        let traits = StyledText.traits(dynamicTypeSize, scale: displayScale)
+        let styled = StyledText.typed(text, font: font(traits), color: UIColor(color), lineSpacing: lineSpacing,
+                                      markerColor: markers.map { UIColor($0) }, scale: displayScale)
+        SelectableText(styled, hugs: true, label: text)
+            .alignedOnFirstBaseline()
+    }
+}
+
 /// What the user said: on the right, in a violet-tinted bubble. The images Claude Code marks as `[Image #N]` show as
 /// chips: the ones pasted before the words in a row of their own, any others where they are in the text. Empty words
-/// (a prompt of images alone still on its way) leave the bubble out.
+/// (a prompt of images alone still on its way) leave the bubble out. The words select, and Copy Message copies the
+/// prompt as typed.
 struct PromptBubble: View {
     let text: String
 
@@ -193,10 +216,9 @@ struct PromptBubble: View {
                         }
                     }
                     if !rest.isEmpty {
-                        Self.words(rest)
-                            .font(AuroraFont.ui(15.5))
-                            .foregroundStyle(Aurora.text)
-                            .lineSpacing(3)
+                        // A marker among the words (Claude Code's own order, rarely) in the chips' colour.
+                        TypedText(text: rest, font: { AuroraFont.uiFont(15.5, traits: $0) }, color: Aurora.text,
+                                  lineSpacing: 3, markers: Aurora.violetLight)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -211,23 +233,7 @@ struct PromptBubble: View {
                 }
                 .overlay(bubbleShape.strokeBorder(Aurora.violet.opacity(0.34), lineWidth: 1))
             }
-        }
-    }
-
-    /// The words as typed; a marker among them (Claude Code's own order, rarely) a photo symbol and "Image N" in the
-    /// chips' colour.
-    static func words(_ text: String) -> Text {
-        let parts = PromptText.parts(text)
-        let marked = parts.contains { if case .image = $0 { true } else { false } }
-        guard marked else { return Text(verbatim: text) }
-        return parts.reduce(Text(verbatim: "")) { words, part in
-            switch part {
-            case .text(let piece):
-                return Text("\(words)\(Text(verbatim: piece))")
-            case .image(let n):
-                let chip = Text("\(Image(systemName: "photo")) Image \(n)").foregroundStyle(Aurora.violetLight)
-                return Text("\(words)\(chip)")
-            }
+            .environment(\.messageText, text)
         }
     }
 }
@@ -347,7 +353,7 @@ struct PendingImages: View {
 }
 
 /// Claude's reply, full width. A reply with code or a table keeps them as elements of their own (they scroll
-/// sideways); any other reply reads as one.
+/// sideways); any other reply reads as one. Copy Message copies its Markdown as it came.
 struct ReplyView: View {
     let text: String
     let id: String
@@ -357,6 +363,7 @@ struct ReplyView: View {
     var body: some View {
         let blocks = MarkdownCache.blocks(text)
         let markdown = MarkdownView(blocks: blocks, look: .conversation, prefix: id, state: state)
+            .environment(\.messageText, text)
         if blocks.contains(where: Self.scrollsSideways) {
             markdown
                 .accessibilityElement(children: .contain)
@@ -784,7 +791,8 @@ struct AskedCard: View {
     }
 }
 
-/// The user's answer to Claude's questions: a small bubble on the right.
+/// The user's answer to Claude's questions: a small bubble on the right. Its words select, and Copy Message copies
+/// the answer.
 struct AnswerBubble: View {
     let text: String
 
@@ -794,9 +802,8 @@ struct AnswerBubble: View {
                 Text("Answered")
                     .font(AuroraFont.ui(11.5, .semibold, relativeTo: .caption))
                     .foregroundStyle(Aurora.text4)
-                Text(verbatim: text)
-                    .font(AuroraFont.ui(14, relativeTo: .subheadline))
-                    .foregroundStyle(Aurora.text2)
+                TypedText(text: text, font: { AuroraFont.uiFont(14, relativeTo: .subheadline, traits: $0) },
+                          color: Aurora.text2)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 12)
@@ -804,6 +811,7 @@ struct AnswerBubble: View {
             .background(bubbleShape.fill(Aurora.bg2))
             .overlay(bubbleShape.strokeBorder(Aurora.line, lineWidth: 1))
         }
+        .environment(\.messageText, text)
     }
 }
 

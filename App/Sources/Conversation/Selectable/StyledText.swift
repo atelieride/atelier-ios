@@ -3,6 +3,11 @@ import CoreText
 import SwiftUI
 import UIKit
 
+extension NSAttributedString.Key {
+    /// A task's box (`true` when the task is done): an image in the text, which Copy writes as Markdown does.
+    static let atelierTaskBox = NSAttributedString.Key("atelierTaskBox")
+}
+
 extension AuroraFont {
     /// Instrument Sans for UIKit, scaled for the text size in `traits` as `ui(_:_:relativeTo:)` is in SwiftUI.
     static func uiFont(_ size: CGFloat, _ weight: Weight = .regular, relativeTo style: UIFont.TextStyle = .body,
@@ -191,12 +196,81 @@ enum StyledText {
         return text
     }
 
-    /// Text as it is, in one font and colour, `lineSpacing` between its lines.
+    /// Text as it is, in one font and colour, `lineSpacing` between its lines, its lines broken as a SwiftUI text's.
     static func plain(_ text: String, font: UIFont, color: UIColor, lineSpacing: CGFloat) -> NSAttributedString {
+        NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color,
+                                                      .paragraphStyle: paragraphStyle(lineSpacing: lineSpacing)])
+    }
+
+    /// `lineSpacing` between lines, which break as SwiftUI text breaks them: a last line of one word takes the word
+    /// before it along.
+    private static func paragraphStyle(lineSpacing: CGFloat) -> NSParagraphStyle {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = lineSpacing
-        return NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color,
-                                                              .paragraphStyle: paragraph])
+        paragraph.lineBreakStrategy = .standard
+        return paragraph
+    }
+
+    /// What a person typed (a prompt, an answer) as it is, in one font and colour, `lineSpacing` between its lines.
+    /// With `markerColor`, Claude Code's image markers (`[Image #N]`) show as a photo symbol and "Image N" in that
+    /// colour, the symbol drawn at the display's `scale`. One paragraph and one pixel block, as the one SwiftUI text it
+    /// replaces: its line breaks are line separators, and its first baseline is drawn on the nearest pixel.
+    static func typed(_ text: String, font: UIFont, color: UIColor, lineSpacing: CGFloat, markerColor: UIColor?,
+                      scale: CGFloat) -> NSAttributedString {
+        func words(_ piece: String) -> String {
+            piece.replacingOccurrences(of: "\r\n", with: "\u{2028}").replacingOccurrences(of: "\n", with: "\u{2028}")
+        }
+        let result = NSMutableAttributedString()
+        let parts = markerColor == nil ? [PromptText.Part.text(text)] : PromptText.parts(text)
+        for part in parts {
+            switch part {
+            case .text(let piece):
+                result.append(NSAttributedString(string: words(piece),
+                                                 attributes: [.font: font, .foregroundColor: color]))
+            case .image(let n):
+                let markerColor = markerColor ?? color
+                if let photo = symbol("photo", font: font, color: markerColor, scale: scale) {
+                    result.append(photo.text)
+                }
+                result.append(NSAttributedString(string: " Image \(n)",
+                                                 attributes: [.font: font, .foregroundColor: markerColor]))
+            }
+        }
+        result.addAttributes([.paragraphStyle: paragraphStyle(lineSpacing: lineSpacing), .atelierPixelBlock: true],
+                             range: NSRange(location: 0, length: result.length))
+        return result
+    }
+
+    /// An SF Symbol in text of `font`, as SwiftUI draws one there: at the font's size, its baseline on the text's and
+    /// then moved to the nearest pixel; drawn once as plain pixels at `scale` (TextKit would otherwise place a symbol
+    /// image by its alignment rectangle). Its width too; nil when the system has no such symbol.
+    static func symbol(_ name: String, font: UIFont, color: UIColor,
+                       scale: CGFloat) -> (text: NSMutableAttributedString, width: CGFloat)? {
+        let configuration = UIImage.SymbolConfiguration(pointSize: font.pointSize, weight: .regular, scale: .medium)
+        guard let symbol = UIImage(systemName: name, withConfiguration: configuration) else { return nil }
+        let size = symbol.size
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = scale
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            symbol.withTintColor(color, renderingMode: .alwaysOriginal).draw(at: .zero)
+        }
+        // How far the image's top stands below the line's top, on the pixel grid.
+        let below = font.ascender - (size.height - (symbol.baselineOffsetFromBottom ?? 0))
+        let top = (below * scale).rounded() / scale
+        let attachment = NSTextAttachment(image: image)
+        attachment.bounds = CGRect(x: 0, y: font.ascender - top - size.height, width: size.width, height: size.height)
+        let text = NSMutableAttributedString(attachment: attachment)
+        text.addAttributes([.font: font, .foregroundColor: color], range: NSRange(location: 0, length: text.length))
+        return (text, size.width)
+    }
+
+    /// The traits a SwiftUI view's text is styled for: its text size, the screen's scale and the theme's appearance.
+    static func traits(_ size: DynamicTypeSize, scale: CGFloat) -> UITraitCollection {
+        UITraitCollection { traits in
+            traits.preferredContentSizeCategory = UIContentSizeCategory(size)
+            traits.displayScale = scale
+            traits.userInterfaceStyle = Aurora.isLight ? .light : .dark
+        }
     }
 
     /// What accessibility reads of a styled text: its words, markers and padding as they are drawn, without the
@@ -361,29 +435,16 @@ private struct ProseStyle {
     }
 
     /// A task item's box: the SF Symbol drawn into an image in the text, as SwiftUI draws it beside text aligned on
-    /// the first baseline: the symbol's baseline on the text's, then moved to the nearest pixel.
+    /// the first baseline (`StyledText.symbol`), marked with whether the task is done for Copy.
     private func checkbox(_ checked: Bool) -> (NSAttributedString, CGFloat) {
-        let configuration = UIImage.SymbolConfiguration(pointSize: body.pointSize, weight: .regular, scale: .medium)
         let color = UIColor(checked ? Aurora.violetSoft : Aurora.text4)
-        guard let symbol = UIImage(systemName: checked ? "checkmark.square.fill" : "square",
-                                   withConfiguration: configuration) else {
+        let scale = traits.displayScale > 0 ? traits.displayScale : UITraitCollection.current.displayScale
+        guard let box = StyledText.symbol(checked ? "checkmark.square.fill" : "square", font: body, color: color,
+                                          scale: scale) else {
             return (NSAttributedString(string: checked ? "☑" : "☐", attributes: [.font: body]), 0)
         }
-        let size = symbol.size
-        // Drawn once, as plain pixels: TextKit would otherwise place a symbol image by its alignment rectangle.
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = traits.displayScale > 0 ? traits.displayScale : UITraitCollection.current.displayScale
-        let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
-            symbol.withTintColor(color, renderingMode: .alwaysOriginal).draw(at: .zero)
-        }
-        // How far the image's top stands below the line's top, on the pixel grid.
-        let below = body.ascender - (size.height - (symbol.baselineOffsetFromBottom ?? 0))
-        let top = (below * format.scale).rounded() / format.scale
-        let attachment = NSTextAttachment(image: image)
-        attachment.bounds = CGRect(x: 0, y: body.ascender - top - size.height, width: size.width, height: size.height)
-        let text = NSMutableAttributedString(attachment: attachment)
-        text.addAttributes([.font: body, .foregroundColor: color], range: NSRange(location: 0, length: text.length))
-        return (text, size.width)
+        box.text.addAttribute(.atelierTaskBox, value: checked, range: NSRange(location: 0, length: box.text.length))
+        return (box.text, box.width)
     }
 
     /// A rule: a paragraph as tall as the hairline and the room around it, whose words ("---", as it is written)

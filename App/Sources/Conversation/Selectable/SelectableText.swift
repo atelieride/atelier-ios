@@ -2,23 +2,27 @@ import SwiftUI
 import UIKit
 
 /// Text whose words select with the system's handles, as in Notes: a read-only TextKit 2 text view, as tall as its
-/// text for the width offered (`wraps: false`: on one line per paragraph, as wide as its widest line). Accessibility
-/// reads it as one static text, `label`, made on the SwiftUI side: the UIKit views inside are hidden from it, so a
-/// container that ignores its children (a reply read as one) still answers for every point of it. Links open as
-/// SwiftUI's do, through the environment's `openURL`.
+/// text for the width offered (`wraps: false`: on one line per paragraph, as wide as its widest line). It takes the
+/// whole width offered, or with `hugs` only as much as its widest line, as a SwiftUI text does. Accessibility reads it
+/// as one static text, `label`, made on the SwiftUI side: the UIKit views inside are hidden from it, so a container
+/// that ignores its children (a reply read as one) still answers for every point of it. Links open as SwiftUI's do,
+/// through the environment's `openURL`; the edit menu adds Copy Message when the environment has the message's text
+/// (`messageText`).
 struct SelectableText: View {
     let text: NSAttributedString
     let wraps: Bool
+    let hugs: Bool
     let label: String
 
-    init(_ text: NSAttributedString, wraps: Bool = true, label: String) {
+    init(_ text: NSAttributedString, wraps: Bool = true, hugs: Bool = false, label: String) {
         self.text = text
         self.wraps = wraps
+        self.hugs = hugs
         self.label = label
     }
 
     var body: some View {
-        SelectableTextHost(text: text, wraps: wraps)
+        SelectableTextHost(text: text, wraps: wraps, hugs: hugs)
             .accessibilityElement()
             .accessibilityLabel(Text(verbatim: label))
             .accessibilityAddTraits(.isStaticText)
@@ -31,10 +35,17 @@ struct SelectableText: View {
     }
 }
 
+extension EnvironmentValues {
+    /// The whole message a selectable text belongs to, which its edit menu's Copy Message copies: a reply's Markdown
+    /// as it came, a prompt's or an answer's text as typed. Without one the menu has no Copy Message.
+    @Entry var messageText: String? = nil
+}
+
 /// The text view inside `SelectableText`, sized by `TextMeasure`.
 struct SelectableTextHost: UIViewRepresentable {
     let text: NSAttributedString
     let wraps: Bool
+    let hugs: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -46,6 +57,7 @@ struct SelectableTextHost: UIViewRepresentable {
 
     func updateUIView(_ box: SelectableTextBox, context: Context) {
         context.coordinator.openURL = context.environment.openURL
+        context.coordinator.messageText = context.environment.messageText
         box.textView.wraps = wraps
         box.textView.show(text)
         box.textView.tintColor = UIColor(Aurora.brand)
@@ -53,21 +65,38 @@ struct SelectableTextHost: UIViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: SelectableTextBox, context: Context) -> CGSize? {
         let width = wraps ? proposal.width.flatMap { $0.isFinite ? $0 : nil } : nil
-        let size = TextMeasure.measure(text, width: width, scale: context.environment.displayScale).size
+        let measured = TextMeasure.measure(text, width: width, scale: context.environment.displayScale)
         // A hair under the pixel it ends on: SwiftUI rounds a size up to the pixel, and a whole number of pixels can
-        // come out a hair over it in floating point, a pixel more.
-        return CGSize(width: width ?? size.width - 0.0001, height: size.height - 0.0001)
+        // come out a hair over it in floating point, a pixel more. Hugging, it reports its widest line as a SwiftUI
+        // text does, even when that is a little more than the width offered.
+        let fitted = width.map { hugs ? measured.lineWidth - 0.0001 : $0 } ?? measured.size.width - 0.0001
+        return CGSize(width: fitted, height: measured.size.height - 0.0001)
     }
 
     @MainActor
     final class Coordinator: NSObject, UITextViewDelegate {
         var openURL: OpenURLAction?
+        var messageText: String?
 
         /// A tap on a link opens it as SwiftUI text does; any other item keeps UIKit's action.
         func textView(_ textView: UITextView, primaryActionFor textItem: UITextItem,
                       defaultAction: UIAction) -> UIAction? {
             guard case .link(let url) = textItem.content, let openURL else { return defaultAction }
             return UIAction { _ in openURL(url) }
+        }
+
+        /// The system's actions for the selection, then Copy Message when the text belongs to a message.
+        func textView(_ textView: UITextView, editMenuForTextIn range: NSRange,
+                      suggestedActions: [UIMenuElement]) -> UIMenu? {
+            guard let message = messageText else { return UIMenu(children: suggestedActions) }
+            let copyMessage = UIAction(title: "Copy Message", image: UIImage(systemName: "text.bubble")) { _ in
+                Pasteboard.copy(message)
+            }
+            return UIMenu(children: suggestedActions + [copyMessage])
+        }
+
+        func textViewDidChangeSelection(_ textView: UITextView) {
+            (textView as? SelectableTextView)?.selectionDidChange()
         }
     }
 }
@@ -86,7 +115,10 @@ private struct FirstBaseline: ViewModifier {
         return content.alignmentGuide(.firstTextBaseline) { dimensions in
             let width = wraps ? dimensions.width : nil
             let baseline = MainActor.assumeIsolated { TextMeasure.firstBaseline(of: text, width: width) }
-            return (baseline * scale).rounded() / scale
+            // A hair short of the pixel: a SwiftUI text beside it can put its guide a hair short of the same pixel in
+            // floating point, and this text standing that hair higher would make the stack around them a pixel
+            // taller.
+            return (baseline * scale).rounded() / scale - 0.000001
         }
     }
 }
@@ -113,7 +145,8 @@ final class SelectableTextBox: UIView {
 
 /// A read-only, selectable TextKit 2 text view that never scrolls: no insets or line padding, a clear background,
 /// links in the text's own colours, the selection tinted by `tintColor`. Its marked paragraphs (inline code, washes,
-/// rules) and pixel blocks draw through `MarkedLayout`.
+/// rules) and pixel blocks draw through `MarkedLayout`. Copy puts plain text; `TextSelection` hears when its selection
+/// begins and ends.
 final class SelectableTextView: UITextView {
     // Its own TextKit 2 stack, kept here (the text view holds it only through its container). Never UITextView's
     // `layoutManager`: asking for it turns the view to TextKit 1.
@@ -176,6 +209,52 @@ final class SelectableTextView: UITextView {
         super.layoutSubviews()
     }
 
+    /// Copy puts the selected words as plain text (`Pasteboard.plainText`), never the styled text: a command pastes
+    /// as it reads, and words pasted into a document take its style rather than the app's fonts and colours.
+    override func copy(_ sender: Any?) {
+        let range = selectedRange
+        guard range.length > 0, let text = attributedText else { return }
+        Pasteboard.copy(Pasteboard.plainText(of: text, in: range))
+    }
+
+    /// Select All too, while the selection isn't the whole text: UIKit offers it only in text that can be edited.
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(selectAll(_:)) { return selectedRange.length < attributedText.length }
+        return super.canPerformAction(action, withSender: sender)
+    }
+
+    /// Only selecting takes the focus (a hold or a double tap on a word), never a plain tap: a tap on the text leaves
+    /// the keyboard with the composer.
+    override func becomeFirstResponder() -> Bool {
+        guard isFirstResponder || isSelectingByHand else { return false }
+        return super.becomeFirstResponder()
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        // Not the first responder (any more): what it had selected isn't up. A refused resign keeps it.
+        if !isFirstResponder { TextSelection.shared.ended(self) }
+        return resigned
+    }
+
+    /// A hold or a double tap on the text is under way or just recognised: the gestures that select words.
+    private var isSelectingByHand: Bool {
+        (gestureRecognizers ?? []).contains { recognizer in
+            let selects = recognizer is UILongPressGestureRecognizer
+                || ((recognizer as? UITapGestureRecognizer)?.numberOfTapsRequired ?? 0) > 1
+            return selects && [.began, .changed, .ended].contains(recognizer.state)
+        }
+    }
+
+    /// Tells `TextSelection` whether this view holds a selection now.
+    func selectionDidChange() {
+        if selectedRange.length > 0 {
+            TextSelection.shared.began(self)
+        } else {
+            TextSelection.shared.ended(self)
+        }
+    }
+
     /// The text as measured for this width, its paragraphs where the measure put them.
     private func showLaidOut() {
         guard let source else { return }
@@ -196,6 +275,9 @@ enum TextMeasure {
         /// Its width (the widest line when measured without a width) and height, rounded up to the pixel as a SwiftUI
         /// text's.
         let size: CGSize
+        /// Its widest line, rounded up to the pixel: how wide a SwiftUI text is, which can be a little wider than the
+        /// width it was measured for (the space a wrapped line ends with counts, up to that width).
+        let lineWidth: CGFloat
         /// From its top to its first line's baseline.
         let firstBaseline: CGFloat
         /// The text to lay out at that width: the text given, with more space after a pixel block whose height
@@ -203,10 +285,11 @@ enum TextMeasure {
         let text: NSAttributedString
     }
 
-    /// A text laid out as it is: its size, first baseline, and each paragraph's range and height (from its first
-    /// line's top to its last line's bottom).
+    /// A text laid out as it is: its size, its widest line, first baseline, and each paragraph's range and height
+    /// (from its first line's top to its last line's bottom).
     private struct Natural {
         let size: CGSize
+        let lineWidth: CGFloat
         let firstBaseline: CGFloat
         let paragraphs: [(range: NSRange, height: CGFloat)]
     }
@@ -281,7 +364,7 @@ enum TextMeasure {
             laid = natural(snapped, width: width)
         }
         let size = CGSize(width: up(laid.size.width), height: up(laid.size.height))
-        let result = Measured(size: size, firstBaseline: laid.firstBaseline, text: shown)
+        let result = Measured(size: size, lineWidth: up(laid.lineWidth), firstBaseline: laid.firstBaseline, text: shown)
         measured.setObject(Box(result), forKey: key)
         return result
     }
@@ -301,12 +384,18 @@ enum TextMeasure {
         manager.ensureLayout(for: document)
         let used = manager.usageBoundsForTextContainer
         var firstBaseline: CGFloat?
+        var lineWidth: CGFloat = 0
         var paragraphs: [(range: NSRange, height: CGFloat)] = []
         manager.enumerateTextLayoutFragments(from: document.location, options: []) { fragment in
             let lines = fragment.textLineFragments
             guard let first = lines.first, let last = lines.last else { return true }
             if firstBaseline == nil {
                 firstBaseline = fragment.layoutFragmentFrame.minY + first.typographicBounds.minY + first.glyphOrigin.y
+            }
+            // A line's bounds, as SwiftUI measures a text's lines: the space a wrapped line ends with counts, up to
+            // the width offered (it hangs past it), and its line break doesn't.
+            for line in lines {
+                lineWidth = max(lineWidth, fragment.layoutFragmentFrame.minX + line.typographicBounds.maxX)
             }
             let range = fragment.rangeInElement
             let start = contentStorage.offset(from: document.location, to: range.location)
@@ -315,7 +404,8 @@ enum TextMeasure {
                                last.typographicBounds.maxY - first.typographicBounds.minY))
             return true
         }
-        let result = Natural(size: used.size, firstBaseline: firstBaseline ?? 0, paragraphs: paragraphs)
+        let result = Natural(size: used.size, lineWidth: lineWidth, firstBaseline: firstBaseline ?? 0,
+                             paragraphs: paragraphs)
         natural.setObject(Box(result), forKey: key)
         return result
     }

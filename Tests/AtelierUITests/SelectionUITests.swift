@@ -1,8 +1,10 @@
 import XCTest
 
 /// The conversation's text: how every kind of text in it looks (the shots are the baseline that a change to how the
-/// text is drawn is compared with), and, later, how it is selected and copied. The fake host adds a rich reply to
-/// s-refactor (`-FakeHostRichReply YES`): every Markdown construct the conversation draws, in one entry.
+/// text is drawn is compared with), and how it is selected and copied. The fake host adds a rich reply to
+/// s-refactor (`-FakeHostRichReply YES`): every Markdown construct the conversation draws, in one entry. Copies go
+/// to the app's stand-in pasteboard (`-FakePasteboard YES`), read through the probe `pasteboard-probe`: a test never
+/// touches the real one, which a simulator can share with the Mac.
 @MainActor
 final class SelectionUITests: AtelierUITestCase {
     private var conversationList: XCUIElement { app.collectionViews["conversation-list"] }
@@ -13,7 +15,7 @@ final class SelectionUITests: AtelierUITestCase {
     /// s-refactor's conversation with the rich reply (entry 5, after the overview, entry 4), in `style` (nil: the
     /// default, Conversation) and at text size `size` (nil: the default).
     func openRichConversation(style: String?, size: String?) {
-        var extra = ["-FakeHostRichReply", "YES", "-SteadyCaret", "YES"]
+        var extra = ["-FakeHostRichReply", "YES", "-SteadyCaret", "YES", "-FakePasteboard", "YES"]
         if let style { extra += ["-ClaudeSessionStyle", style] }
         if let size { extra += ["-UIPreferredContentSizeCategoryName", size] }
         openSessions(extra: extra)
@@ -141,6 +143,142 @@ final class SelectionUITests: AtelierUITestCase {
             XCTAssertTrue(rich.images["Unchecked"].exists, "the open task doesn't say it is open")
             app.terminate()
         }
+    }
+
+    // MARK: Selecting and copying
+
+    /// What the stand-in pasteboard holds: the probe's label, empty before the first copy.
+    private var copied: String { element("pasteboard-probe").label }
+
+    /// An item of the edit menu, as UIKit draws it (a menu item, or a button in the newer bar). The bar shows a few
+    /// items at a time: its pages are turned until the item shows.
+    private func menuItem(_ name: String) -> XCUIElement {
+        func shown() -> XCUIElement? {
+            let item = app.menuItems[name]
+            if item.exists { return item }
+            let button = app.buttons[name]
+            return button.exists ? button : nil
+        }
+        for _ in 0..<3 {
+            if let item = shown() { return item }
+            let next = app.buttons["Next Page"]
+            guard next.exists, next.isEnabled, next.isHittable else { break }
+            next.tap()
+        }
+        return shown() ?? app.menuItems[name]
+    }
+
+    /// The rich reply on screen, in `style`, copies going to the stand-in pasteboard: its probe is there before
+    /// anything is copied, so a copy never reaches the real pasteboard.
+    private func openTheRichReply(style: String? = nil, file: StaticString = #filePath, line: UInt = #line) {
+        openRichConversation(style: style, size: nil)
+        waitFor(element("pasteboard-probe"), file: file, line: line)
+        goToTheStart()
+        bring("entry-5", file: file, line: line)
+        waitFor(rich, file: file, line: line)
+    }
+
+    /// The rich reply's paragraph, "A paragraph with **bold**, …", as accessibility reads it.
+    private var paragraph: XCUIElement {
+        rich.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "A paragraph with")).firstMatch
+    }
+
+    /// The word "paragraph", the second of the paragraph's first line (in both styles: 14 to 84 pt from its start).
+    private var wordParagraph: XCUICoordinate {
+        paragraph.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 48, dy: 8))
+    }
+
+    /// Holds the word "paragraph" as a person does to select it, until the edit menu shows.
+    private func holdTheWordParagraph(file: StaticString = #filePath, line: UInt = #line) {
+        waitFor(paragraph, file: file, line: line)
+        wordParagraph.press(forDuration: 0.8)
+        waitUntil({ self.menuItem("Copy").exists }, "holding a word shows no edit menu", file: file, line: line)
+    }
+
+    /// Holding a word selects it, as in Notes: the edit menu offers Copy, and Copy Message for the whole reply.
+    func testHoldingAWordSelectsIt() {
+        openTheRichReply()
+        holdTheWordParagraph()
+        shot("selection-word-held")
+        XCTAssertTrue(menuItem("Copy Message").exists, "the edit menu offers no Copy Message")
+        shot("selection-copy-message")
+    }
+
+    /// Copy puts exactly the word held.
+    func testCopyPutsTheSelectedWord() {
+        openTheRichReply()
+        holdTheWordParagraph()
+        menuItem("Copy").tap()
+        waitUntil({ self.copied == "paragraph" }, "Copy put \"\(copied)\"")
+    }
+
+    /// Select All takes the whole run of prose the word is in, from the first heading to the heading before the code
+    /// block, across its paragraphs and lists; the code block is a text of its own.
+    func testSelectAllCrossesParagraphs() {
+        openTheRichReply()
+        holdTheWordParagraph()
+        menuItem("Select All").tap()
+        waitUntil({ self.menuItem("Copy").exists }, "no edit menu over the whole text")
+        shot("selection-all")
+        menuItem("Copy").tap()
+        waitUntil({ self.copied.hasPrefix("Selection sample") }, "Select All, Copy put \"\(copied)\"")
+        let text = copied
+        XCTAssertTrue(text.contains("A paragraph with bold"), text)
+        XCTAssertTrue(text.contains("an open task"), text)
+        XCTAssertFalse(text.contains("selectedRange"), "the selection ran into the code block: \(text)")
+    }
+
+    /// Copy Message copies the whole reply as Claude wrote it, in Markdown.
+    func testCopyMessageCopiesTheMarkdown() {
+        openTheRichReply()
+        holdTheWordParagraph()
+        menuItem("Copy Message").tap()
+        waitUntil({ self.copied.hasPrefix("# Selection sample") }, "Copy Message put \"\(copied)\"")
+        XCTAssertTrue(copied.contains("`inline code`"), copied)
+    }
+
+    /// A prompt's words select too, and Copy Message copies the prompt as it was typed.
+    func testAPromptIsSelectable() {
+        openRichConversation(style: nil, size: nil)
+        waitFor(element("pasteboard-probe"))
+        bring("entry-149", absentIsOlder: true)
+        let prompt = element("entry-149")
+        XCTAssertEqual(prompt.label, "You: Explain the focus handling before you go on.")
+        // The bubble stands against the trailing edge of the row, as wide as its words: on its first line.
+        prompt.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0)).withOffset(CGVector(dx: 0, dy: 18))
+            .press(forDuration: 0.8)
+        waitUntil({ self.menuItem("Copy Message").exists }, "holding a prompt's word shows no Copy Message")
+        menuItem("Copy Message").tap()
+        waitUntil({ self.copied == "Explain the focus handling before you go on." }, "Copy Message put \"\(copied)\"")
+    }
+
+    /// A tap on a reply's text selects nothing and shows no menu, and the composer keeps the keyboard.
+    func testATapOnTextSelectsNothing() {
+        openRichConversation(style: nil, size: nil)
+        // s-refactor waits on a permission: its card's "No, and tell Claude…" opens the composer.
+        let amend = element("dialog-amend")
+        waitFor(amend, timeout: 10)
+        for _ in 0..<10 where !amend.isHittable { drag(older: false) }
+        amend.tap()
+        waitFor(element("composer-field"))
+        waitUntil({ self.app.keyboards.count > 0 }, "the keyboard didn't come")
+        goToTheStart()
+        bring("entry-5")
+        waitFor(paragraph)
+        XCTAssertEqual(app.keyboards.count, 1, "the keyboard went before the tap")
+        wordParagraph.tap()
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        XCTAssertFalse(menuItem("Copy").exists, "a tap showed the edit menu")
+        XCTAssertFalse(menuItem("Copy Message").exists, "a tap showed the edit menu")
+        XCTAssertEqual(app.keyboards.count, 1, "the tap took the keyboard away from the composer")
+    }
+
+    /// In the Terminal style too, Copy puts exactly the word held.
+    func testTerminalStyleSelectsToo() {
+        openTheRichReply(style: "terminal")
+        holdTheWordParagraph()
+        menuItem("Copy").tap()
+        waitUntil({ self.copied == "paragraph" }, "Copy put \"\(copied)\"")
     }
 
     private var rich: XCUIElement { element("entry-5") }

@@ -29,6 +29,7 @@ struct AtelierApp: App {
         AtelierTerminalView.steadyCaret = options.steadyCaret
         ImageClipboard.fixtures = options.fakeClipboardImages
         PhotoPicks.fixtures = options.fakePhotoPicks
+        Pasteboard.fake = options.fakePasteboard
         ComposerTextView.exposesPlaceholder = options.exposeMotion
         WhatsNewSeen.buildOverride = options.whatsNewBuild
         if let unfolded = options.accountsUnfolded {
@@ -163,12 +164,16 @@ struct AtelierApp: App {
         }
     }
 
-    /// What the fake host received, for a UI test to read (`-FakeHostProbe YES`, Debug only).
+    /// What the fake host received (`-FakeHostProbe YES`) and what the stand-in pasteboard holds
+    /// (`-FakePasteboard YES`), for a UI test to read (Debug only).
     @ViewBuilder
     private var probe: some View {
         #if DEBUG
         if options.fakeHostProbe, let host = AppServices.fakeHost {
             FakeHostProbe(log: host.log)
+        }
+        if options.fakePasteboard {
+            PasteboardProbe()
         }
         // The alternate icon on the Home Screen, for the icon's UI tests (`-AppIconFollows YES`): one point in the
         // corner, so it never takes a tap.

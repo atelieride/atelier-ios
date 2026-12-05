@@ -257,13 +257,7 @@ struct MarkdownView: View {
     }
 
     /// The text size, the screen's scale and the theme's appearance the prose is styled for.
-    private var traits: UITraitCollection {
-        UITraitCollection { traits in
-            traits.preferredContentSizeCategory = UIContentSizeCategory(dynamicTypeSize)
-            traits.displayScale = displayScale
-            traits.userInterfaceStyle = Aurora.isLight ? .light : .dark
-        }
-    }
+    private var traits: UITraitCollection { StyledText.traits(dynamicTypeSize, scale: displayScale) }
 
     @ViewBuilder
     private func runView(_ run: MarkdownRun, codeIndexes: [Int: Int]) -> some View {
