@@ -8,6 +8,17 @@ commit count of HEAD).
 Each change is a bullet, `**what**` first. A change whose computer side isn't in an Atelier release yet starts with
 `[Atelier > <the last release without it>]`: the app marks it until the computer runs a newer Atelier.
 
+## 272
+
+- [Atelier > 0.2.0-beta.37] **Allow or Deny from the notification**: when a session asks for a permission, press and
+  hold its notification for Allow and Deny. Either opens Atelier on that session and asks Face ID for that very
+  request; if it was already answered on the computer, nothing is sent and the app says so.
+- [Atelier > 0.2.0-beta.37] **See what a session changed**: a pill above the message box ("3 files +52 −6") opens the
+  files the session changed, with their added and removed lines. Tap a file to read its changed lines; the arrows at
+  the bottom go to the next one. Also from ··· › Changes and from the files button in To review.
+- [Atelier > 0.2.0-beta.37] **Filtered as on the computer**: this session (always first), its activity, its workspace or
+  the whole project. Read-only: to commit or change something, ask Claude.
+
 ## 252
 
 - **One tap starts a session**: the "+" of a window, workspace or activity starts a Claude session there at once, on
