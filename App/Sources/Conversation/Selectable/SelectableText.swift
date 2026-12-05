@@ -251,10 +251,15 @@ final class SelectableTextView: UITextView {
         return super.canPerformAction(action, withSender: sender)
     }
 
-    /// A plain tap on the text doesn't take the focus: the keyboard stays with the composer. Anything else does.
+    /// A plain tap on the text doesn't take the focus: the keyboard stays with the composer. Anything else does, and
+    /// begins a selection: `TextSelection` hears of it before the focus moves, so the list around holds still before
+    /// the composer lets the keyboard go, and a selection taken over from another text view is never without one.
     override func becomeFirstResponder() -> Bool {
         guard isFirstResponder || Self.takesFocus(gesturesUnderWay: gesturesUnderWay) else { return false }
-        return super.becomeFirstResponder()
+        TextSelection.shared.began(self)
+        let became = super.becomeFirstResponder()
+        if !became { TextSelection.shared.ended(self) }
+        return became
     }
 
     /// Whether the text view takes the focus while `gestures` are under way: unless they are all single taps. Any
@@ -266,8 +271,12 @@ final class SelectableTextView: UITextView {
 
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
-        // Not the first responder (any more): what it had selected isn't up. A refused resign keeps it.
-        if !isFirstResponder { TextSelection.shared.ended(self) }
+        // Not the first responder (any more): its selection goes, so it never comes back with the view (its row
+        // scrolled away and back, the focus back in it). A refused resign keeps it.
+        if !isFirstResponder {
+            if selectedRange.length > 0 { selectedRange = NSRange(location: selectedRange.location, length: 0) }
+            TextSelection.shared.ended(self)
+        }
         return resigned
     }
 

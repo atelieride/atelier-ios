@@ -63,6 +63,8 @@ struct SelectableTextTests {
     @Test("the selection is one view's at a time: it begins with words selected, moves to the next view, ends when emptied or resigned, and clears")
     func oneSelectionAtATime() {
         let selection = TextSelection.shared
+        // The selection is the app's: another test may have left one.
+        selection.clear()
         var changes: [Bool] = []
         selection.onChange = { changes.append($0) }
         defer { selection.onChange = nil }
@@ -91,6 +93,173 @@ struct SelectableTextTests {
         #expect(first.selectedRange.length == 0)
         #expect(selection.active == nil)
         #expect(changes == [true, false, true, false])
+    }
+
+    /// A shown window of its own, `height` tall, holding `controller`'s view (a plain one when nil). It stands clear of
+    /// the status bar and the home indicator: no safe area comes in after its first layout and moves what it shows.
+    private func window(height: CGFloat = 100, _ controller: UIViewController? = nil) throws -> UIWindow {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 100, width: 390, height: height)
+        window.rootViewController = controller ?? UIViewController()
+        window.isHidden = false
+        window.layoutIfNeeded()
+        return window
+    }
+
+    @Test("a text view that takes the focus from one with words selected takes the selection over, with no moment of none; a text view that lets the focus go empties its selection")
+    func theFocusMovesTheSelection() throws {
+        let selection = TextSelection.shared
+        selection.clear()
+        var changes: [Bool] = []
+        selection.onChange = { changes.append($0) }
+        defer { selection.onChange = nil }
+        let window = try window()
+        defer { window.isHidden = true }
+        let first = view("first words")
+        let second = view("second words")
+        window.rootViewController?.view.addSubview(first)
+        window.rootViewController?.view.addSubview(second)
+
+        #expect(first.becomeFirstResponder())
+        first.selectedRange = NSRange(location: 0, length: 5)
+        first.selectionDidChange()
+        #expect(changes == [true])
+        // A hold on the second view: it takes the focus before it selects its word.
+        #expect(second.becomeFirstResponder())
+        #expect(selection.active === second)
+        #expect(changes == [true])
+        #expect(first.selectedRange.length == 0, "the first view kept its words selected")
+
+        second.selectedRange = NSRange(location: 0, length: 6)
+        second.selectionDidChange()
+        // Another view takes the focus (the composer): nothing is left selected.
+        _ = second.resignFirstResponder()
+        #expect(second.selectedRange.length == 0, "the view kept its words selected")
+        #expect(selection.active == nil)
+        #expect(changes == [true, false])
+    }
+
+    /// A conversation list of replies; its card reads a dialog that shows nothing.
+    @MainActor
+    private final class Replies {
+        let controller = ConversationListController()
+        private let connection = SessionDialogTests.connection(ScriptedLinkFactory())
+        private let state = ConversationViewState()
+        /// A new value asks for the bottom, as the "New messages" pill's tap does.
+        var scrollRequest = 0
+
+        var list: UICollectionView { controller.view.subviews.compactMap { $0 as? UICollectionView }.first! }
+
+        /// The offset at the list's bottom.
+        var bottom: CGFloat { list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height }
+
+        /// The list shows replies 1…`count`, and below them the working row while Claude works.
+        func show(_ count: Int, working: Bool = false) {
+            let entries = (1...count).map {
+                Entry(n: $0, .reply("Reply \($0): a few words, enough for a line or two on a phone's screen."))
+            }
+            let rows = ConversationRows.make(entries: entries, pending: [], reachedStart: true, loadingOlder: false,
+                                             startedOver: false, working: working)
+            let content = RowContent.make(rows: rows, entries: entries, pending: [], waitingFor: nil, detail: nil,
+                                          since: nil)
+            let dialog = connection.openConversation("t1").dialog
+            controller.take(ConversationList(
+                rows: rows, content: content, style: .conversation, state: state, loadOlder: {}, olderReachable: false,
+                bottom: .constant(true), unseen: .constant(0), scrollRequest: scrollRequest,
+                card: CardHost(dialog: dialog, openTerminal: {}), cardAway: .constant(false), cardRequest: 0))
+        }
+
+        /// The list stands at its bottom, shown.
+        func placed() async -> Bool {
+            await eventually { self.list.alpha == 1 && abs(self.list.contentOffset.y - self.bottom) < 0.5 }
+        }
+    }
+
+    @Test("a selection holds the conversation list still; one taken over by another text view (none left, then the next, in one turn) holds it on; once none is left, the list goes back to its bottom")
+    func aSelectionHoldsTheList() async throws {
+        let selection = TextSelection.shared
+        selection.clear()
+        let replies = Replies()
+        let window = try window(height: 600, replies.controller)
+        defer { window.isHidden = true }
+        replies.show(30)
+        let list = replies.list
+        #expect(await replies.placed(), "not placed at its bottom: \(list.contentOffset.y), \(replies.bottom)")
+
+        let first = SelectableTextView()
+        let second = SelectableTextView()
+        selection.began(first)
+        replies.show(32)
+        let held = list.contentOffset.y
+        #expect(replies.bottom - held > ConversationListController.bottomSlack, "the new replies scrolled into view")
+
+        // The selection moves to another text view: none is left, then the other's, in one turn.
+        selection.ended(first)
+        selection.began(second)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(abs(list.contentOffset.y - held) < 0.5, "the list went for its bottom between the two")
+        replies.show(34)
+        #expect(abs(list.contentOffset.y - held) < 0.5, "the list follows its bottom again while text is selected")
+
+        selection.ended(second)
+        #expect(await eventually { abs(list.contentOffset.y - replies.bottom) < 0.5 }, "the list stayed held")
+    }
+
+    @Test("a list held at its bottom stays put when its working row goes before the reply comes, and when it grows taller as the keyboard goes; once the selection ends, it goes back to its bottom")
+    func aHeldListStaysAgainstItsContent() async throws {
+        let selection = TextSelection.shared
+        selection.clear()
+        let replies = Replies()
+        let window = try window(height: 400, replies.controller)
+        defer { window.isHidden = true }
+        replies.show(30, working: true)
+        let list = replies.list
+        #expect(await replies.placed(), "not placed at its bottom: \(list.contentOffset.y), \(replies.bottom)")
+
+        let held = SelectableTextView()
+        selection.began(held)
+        let offset = list.contentOffset.y
+        // Claude is done: the working row goes before the reply is in.
+        replies.show(30)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(abs(list.contentOffset.y - offset) < 0.5, "the list moved as its working row went")
+        // The keyboard goes as the selection takes the focus: the list grows taller.
+        window.frame.size.height = 700
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(abs(list.contentOffset.y - offset) < 0.5, "the list moved as it grew taller")
+        // Claude's reply comes.
+        replies.show(31)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(abs(list.contentOffset.y - offset) < 0.5, "the list moved as the reply came")
+
+        selection.ended(held)
+        #expect(await eventually { abs(list.contentOffset.y - replies.bottom) < 0.5 }, "the list stayed held")
+        #expect(list.contentInset.bottom == 0, "the room kept under the content stayed")
+    }
+
+    @Test("asking for the bottom while text is selected (the New messages pill) clears the selection, and the list goes to its content's end, not into the room the hold kept")
+    func askingForTheBottomEndsTheHold() async throws {
+        let selection = TextSelection.shared
+        selection.clear()
+        let replies = Replies()
+        let window = try window(height: 400, replies.controller)
+        defer { window.isHidden = true }
+        replies.show(30)
+        let list = replies.list
+        #expect(await replies.placed(), "not placed at its bottom: \(list.contentOffset.y), \(replies.bottom)")
+        // A word held, the keyboard gone, a reply in.
+        selection.began(SelectableTextView())
+        window.frame.size.height = 700
+        window.layoutIfNeeded()
+        replies.show(31)
+
+        replies.scrollRequest += 1
+        replies.show(31)
+        #expect(selection.active == nil, "the selection stayed")
+        #expect(list.contentInset.bottom == 0, "the room kept under the content stayed")
+        #expect(await eventually { abs(list.contentOffset.y - replies.bottom) < 0.5 }, "the list didn't go down")
     }
 
     /// The red, green and blue at `point` of `image`, 0–255.

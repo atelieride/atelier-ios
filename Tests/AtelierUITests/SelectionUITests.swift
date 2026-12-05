@@ -1,3 +1,4 @@
+import notify
 import XCTest
 
 /// The conversation's text: how every kind of text in it looks (the shots are the baseline that a change to how the
@@ -499,6 +500,171 @@ final class SelectionUITests: AtelierUITestCase {
             waitUntil({ self.copied.hasSuffix(question) }, "Select All, Copy put \"\(copied)\"")
             app.terminate()
         }
+    }
+
+    // MARK: The list around a selection
+
+    /// s-polish's reply, "Each empty state now says what to do next…", the conversation's newest entry when it opens.
+    private var polishReply: XCUIElement { element("entry-4") }
+
+    /// s-polish's short conversation, at its bottom, copies going to the stand-in pasteboard; `extra` adds launch
+    /// arguments.
+    private func openPolish(extra: [String] = [], file: StaticString = #filePath, line: UInt = #line) {
+        openSessions(extra: ["-FakePasteboard", "YES", "-SteadyCaret", "YES"] + extra)
+        scrollTo("session-s-polish", file: file, line: line).tap()
+        waitFor(conversationList, timeout: 10, file: file, line: line)
+        waitFor(element("pasteboard-probe"), file: file, line: line)
+        waitFor(polishReply, timeout: 10, file: file, line: line)
+        settle(polishReply)
+    }
+
+    /// The word "empty", the second of s-polish's reply.
+    private var wordEmpty: XCUICoordinate {
+        polishReply.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 55, dy: 10))
+    }
+
+    /// Holds the word "empty" until the edit menu shows.
+    private func holdTheWordEmpty(file: StaticString = #filePath, line: UInt = #line) {
+        wordEmpty.press(forDuration: 0.8)
+        waitUntil({ self.menuItem("Copy").exists }, "holding a word shows no edit menu", file: file, line: line)
+    }
+
+    /// Types `text` into the composer and sends it.
+    private func send(_ text: String, file: StaticString = #filePath, line: UInt = #line) {
+        let field = element("composer-field")
+        waitFor(field, file: file, line: line)
+        field.tap()
+        field.typeText(text)
+        // The keyboard's rise carries the composer up: a tap while it moves lands where Send was a moment before.
+        let button = element("composer-send")
+        var last = CGRect.null
+        waitUntil({
+            let now = button.frame
+            defer { last = now }
+            return button.isHittable && now == last
+        }, "Send kept moving", file: file, line: line)
+        button.tap()
+    }
+
+    /// On screen in the conversation, below the navigation bar and above the composer, and hittable.
+    private func inView(_ target: XCUIElement) -> Bool {
+        guard target.exists else { return false }
+        let frame = target.frame
+        return !frame.isEmpty && viewport.contains(CGPoint(x: frame.midX, y: frame.midY)) && target.isHittable
+    }
+
+    /// No selection is left: no edit menu shows, and a tap on `word`, the word that was held, brings none back (a
+    /// tap on selected words shows their menu again).
+    private func assertNothingSelected(tapping word: XCUICoordinate, _ message: String,
+                                       file: StaticString = #filePath, line: UInt = #line) {
+        waitUntil({ !self.menuItem("Copy").exists }, "\(message): the edit menu stayed", file: file, line: line)
+        word.tap()
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        XCTAssertFalse(menuItem("Copy").exists, "\(message): the word is still selected", file: file, line: line)
+    }
+
+    /// While a word is selected the list holds still: Claude's answer comes in below without moving the reply held,
+    /// and the edit menu stays up. A tap on an empty part of the list clears the selection, and the list goes on to
+    /// the newest entry. Each step of the fake Claude waits for the test's signal: the answer comes once the word is
+    /// held, however long holding it took.
+    func testASelectionHoldsTheListWhileClaudeWrites() {
+        let signal = "dev.useatelier.ios.uitests.prompt.\(UUID().uuidString)"
+        openPolish(extra: ["-FakeHostPromptSignal", signal])
+        send("Add a test")
+        waitUntil(timeout: 15, { self.app.keyboards.count == 0 }, "the keyboard stayed after Send")
+        // The prompt's entry and the Read Claude starts with.
+        notify_post(signal)
+        waitFor(element("entry-6"), timeout: 10)
+        settle(polishReply)
+        holdTheWordEmpty()
+        let held = polishReply.frame
+        let answer = element("entry-7")
+        XCTAssertFalse(answer.exists, "Claude answered before the word was held: nothing came while it was")
+        notify_post(signal)
+        waitFor(answer, timeout: 15)
+        // Rows that come in can move the list a moment after they show.
+        settle(polishReply)
+        XCTAssertEqual(polishReply.frame.minY, held.minY, accuracy: 1, "the list moved under the selection")
+        XCTAssertTrue(menuItem("Copy").exists, "the edit menu went as Claude answered")
+        shot("selection-held-while-claude-writes")
+        // The list's leading margin, beside the reply: no row there.
+        let margin = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: conversationList.frame.minX + 6, dy: held.midY))
+        margin.tap()
+        waitUntil({ !self.menuItem("Copy").exists }, "the tap beside the text left the selection up")
+        waitUntil({ self.inView(answer) }, "the newest entry didn't come into view")
+        shot("selection-cleared-newest-in-view")
+        assertNothingSelected(tapping: wordEmpty, "after a tap beside the text")
+    }
+
+    /// Dragging the list clears the selection: the edit menu doesn't come back once the list stops, so Copy can't be
+    /// reached.
+    func testScrollingClearsTheSelection() {
+        openTheRichReply()
+        holdTheWordParagraph()
+        // Toward older entries, a little: the paragraph stays on screen.
+        drag(older: true, fraction: 0.15)
+        settle(paragraph)
+        // UIKit brings a selection's menu back once a scroll ends.
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        XCTAssertFalse(menuItem("Copy").exists, "the edit menu came back after the drag")
+        assertNothingSelected(tapping: wordParagraph, "after a drag")
+    }
+
+    /// Tapping the composer clears the selection: the menu goes, and the keyboard comes up for the composer.
+    func testTheComposerClearsTheSelection() {
+        openPolish()
+        holdTheWordEmpty()
+        element("composer-field").tap()
+        waitUntil({ self.app.keyboards.count > 0 }, "the keyboard didn't come")
+        waitUntil({ !self.menuItem("Copy").exists }, "the edit menu stayed with the composer focused")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertFalse(menuItem("Copy").exists, "the edit menu came back")
+        XCTAssertEqual(app.keyboards.count, 1, "the keyboard went")
+    }
+
+    /// A selection doesn't come back with its row: scrolled far toward the newest entries and back, the reply shows no
+    /// menu and offers no Copy.
+    func testASelectionDoesNotComeBackWithItsRow() {
+        openTheRichReply()
+        holdTheWordParagraph()
+        for _ in 0..<6 { drag(older: false, fraction: 0.4) }
+        XCTAssertFalse(paragraph.exists && inView(paragraph), "the reply never left the screen")
+        bring("entry-5", absentIsOlder: true)
+        waitFor(paragraph)
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        XCTAssertFalse(menuItem("Copy").exists, "the selection came back with its row")
+        XCTAssertFalse(menuItem("Copy Message").exists, "the selection came back with its row")
+    }
+
+    /// Holding a word while the keyboard is up takes the focus from the composer and the keyboard goes: the list
+    /// doesn't follow its bottom down meanwhile, so the words pressed stay under the finger.
+    func testHoldingAWordWithTheKeyboardUpKeepsTheTextInPlace() {
+        openPolish()
+        element("composer-field").tap()
+        waitUntil({ self.app.keyboards.count > 0 }, "the keyboard didn't come")
+        settle(polishReply)
+        let pressed = polishReply.frame
+        holdTheWordEmpty()
+        waitUntil({ self.app.keyboards.count == 0 }, "the keyboard stayed while a word was held")
+        settle(polishReply)
+        shot("selection-held-keyboard-gone")
+        XCTAssertEqual(polishReply.frame.minY, pressed.minY, accuracy: 1, "the words held moved as the keyboard went")
+        XCTAssertTrue(menuItem("Copy").exists, "the selection went with the keyboard")
+    }
+
+    /// A tap on a tool row while a word is selected still unfolds the row.
+    func testAToolRowUnfoldsWhileTextIsSelected() {
+        openRichConversation(style: nil, size: nil)
+        waitFor(element("pasteboard-probe"))
+        bring("entry-154", absentIsOlder: true)
+        // The reply right under the edit's row: "The row takes `item`…", its second word.
+        let reply = element("entry-155")
+        waitFor(reply)
+        reply.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 45, dy: 10)).press(forDuration: 0.8)
+        waitUntil({ self.menuItem("Copy").exists }, "holding a word of the reply shows no edit menu")
+        element("entry-154").tap()
+        waitFor(element("entry-154-detail"))
     }
 
     private var rich: XCUIElement { element("entry-5") }
