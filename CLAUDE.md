@@ -403,3 +403,17 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
 - A Claude session started on the phone waits for the computer's accounts (they come with `usage`, after the state),
   within the link's wait: a UI test that starts one before the usage uses `-FakeHostUsageLag` with `-LinkWaitSeconds`
   above it, and checks after the tap that the usage hadn't come yet.
+- Debug-only switches for the changes' tests (`LaunchOptions`): `-OpenChangesAtLaunch <session id>` (the Changes sheet,
+  once the state lists it), `-FakeHostChangesOlderAtelier YES` (no `changes` anywhere), `-FakeHostChangesClosed YES`
+  (the window closed), `-FakeHostChangesGone <key>` (that file committed once read), `-FakeHostChangesCut YES` (a
+  2000-line cut diff), `-FakeHostChangesOpening <n>` (the computer still reading for n answers),
+  `-FakeHostChangesDiffFailAfter <n>`, `-FakeHostAwaySignal <name>` (each post sends the fake computer away or back).
+- The app's own `DiffLine` (ConversationRows) shadows AtelierCore's: write `AtelierCore.DiffLine` in the app, as for
+  `Layout`. A file-private type still clashes with an internal one of the same name elsewhere in the module
+  (`ChangeRow` in WhatsNewSheet): check names before adding views.
+- A nested `ForEach` (a head, then a `ForEach` of lines per item) inside a `LazyVStack` left an item's lines undrawn
+  under its head: flatten into one `ForEach` of rows (`FileDiffScreen`'s `DiffRow`).
+- The iOS 26 navigation bar holds its items to 36 pt high: a control that needs a 44 pt target (previous/next on the
+  file screen) goes in a bottom pill (`safeAreaInset`), not the bar.
+- The computer allows 20 `changes` reads a minute per phone: automatic re-reads are spaced (`ChangesModel.follow`,
+  3 s) and always read the last change; never re-read on every count change.
