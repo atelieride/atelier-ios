@@ -7,10 +7,10 @@ import UIKit
 /// real pasteboard, which a simulator can share with the Mac's.
 @MainActor
 enum Pasteboard {
+    #if DEBUG
     /// Debug: copies go to the stand-in.
     nonisolated(unsafe) static var fake = false
 
-    #if DEBUG
     /// Debug: what the stand-in holds; nil before the first copy. A view that reads it redraws at each copy.
     static var copied: String? { standIn.text }
     private static let standIn = StandInPasteboard()

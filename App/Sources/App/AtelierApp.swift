@@ -29,13 +29,13 @@ struct AtelierApp: App {
         AtelierTerminalView.steadyCaret = options.steadyCaret
         ImageClipboard.fixtures = options.fakeClipboardImages
         PhotoPicks.fixtures = options.fakePhotoPicks
-        Pasteboard.fake = options.fakePasteboard
         ComposerTextView.exposesPlaceholder = options.exposeMotion
         WhatsNewSeen.buildOverride = options.whatsNewBuild
         if let unfolded = options.accountsUnfolded {
             UserDefaults.standard.set(unfolded, forKey: ControlPanel.accountsOpenKey)
         }
         #if DEBUG
+        Pasteboard.fake = options.fakePasteboard
         // The gallery draws without a model: it wears the fake "Mac"'s theme itself.
         if options.widgetGallery, let theme = options.fakeHostTheme {
             LiveLook.shared.wear(FakeHost.look(theme: theme, terminalColors: .theme))
