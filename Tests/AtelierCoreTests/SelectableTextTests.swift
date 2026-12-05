@@ -367,37 +367,45 @@ struct SelectableTextTests {
         }
     }
 
-    @Test("the status bar's tap while text is selected clears the selection; a scroll of the reader's under way as the hold ends goes where they take it, over the room the hold kept, and the list never glides back to its bottom")
+    @Test("the status bar's tap while text is selected clears the selection; a scroll of the reader's under way as the hold ends goes where they take it, over the room the hold kept (the keyboard gone, or Claude's working row), and the list never glides back to its bottom")
     func aScrollThatEndsTheHoldIsTheReaders() async throws {
-        let selection = TextSelection.shared
-        selection.clear()
-        let replies = Replies()
-        let window = try window(height: 400, replies.controller)
-        defer { window.isHidden = true }
-        replies.show(30)
-        let list = replies.list
-        #expect(await replies.placed(), "not placed at its bottom: \(list.contentOffset.y), \(replies.bottom)")
-        // A word held, and the keyboard goes: room under the content.
-        let held = SelectableTextView()
-        selection.began(held)
-        window.frame.size.height = 700
-        window.layoutIfNeeded()
-        try await Task.sleep(for: .milliseconds(100))
+        for keyboardWent in [true, false] {
+            let selection = TextSelection.shared
+            selection.clear()
+            let replies = Replies()
+            let window = try window(height: 400, replies.controller)
+            defer { window.isHidden = true }
+            replies.show(30, working: !keyboardWent)
+            let list = replies.list
+            #expect(await replies.placed(), "not placed at its bottom: \(list.contentOffset.y), \(replies.bottom)")
+            // A word held, and room under the content: the keyboard goes (the list grows taller), or Claude is done
+            // and the working row goes (the list keeps its height).
+            let held = SelectableTextView()
+            selection.began(held)
+            if keyboardWent {
+                window.frame.size.height = 700
+                window.layoutIfNeeded()
+            } else {
+                replies.show(30)
+            }
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(list.contentInset.bottom > 0, "no room under the content (the keyboard went: \(keyboardWent))")
 
-        let controller = replies.controller
-        #expect(controller.scrollViewShouldScrollToTop(list))
-        #expect(selection.active == nil, "the status bar's tap left the selection up")
-        // The selection's end comes while the scroll is under way, and the reader's scroll goes on, well up.
-        try await Task.sleep(for: .milliseconds(50))
-        list.contentOffset.y -= 600
-        controller.scrollViewDidScrollToTop(list)
-        // Rows laid out where the scroll went take their real height and can shift it a few points; a glide back to
-        // the bottom would go the 300 pt the scroll went past the content's end.
-        let moved = try await farthestMove(of: list, for: .milliseconds(800))
-        #expect(moved < 40, "the list moved \(moved) pt after the reader's scroll")
-        #expect(list.contentInset.bottom == 0, "the room kept under the content stayed")
-        #expect(replies.bottom - list.contentOffset.y > 200, "back at its bottom")
-        withExtendedLifetime(held) {}
+            let controller = replies.controller
+            #expect(controller.scrollViewShouldScrollToTop(list))
+            #expect(selection.active == nil, "the status bar's tap left the selection up")
+            // The selection's end comes while the scroll is under way, and the reader's scroll goes on, well up.
+            try await Task.sleep(for: .milliseconds(50))
+            list.contentOffset.y -= 600
+            controller.scrollViewDidScrollToTop(list)
+            // Rows laid out where the scroll went take their real height and can shift it a few points; a glide back
+            // to the bottom would go most of the 600 pt the scroll went.
+            let moved = try await farthestMove(of: list, for: .milliseconds(800))
+            #expect(moved < 40, "moved \(moved) pt after the reader's scroll (the keyboard went: \(keyboardWent))")
+            #expect(list.contentInset.bottom == 0, "the room kept under the content stayed")
+            #expect(replies.bottom - list.contentOffset.y > 200, "back at its bottom (keyboard went: \(keyboardWent))")
+            withExtendedLifetime(held) {}
+        }
     }
 
     /// The red, green and blue at `point` of `image`, 0–255.
