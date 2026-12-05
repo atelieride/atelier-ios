@@ -2607,12 +2607,12 @@ final class AtelierUITests: AtelierUITestCase {
 
     // MARK: New sessions
 
-    /// More Options…, held on a workspace's "+": the New session sheet for it; another place and account picked there.
+    /// A tap on a workspace's "+": the New session sheet for it; another place and account picked there.
     func testNewSessionInAWorkspaceWithAnAccount() {
         openSessions()
-        scrollTo("plus-w-sidebar").press(forDuration: 1)
-        waitFor(app.buttons["More Options…"])
-        app.buttons["More Options…"].tap()
+        let plus = scrollTo("plus-w-sidebar")
+        waitUntil({ plus.isEnabled }, "Sidebar v2's + stayed disabled")
+        plus.tap()
         waitFor(element("new-session-start"))
         // The workspace whose "+" opened it is chosen, on the account its sessions share.
         let place = element("new-session-place")
@@ -2830,10 +2830,10 @@ final class AtelierUITests: AtelierUITestCase {
         XCTAssertTrue(app.buttons["New Session, Personal"].exists)
         XCTAssertFalse(app.buttons["New Workspace…"].exists)
         shot("41-project-plus-menu-workspaces-off")
-        app.buttons["More Options…"].tap()
-        waitFor(element("new-session-start"))
-        app.buttons["Cancel"].tap()
-        waitUntil({ !self.element("new-session-start").exists }, "the new session sheet stayed")
+        // The menu goes with a pick: a terminal there, then back to the list.
+        app.buttons["New Terminal"].tap()
+        waitFor(element("terminal"), timeout: 10)
+        back()
         // aurora-web is the first project, above relay.
         scrollToTop()
         scrollTo("plus-p-aurora").press(forDuration: 1)
@@ -2901,10 +2901,10 @@ final class AtelierUITests: AtelierUITestCase {
         XCTAssertTrue(app.buttons["New Session, Personal"].exists)
         XCTAssertFalse(app.buttons["New Activity…"].exists)
         shot("46-workspace-plus-menu-activities-off")
-        app.buttons["More Options…"].tap()
-        waitFor(element("new-session-start"))
-        app.buttons["Cancel"].tap()
-        waitUntil({ !self.element("new-session-start").exists }, "the new session sheet stayed")
+        // The menu goes with a pick: a terminal there, then back to the list.
+        app.buttons["New Terminal"].tap()
+        waitFor(element("terminal"), timeout: 10)
+        back()
         // Review's session sits in its workspace instead.
         XCTAssertFalse(element("activity-a-review").exists)
         scrollTo("session-s-tests")

@@ -1,12 +1,12 @@
 import notify
 import XCTest
 
-/// A head's "+" (a window's, a workspace's, an activity's): a tap starts a Claude session there at once, on the
-/// account its place's sessions share (else the default), and opens it as the New session sheet's Start would; held,
-/// it offers the rest. A slow computer's session opens only if the person stayed on the list. The bar's "+" opens the
-/// New session sheet already filled (where the person was last, else the workspace in front; the account the place's
-/// sessions share), each choice saying why, with pickers to change them and recent places to start in at once; held,
-/// it offers the menu it always had.
+/// A head's "+" (a window's, a workspace's, an activity's): a tap opens the New session sheet for its place, on the
+/// account most likely there (its sessions', else the nearest ones'), with an optional name; held, it offers a Claude
+/// session at once (on that account, or another), a terminal and a new place. A slow computer's session opens only if
+/// the person stayed on the list. The bar's "+" opens the same sheet already filled (where the person was last, else
+/// the workspace in front), each choice saying why, with pickers to change them and recent places to start in at once;
+/// held, it offers the menu it always had.
 @MainActor
 final class NewSessionUITests: AtelierUITestCase {
     /// A session's screen is up: its conversation, its terminal, or the moment before the computer lists it.
@@ -19,6 +19,15 @@ final class NewSessionUITests: AtelierUITestCase {
         let plus = scrollTo(id)
         waitUntil({ plus.isEnabled }, "\(id) stayed disabled")
         return plus
+    }
+
+    /// Holds `plus` and picks its menu's first item, a Claude session there at once.
+    private func startAtOnce(_ plus: XCUIElement) {
+        plus.press(forDuration: 1)
+        let item = app.buttons.matching(NSPredicate(format: "label == 'New Session' OR label BEGINSWITH 'New Session, '"))
+            .firstMatch
+        waitFor(item)
+        item.tap()
     }
 
     /// Waits for the new session's conversation, checking at every look that no sheet or menu came up instead.
@@ -36,25 +45,52 @@ final class NewSessionUITests: AtelierUITestCase {
 
     // MARK: A tap
 
-    /// A tap on Main's "+": a Claude session starts there and its conversation opens, with no sheet or menu between.
-    /// Main's sessions use the default account, so the new one does too and names none.
-    func testAHeadsPlusStartsASessionAtOnce() {
+    /// A new, empty activity in Sidebar v2, whose own session is on Work: a tap on its "+" opens the sheet for it, on
+    /// Work ("like the sessions in Sidebar v2"), with no other places to start in and no keyboard until the name field
+    /// is tapped. A name typed there, then Return, starts the session named so, in the activity, on Work.
+    func testAHeadsPlusOpensTheSheetForItsPlaceToNameTheSession() {
         openSessions()
-        plus("plus-w-main").tap()
-        waitForTheNewConversation()
+        plus("plus-w-sidebar").press(forDuration: 1)
+        waitFor(app.buttons["New Activity…"])
+        app.buttons["New Activity…"].tap()
+        let placeName = app.textFields["place-name-field"]
+        waitFor(placeName)
+        element("place-name-confirm").tap()
+        plus("plus-a-new-101").tap()
+        let start = element("new-session-start")
+        waitFor(start)
+        waitUntil({ start.isEnabled }, "Start stayed disabled")
+        XCTAssertEqual(start.label, "Start in New activity")
+        XCTAssertTrue(element("new-session-place").label.contains("New activity"), element("new-session-place").label)
+        let account = element("new-session-account")
+        waitFor(account)
+        XCTAssertTrue(account.label.contains("Work"), account.label)
+        XCTAssertTrue(account.label.contains("like the sessions in Sidebar v2"), account.label)
+        let recents = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'new-session-recent-'"))
+        XCTAssertEqual(recents.count, 0, "a head's sheet offers other places")
+        XCTAssertEqual(app.keyboards.count, 0, "the keyboard came up by itself")
+        XCTAssertFalse(element("session-s-new-101").exists, "something started before Start")
+        shot("24a-head-plus-sheet")
+        let name = element("new-session-name")
+        name.tap()
+        name.typeText("Fix the login\n")
+        let title = element("conversation-title")
+        waitUntil(timeout: 10, { title.exists && title.label.contains("Fix the login") },
+                  "the new session didn't open with its name")
         back()
         let created = scrollTo("session-s-new-101")
-        XCTAssertFalse(created.label.contains("account"), created.label)
-        // In Main: above Sidebar v2's head.
-        let sidebar = element("workspace-w-sidebar")
-        waitFor(sidebar)
-        XCTAssertLessThan(created.frame.maxY, sidebar.frame.minY, "the new session isn't in Main")
+        XCTAssertTrue(created.label.contains("Fix the login"), created.label)
+        XCTAssertTrue(created.label.contains("account Work"), created.label)
+        // In the new activity: below its head.
+        let activity = element("activity-a-new-101")
+        waitFor(activity)
+        XCTAssertGreaterThan(created.frame.minY, activity.frame.maxY, "the new session isn't in the new activity")
     }
 
-    /// Every Claude session in Sidebar v2 is on Work: a tap on its "+" starts the new one on Work too.
+    /// Held, Sidebar v2's "+" starts at once, on Work, the account Sidebar v2's sessions use.
     func testATapStartsOnTheAccountThePlaceShares() {
         openSessions()
-        plus("plus-w-sidebar").tap()
+        startAtOnce(plus("plus-w-sidebar"))
         waitForTheNewConversation()
         back()
         let created = scrollTo("session-s-new-101")
@@ -67,7 +103,7 @@ final class NewSessionUITests: AtelierUITestCase {
     func testATapBeforeTheAccountsComeWaitsForThem() {
         openSessions(extra: ["-FakeHostUsageLag", "30000", "-LinkWaitSeconds", "90"])
         let sidebar = plus("plus-w-sidebar")
-        sidebar.tap()
+        startAtOnce(sidebar)
         // Checked after the tap: a test too slow for the usage's lag fails here rather than test nothing. The control
         // center's accounts row shows once the accounts have come.
         XCTAssertFalse(element("accounts-row").exists, "the accounts came before the tap")
@@ -84,7 +120,7 @@ final class NewSessionUITests: AtelierUITestCase {
     /// starts then, on the default account, and the sheet's Start comes within as long.
     func testNoAccountsAreWaitedForLongerThanALink() {
         openSessions(extra: ["-FakeHostUsageLag", "600000", "-LinkWaitSeconds", "3"])
-        plus("plus-w-sidebar").tap()
+        startAtOnce(plus("plus-w-sidebar"))
         waitForTheNewConversation(timeout: 15)
         back()
         let created = scrollTo("session-s-new-101")
@@ -96,15 +132,16 @@ final class NewSessionUITests: AtelierUITestCase {
 
     // MARK: Held
 
-    /// Held, Sidebar v2's "+" offers, in this order: what a tap does (its account under it, read with it), the other
-    /// account, a terminal, the sheet, and a new activity. Its own menu, not the head's (no Rename). New Terminal
-    /// starts one there at once.
+    /// Held, Sidebar v2's "+" offers, in this order: a session at once (its account under it, read with it), the other
+    /// account, a terminal, and a new activity; not the sheet, which its tap opens. Its own menu, not the head's (no
+    /// Rename). New Terminal starts one there at once.
     func testHoldingAHeadsPlusOffersTheRest() {
         openSessions()
         plus("plus-w-sidebar").press(forDuration: 1)
-        let items = ["New Session, Work", "New Session as Personal", "New Terminal", "More Options…", "New Activity…"]
+        let items = ["New Session, Work", "New Session as Personal", "New Terminal", "New Activity…"]
         waitFor(app.buttons[items[0]])
         for item in items { XCTAssertTrue(app.buttons[item].exists, "the menu has no \(item)") }
+        XCTAssertFalse(app.buttons["More Options…"].exists, "the + offers the sheet its tap opens")
         // Work is what a tap uses here: it isn't offered a second time.
         XCTAssertFalse(app.buttons["New Session as Work"].exists, "Work is offered twice")
         XCTAssertFalse(app.buttons["Rename…"].exists, "the head's menu came up, not the +'s")
@@ -139,14 +176,10 @@ final class NewSessionUITests: AtelierUITestCase {
         XCTAssertFalse(created.label.contains("account"), created.label)
     }
 
-    /// More Options…, held on Review's "+": the New session sheet, Review chosen (its picker marks it), nothing
-    /// started yet.
-    func testMoreOptionsOpensTheSheetForThatPlace() {
+    /// A tap on Review's "+": the New session sheet, Review chosen (its picker marks it), nothing started yet.
+    func testATapOpensTheSheetForThatPlace() {
         openSessions()
-        plus("plus-a-review").press(forDuration: 1)
-        let more = app.buttons["More Options…"]
-        waitFor(more)
-        more.tap()
+        plus("plus-a-review").tap()
         let start = element("new-session-start")
         waitFor(start)
         XCTAssertEqual(start.label, "Start in Review")
@@ -189,10 +222,10 @@ final class NewSessionUITests: AtelierUITestCase {
         openSessions(extra: ["-FakeHostCreateSignal", createSignal])
     }
 
-    /// Taps `plus` and returns once the computer holds the create it sent.
+    /// Starts a session at once from `plus` (held) and returns once the computer holds the create it sent.
     private func tapAndWaitForTheCreate(_ plus: XCUIElement) {
         let held = XCTDarwinNotificationExpectation(notificationName: "\(createSignal).held")
-        plus.tap()
+        startAtOnce(plus)
         wait(for: [held], timeout: 10)
     }
 
@@ -207,8 +240,8 @@ final class NewSessionUITests: AtelierUITestCase {
         }
     }
 
-    /// While the computer starts the session, the "+" says so and a second tap sends nothing; once it answers, the
-    /// one session opens.
+    /// While the computer starts the session, the "+" says so and a tap on it does nothing (no sheet, nothing sent);
+    /// once it answers, the one session opens.
     func testATappedPlusStartsOneSessionOnly() {
         openSessionsOnASlowComputer()
         let main = plus("plus-w-main")
@@ -219,6 +252,7 @@ final class NewSessionUITests: AtelierUITestCase {
         second.isInverted = true
         main.tap()
         wait(for: [second], timeout: 3)
+        XCTAssertFalse(element("new-session-start").exists, "a tap on the busy + opened the sheet")
         notify_post(createSignal)
         waitForTheNewConversation()
         back()
@@ -260,7 +294,7 @@ final class NewSessionUITests: AtelierUITestCase {
     func testARefusedStartSaysWhy() {
         openSessions(extra: ["-FakeHostRefusesCreate", "YES"])
         let main = plus("plus-w-main")
-        main.tap()
+        startAtOnce(main)
         let toast = element("toast")
         waitFor(toast, timeout: 10)
         XCTAssertTrue(toast.label.contains("The project's folder is missing."), toast.label)
@@ -576,8 +610,11 @@ final class NewSessionUITests: AtelierUITestCase {
         openSessions(extra: ["-FakeHostTheme", "daylight", "-FakeHostWorkFiveHour", "93"])
         openTheSheet()
         waitFor(element("new-session-warning"))
-        // The half-height sheet covers the screen's bottom: its background is what the band reads.
-        XCTAssertGreaterThan(app.backgroundLevel(), 200, "the sheet isn't light")
+        // The half-height sheet covers the screen's bottom: beside Start, its side margin is the sheet's own background.
+        let window = app.windows.firstMatch.frame
+        let margin = ScreenPixels.levels(in: CGRect(x: window.minX + 2, y: window.maxY - 60, width: 10, height: 56))
+            .sorted()
+        XCTAssertGreaterThan(margin.isEmpty ? 0 : margin[margin.count / 2], 200, "the sheet isn't light")
         shot("24i-new-session-daylight")
         element("new-session-place").tap()
         waitFor(element("place-w-main"))

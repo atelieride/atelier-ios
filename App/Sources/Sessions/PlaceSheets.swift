@@ -407,8 +407,8 @@ private struct TrailingIconLabelStyle: LabelStyle {
 
 // MARK: The "+" menus
 
-/// "+" on a head: a tap starts a Claude session there at once (`primary`); held, a menu of the rest (`items`). While
-/// the session it started is being created (`busy`) it spins, and a tap starts nothing more.
+/// "+" on a head: a tap opens the New session sheet for its place (`primary`); held, a menu of the rest (`items`), which
+/// start at once. While a session it started is being created (`busy`) it spins, and a tap does nothing more.
 struct PlusMenu<Items: View>: View {
     let label: String
     let id: String
@@ -469,9 +469,9 @@ struct StartAccounts {
     var others: [Account] = []
 }
 
-/// What a head's "+" held and the head's context menu offer, in this order: what a tap on the "+" does (the account
-/// it uses under it, when there is a choice), the same on each other account, a terminal, the New session sheet for
-/// that place, then a new place in it.
+/// What a head's "+" held and the head's context menu offer, in this order: a Claude session there at once (the
+/// account it uses under it, when there is a choice), the same on each other account, a terminal, the New session
+/// sheet for that place (the context menu only: a tap on the "+" opens it), then a new place in it.
 struct NewItems: View {
     let startSession: () -> Void
     /// The account `startSession` uses, named when there are others.
@@ -479,7 +479,8 @@ struct NewItems: View {
     var otherAccounts: [Account] = []
     let startAs: (Account) -> Void
     let newTerminal: () -> Void
-    let moreOptions: () -> Void
+    /// nil: not offered.
+    let moreOptions: (() -> Void)?
     /// "New Workspace…" (a project) or "New Activity…" (a workspace); none for an activity.
     var newPlace: (title: String, symbol: String, action: () -> Void)? = nil
 
@@ -492,7 +493,9 @@ struct NewItems: View {
             Button("New Session as \(other.name)", systemImage: "person.crop.circle") { startAs(other) }
         }
         Button("New Terminal", systemImage: "terminal", action: newTerminal)
-        Button("More Options…", systemImage: "slider.horizontal.3", action: moreOptions)
+        if let moreOptions {
+            Button("More Options…", systemImage: "slider.horizontal.3", action: moreOptions)
+        }
         if let newPlace {
             Divider()
             Button(newPlace.title, systemImage: newPlace.symbol, action: newPlace.action)

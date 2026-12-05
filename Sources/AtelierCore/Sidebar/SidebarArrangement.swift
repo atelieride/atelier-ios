@@ -223,6 +223,11 @@ public enum SidebarArrangement {
             shownActivities.filter { $0.parent == workspace }
         }
 
+        /// The workspace an activity belongs to; nil for a workspace.
+        func workspace(of activity: String) -> String? {
+            parents[activity]
+        }
+
         /// A place as the sidebar shows it: itself, its workspace when activities are hidden, nil when it doesn't exist.
         func shownPlace(_ id: String) -> String? {
             Self.resolve(id, shown: shown, parents: parents)

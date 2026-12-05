@@ -15,6 +15,9 @@ struct NewSessionTarget: Hashable {
     /// For a session started at once from a head (its "+", or the head's context menu): that head's "+", busy until
     /// the computer answers.
     var plus: String?
+    /// The sheet was opened from a head (its "+", or its context menu's More Options…): the place is the one the
+    /// person tapped, so the sheet offers no other places to start in.
+    var fromHead = false
 }
 
 /// What the sheet pushes to change one of its choices.
@@ -22,11 +25,13 @@ private enum NewSessionPicker: Hashable {
     case place, account
 }
 
-/// The New session sheet, already filled, two taps from the bar's "+" (it, then Start). The place: one given by a head
-/// or a link, else where the person was last (this device's memory), else the first open window's workspace in front.
-/// The account, for a Claude session with more than one: the one every session of that place uses, else the default;
-/// one picked by hand stays as the place changes. Each choice says why; its row opens its picker. Start starts it as
-/// Atelier's own New Session would there; a recent place below starts there at once, on the same rules.
+/// The New session sheet, already filled, two taps from a "+" (it, then Start). The place: one given by a head or a
+/// link, else where the person was last (this device's memory), else the first open window's workspace in front.
+/// The account, for a Claude session with more than one: the one most sessions of that place use, else the nearest
+/// ones', else the default (`NewSessionContext.suggestedAccount`); one picked by hand stays as the place changes. Each
+/// choice says why; its row opens its picker. An optional name, typed only once the person taps its field: the keyboard
+/// never comes up by itself, so Start stays one tap away. Start starts it as Atelier's own New Session would there,
+/// then names it; from the bar's "+", a recent place below starts there at once, on the same rules.
 struct NewSessionSheet: View {
     let connection: ComputerConnection
     let target: NewSessionTarget
@@ -52,6 +57,9 @@ struct NewSessionSheet: View {
     @State private var offered: [PlaceRef]?
     /// The account picked by hand (its picker, or "Use <other>"); nil: the one the place suggests.
     @State private var pickedAccount: String?
+    /// The new session's name as typed; blank: the computer's automatic one.
+    @State private var name = ""
+    @FocusState private var naming: Bool
     @State private var starting: Starting?
     @State private var error: String?
     @State private var path: [NewSessionPicker] = []
@@ -132,31 +140,42 @@ struct NewSessionSheet: View {
         let place = self.place(in: context)
         let account = place.flatMap { self.account(for: $0, in: context) }
         NavigationStack(path: $path) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if let place, let facts = PlaceFacts(place, in: context) {
-                        choices(facts, account: account, context: context)
-                        if let account, let other = nearLimit(account, context: context) {
-                            NearLimitLine(account: account, other: other) {
-                                withAnimation(Aurora.fast) { pickedAccount = other.id }
+            ScrollViewReader { scroller in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        if let place, let facts = PlaceFacts(place, in: context) {
+                            nameField(facts, context: context)
+                                .sheetCascade(step: 0)
+                            choices(facts, account: account, context: context)
+                            if let account, let other = nearLimit(account, context: context) {
+                                NearLimitLine(account: account, other: other) {
+                                    withAnimation(Aurora.fast) { pickedAccount = other.id }
+                                }
+                                .sheetCascade(step: 3)
+                                .transition(.opacity)
                             }
-                            .sheetCascade(step: 2)
-                            .transition(.opacity)
+                            startButton(facts, context: context)
+                            // Right under Start and above the recent places, next to what was tapped: below the pills
+                            // it would fall under the half-height sheet's edge.
+                            refusal
+                            // From a head the place is the one tapped: no other places to start in.
+                            if !target.fromHead { recents(excluding: place, context: context) }
+                        } else {
+                            refusal
                         }
-                        startButton(facts, context: context)
-                        // Right under Start and above the recent places, next to what was tapped: below the pills
-                        // it would fall under the half-height sheet's edge.
-                        refusal
-                        recents(excluding: place, context: context)
-                    } else {
-                        refusal
                     }
+                    .padding(16)
+                    .arrivesFromChosenSide(selection: kind, order: [.claude, .terminal])
+                    .animation(Aurora.medium, value: kind)
+                    .animation(Aurora.medium, value: pickedPlace)
+                    .animation(Aurora.medium, value: pickedAccount)
                 }
-                .padding(16)
-                .arrivesFromChosenSide(selection: kind, order: [.claude, .terminal])
-                .animation(Aurora.medium, value: kind)
-                .animation(Aurora.medium, value: pickedPlace)
-                .animation(Aurora.medium, value: pickedAccount)
+                // A refusal comes into view: in the half-height sheet's longest case (a name field, the near-limit line)
+                // it is below the sheet's edge.
+                .onChange(of: error) { _, error in
+                    guard error != nil else { return }
+                    withAnimation(Aurora.medium) { scroller.scrollTo(Self.refusalID, anchor: .bottom) }
+                }
             }
             // The kind stays in view while the sheet scrolls.
             .safeAreaInset(edge: .top, spacing: 0) {
@@ -210,17 +229,63 @@ struct NewSessionSheet: View {
         .sensoryFeedback(.selection, trigger: pickedAccount)
     }
 
+    // MARK: The name
+
+    /// The new session's name, optional: blank leaves the computer's automatic one. Never focused by itself; Return
+    /// starts, as Start does.
+    private func nameField(_ facts: PlaceFacts, context: NewSessionContext) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "character.cursor.ibeam")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(naming ? Aurora.violetSoft : Aurora.text4)
+                .frame(width: 22)
+                .accessibilityHidden(true)
+            TextField(kind == .claude ? "Session name (optional)" : "Terminal name (optional)", text: $name)
+                .font(AuroraFont.ui(16, .medium, relativeTo: .body))
+                .foregroundStyle(Aurora.text)
+                .tint(Aurora.violetSoft)
+                .focused($naming)
+                .submitLabel(.go)
+                .onSubmit { start(in: facts.ref, from: .sheet, context: context) }
+                .textInputAutocapitalization(.sentences)
+                .autocorrectionDisabled()
+                .onChange(of: name) {
+                    // Atelier takes 60 characters at most.
+                    if name.utf16.count > DeviceMessage.nameLimit { name = String(name.prefix(DeviceMessage.nameLimit)) }
+                }
+                .accessibilityIdentifier("new-session-name")
+            if !name.isEmpty {
+                Button { name = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(Aurora.text4)
+                }
+                .buttonStyle(HeadButtonStyle())
+                .accessibilityLabel("Clear the name")
+                .transition(.opacity)
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 52)
+        .background(RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous).fill(Aurora.bg2))
+        .overlay(RoundedRectangle(cornerRadius: Aurora.radiusLarge, style: .continuous)
+            .strokeBorder(naming ? Aurora.violetSoft.opacity(0.55) : Aurora.line, lineWidth: 1))
+        .shadow(color: naming ? Aurora.violet.opacity(0.18) : .clear, radius: 10)
+        .animation(Aurora.fast, value: naming)
+        .animation(Aurora.fast, value: name.isEmpty)
+    }
+
     // MARK: The choices
 
     /// One card: the place, then (a Claude session with a choice of accounts) the account. Each row opens its picker.
     private func choices(_ facts: PlaceFacts, account: Account?, context: NewSessionContext) -> some View {
         VStack(spacing: 0) {
             placeRow(facts, context: context)
-                .sheetCascade(step: 0)
+                .sheetCascade(step: 1)
             if let account, connection.accounts.count > 1 {
                 Divider().overlay(Aurora.lineSoft).padding(.leading, 62)
                 accountRow(account, place: facts.ref, context: context)
-                    .sheetCascade(step: 1)
+                    .sheetCascade(step: 2)
                     .transition(.opacity)
             }
         }
@@ -262,11 +327,17 @@ struct NewSessionSheet: View {
         .accessibilityIdentifier("new-session-place")
     }
 
-    /// Why the account is the one: every session of the place uses it, or it is the default.
+    /// Why the account is the one: most sessions of the place use it, or the nearest ones in its workspace, or it is
+    /// the default.
     private func accountNote(_ account: Account, place: PlaceRef, context: NewSessionContext) -> String? {
         let suggested = context.suggestedAccount(for: place)
-        if suggested?.account.id == account.id {
-            return suggested?.reason == .sharedHere ? "like the other sessions here" : "default"
+        if let suggested, suggested.account.id == account.id {
+            return switch suggested.reason {
+            case .sharedHere: "like the other sessions here"
+            case .sharedNearby(let workspace) where !workspace.isEmpty: "like the sessions in \(workspace)"
+            case .sharedNearby: "like the sessions nearby"
+            case .defaultAccount: "default"
+            }
         }
         return account.isDefault ? "default" : nil
     }
@@ -299,6 +370,8 @@ struct NewSessionSheet: View {
 
     // MARK: Starting
 
+    private static let refusalID = "new-session-refusal"
+
     /// Why the computer didn't start it, in its own words.
     @ViewBuilder
     private var refusal: some View {
@@ -309,6 +382,7 @@ struct NewSessionSheet: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(error)
                 .accessibilityIdentifier("new-session-error")
+                .id(Self.refusalID)
                 .transition(.opacity)
         }
     }
@@ -354,19 +428,23 @@ struct NewSessionSheet: View {
                             start(in: facts.ref, from: .recent(facts.ref), context: context)
                         }
                         .disabled(starting != nil || !online || accountsDue)
-                        .sheetCascade(step: 3 + index)
+                        .sheetCascade(step: 4 + index)
                     }
                 }
             }
         }
     }
 
-    /// Starts `kind` in `place`, from `source`: a Claude session on the account the place takes (`account(for:)`).
+    /// Starts `kind` in `place`, from `source`: a Claude session on the account the place takes (`account(for:)`),
+    /// then, when a name was typed, names it as Atelier's Rename does. A name the computer refuses leaves the session
+    /// started, unnamed, and says so.
     private func start(in place: PlaceRef, from source: Starting, context: NewSessionContext) {
-        guard starting == nil, !accountsDue else { return }
+        guard starting == nil, !accountsDue, online else { return }
         let kind = self.kind
         // The default account is what Atelier uses anyway: only another one is named.
         let named = account(for: place, in: context).flatMap { $0.isDefault ? nil : $0.id }
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        naming = false
         withAnimation(Aurora.fast) {
             starting = source
             error = nil
@@ -375,6 +453,14 @@ struct NewSessionSheet: View {
             do {
                 let id = try await connection.create(project: place.project, kind: kind, place: place.place,
                                                      account: named)
+                if !title.isEmpty {
+                    do {
+                        try await connection.rename(id, to: title)
+                    } catch {
+                        router.announce(Toast(symbol: "exclamationmark.triangle.fill", tint: Aurora.textError,
+                                              text: "Started, but the name didn't take. Rename it from its row."))
+                    }
+                }
                 onCreated(id, place)
             } catch RequestError.host(_, let message) {
                 withAnimation { error = message.isEmpty ? "The computer couldn't start it." : message }
