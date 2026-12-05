@@ -13,6 +13,45 @@ struct SelectableTextTests {
         #expect(SelectableTextView().scrollsToTop == false)
     }
 
+    @Test("only single taps keep it from taking the focus: a hold, a double tap, an unknown gesture or none take it")
+    func onlyASingleTapLeavesTheFocus() {
+        let tap = UITapGestureRecognizer()
+        let doubleTap = UITapGestureRecognizer()
+        doubleTap.numberOfTapsRequired = 2
+        let hold = UILongPressGestureRecognizer()
+        let other = UIPanGestureRecognizer()
+        #expect(SelectableTextView.takesFocus(gesturesUnderWay: [tap]) == false)
+        #expect(SelectableTextView.takesFocus(gesturesUnderWay: [tap, UITapGestureRecognizer()]) == false)
+        #expect(SelectableTextView.takesFocus(gesturesUnderWay: []))
+        #expect(SelectableTextView.takesFocus(gesturesUnderWay: [hold]))
+        #expect(SelectableTextView.takesFocus(gesturesUnderWay: [doubleTap]))
+        #expect(SelectableTextView.takesFocus(gesturesUnderWay: [other]))
+        #expect(SelectableTextView.takesFocus(gesturesUnderWay: [tap, hold]))
+        #expect(SelectableTextView.takesFocus(gesturesUnderWay: [UIGestureRecognizer()]))
+    }
+
+    /// The titles of `menu`'s items, groups opened.
+    private func titles(_ menu: UIMenu) -> [[String]] {
+        menu.children.map { element in
+            (element as? UIMenu)?.children.map(\.title) ?? [element.title]
+        }
+    }
+
+    @Test("Copy Message comes right after Copy, in the system's edit group; without that group, last; never without a message")
+    func copyMessageFollowsCopy() {
+        let copy = UICommand(title: "Copy", action: #selector(UIResponderStandardEditActions.copy(_:)))
+        let selectAll = UICommand(title: "Select All", action: #selector(UIResponderStandardEditActions.selectAll(_:)))
+        let edit = UIMenu(title: "", identifier: .standardEdit, options: .displayInline, children: [copy, selectAll])
+        let lookUp = UIMenu(title: "", identifier: UIMenu.Identifier("look-up"), options: .displayInline,
+                            children: [UIAction(title: "Look Up") { _ in }])
+        typealias Host = SelectableTextHost.Coordinator
+        #expect(titles(Host.editMenu([edit, lookUp], message: "# Reply")) == [
+            ["Copy", "Copy Message", "Select All"], ["Look Up"],
+        ])
+        #expect(titles(Host.editMenu([lookUp], message: "# Reply")) == [["Look Up"], ["Copy Message"]])
+        #expect(titles(Host.editMenu([edit, lookUp], message: nil)) == [["Copy", "Select All"], ["Look Up"]])
+    }
+
     /// A text view showing `text`, laid out.
     private func view(_ text: String) -> SelectableTextView {
         let view = SelectableTextView()

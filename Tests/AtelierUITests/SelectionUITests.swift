@@ -150,22 +150,11 @@ final class SelectionUITests: AtelierUITestCase {
     /// What the stand-in pasteboard holds: the probe's label, empty before the first copy.
     private var copied: String { element("pasteboard-probe").label }
 
-    /// An item of the edit menu, as UIKit draws it (a menu item, or a button in the newer bar). The bar shows a few
-    /// items at a time: its pages are turned until the item shows.
+    /// An item of the edit menu, as UIKit draws it (a menu item, or a button in the newer bar). Copy, Copy Message
+    /// and Select All are on its first page.
     private func menuItem(_ name: String) -> XCUIElement {
-        func shown() -> XCUIElement? {
-            let item = app.menuItems[name]
-            if item.exists { return item }
-            let button = app.buttons[name]
-            return button.exists ? button : nil
-        }
-        for _ in 0..<3 {
-            if let item = shown() { return item }
-            let next = app.buttons["Next Page"]
-            guard next.exists, next.isEnabled, next.isHittable else { break }
-            next.tap()
-        }
-        return shown() ?? app.menuItems[name]
+        let item = app.menuItems[name]
+        return item.exists ? item : app.buttons[name]
     }
 
     /// The rich reply on screen, in `style`, copies going to the stand-in pasteboard: its probe is there before
@@ -195,13 +184,15 @@ final class SelectionUITests: AtelierUITestCase {
         waitUntil({ self.menuItem("Copy").exists }, "holding a word shows no edit menu", file: file, line: line)
     }
 
-    /// Holding a word selects it, as in Notes: the edit menu offers Copy, and Copy Message for the whole reply.
+    /// Holding a word selects it, as in Notes: the edit menu offers Copy, and right after it Copy Message for the whole
+    /// reply.
     func testHoldingAWordSelectsIt() {
         openTheRichReply()
         holdTheWordParagraph()
         shot("selection-word-held")
-        XCTAssertTrue(menuItem("Copy Message").exists, "the edit menu offers no Copy Message")
-        shot("selection-copy-message")
+        let copy = menuItem("Copy"), copyMessage = menuItem("Copy Message")
+        XCTAssertTrue(copyMessage.exists, "the edit menu's first page offers no Copy Message")
+        XCTAssertLessThan(copy.frame.midX, copyMessage.frame.midX, "Copy Message isn't after Copy")
     }
 
     /// Copy puts exactly the word held.

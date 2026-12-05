@@ -85,14 +85,31 @@ struct SelectableTextHost: UIViewRepresentable {
             return UIAction { _ in openURL(url) }
         }
 
-        /// The system's actions for the selection, then Copy Message when the text belongs to a message.
         func textView(_ textView: UITextView, editMenuForTextIn range: NSRange,
                       suggestedActions: [UIMenuElement]) -> UIMenu? {
-            guard let message = messageText else { return UIMenu(children: suggestedActions) }
+            Self.editMenu(suggestedActions, message: messageText)
+        }
+
+        /// The system's actions for a selection, with Copy Message right after Copy when the text belongs to a
+        /// message (`message`): in the system's edit group, on the menu's first page. Without that group or its
+        /// Copy, Copy Message comes last.
+        static func editMenu(_ suggested: [UIMenuElement], message: String?) -> UIMenu {
+            guard let message else { return UIMenu(children: suggested) }
             let copyMessage = UIAction(title: "Copy Message", image: UIImage(systemName: "text.bubble")) { _ in
                 Pasteboard.copy(message)
             }
-            return UIMenu(children: suggestedActions + [copyMessage])
+            var actions = suggested
+            let copy = #selector(UIResponderStandardEditActions.copy(_:))
+            if let index = actions.firstIndex(where: { ($0 as? UIMenu)?.identifier == .standardEdit }),
+               let edit = actions[index] as? UIMenu,
+               let after = edit.children.firstIndex(where: { ($0 as? UICommand)?.action == copy }) {
+                var children = edit.children
+                children.insert(copyMessage, at: after + 1)
+                actions[index] = edit.replacingChildren(children)
+            } else {
+                actions.append(copyMessage)
+            }
+            return UIMenu(children: actions)
         }
 
         func textViewDidChangeSelection(_ textView: UITextView) {
@@ -235,11 +252,17 @@ final class SelectableTextView: UITextView {
         return super.canPerformAction(action, withSender: sender)
     }
 
-    /// Only selecting takes the focus (a hold or a double tap on a word), never a plain tap: a tap on the text leaves
-    /// the keyboard with the composer.
+    /// A plain tap on the text doesn't take the focus: the keyboard stays with the composer. Anything else does.
     override func becomeFirstResponder() -> Bool {
-        guard isFirstResponder || isSelectingByHand else { return false }
+        guard isFirstResponder || Self.takesFocus(gesturesUnderWay: gesturesUnderWay) else { return false }
         return super.becomeFirstResponder()
+    }
+
+    /// Whether the text view takes the focus while `gestures` are under way: unless they are all single taps. Any
+    /// other gesture (a hold, a double tap, a handle's drag, one UIKit selects through that this doesn't know) or none
+    /// at all takes it, so selecting never stops working; at worst a tap closes the keyboard.
+    static func takesFocus(gesturesUnderWay gestures: [UIGestureRecognizer]) -> Bool {
+        gestures.isEmpty || !gestures.allSatisfy { ($0 as? UITapGestureRecognizer)?.numberOfTapsRequired == 1 }
     }
 
     override func resignFirstResponder() -> Bool {
@@ -249,13 +272,9 @@ final class SelectableTextView: UITextView {
         return resigned
     }
 
-    /// A hold or a double tap on the text is under way or just recognised: the gestures that select words.
-    private var isSelectingByHand: Bool {
-        (gestureRecognizers ?? []).contains { recognizer in
-            let selects = recognizer is UILongPressGestureRecognizer
-                || ((recognizer as? UITapGestureRecognizer)?.numberOfTapsRequired ?? 0) > 1
-            return selects && [.began, .changed, .ended].contains(recognizer.state)
-        }
+    /// Its gestures under way or just recognised.
+    private var gesturesUnderWay: [UIGestureRecognizer] {
+        (gestureRecognizers ?? []).filter { [.began, .changed, .ended].contains($0.state) }
     }
 
     /// Tells `TextSelection` whether this view holds a selection now.
