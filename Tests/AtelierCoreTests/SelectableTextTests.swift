@@ -4,9 +4,9 @@ import Testing
 import UIKit
 @testable import Atelier
 
-/// The text view a selectable text is drawn in.
+/// The text view a selectable text is drawn in. One test at a time: they share the app's selection and show windows.
 @MainActor
-@Suite("Selectable text view")
+@Suite("Selectable text view", .serialized)
 struct SelectableTextTests {
     @Test("it never takes the status bar's tap to scroll to the top: the list around it does")
     func neverScrollsToTheTop() {
@@ -140,24 +140,57 @@ struct SelectableTextTests {
         #expect(changes == [true, false])
     }
 
+    @Test("a text view that has the focus already begins no selection when asked to take it again: a tap in it after its words were let go holds nothing")
+    func theFocusTakenAgainBeginsNothing() throws {
+        let selection = TextSelection.shared
+        selection.clear()
+        var changes: [Bool] = []
+        selection.onChange = { changes.append($0) }
+        defer { selection.onChange = nil }
+        let window = try window()
+        defer { window.isHidden = true }
+        let text = view("some words")
+        window.rootViewController?.view.addSubview(text)
+
+        #expect(text.becomeFirstResponder())
+        text.selectedRange = NSRange(location: 0, length: 4)
+        text.selectionDidChange()
+        // A tap in the text lets its words go; the view keeps the focus.
+        text.selectedRange = NSRange(location: 2, length: 0)
+        text.selectionDidChange()
+        #expect(changes == [true, false])
+        #expect(text.becomeFirstResponder())
+        #expect(selection.active == nil, "nothing is selected, yet a selection is up")
+        #expect(changes == [true, false])
+        _ = text.resignFirstResponder()
+    }
+
     /// A conversation list of replies; its card reads a dialog that shows nothing.
     @MainActor
     private final class Replies {
         let controller = ConversationListController()
         private let connection = SessionDialogTests.connection(ScriptedLinkFactory())
-        private let state = ConversationViewState()
+        /// What the reader unfolded.
+        let state = ConversationViewState()
         /// A new value asks for the bottom, as the "New messages" pill's tap does.
         var scrollRequest = 0
 
         var list: UICollectionView { controller.view.subviews.compactMap { $0 as? UICollectionView }.first! }
 
-        /// The offset at the list's bottom.
-        var bottom: CGFloat { list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height }
+        /// The offset at the list's bottom (its top, for a conversation shorter than the list).
+        var bottom: CGFloat {
+            let inset = list.adjustedContentInset
+            return max(-inset.top, list.contentSize.height + inset.bottom - list.bounds.height)
+        }
 
-        /// The list shows replies 1…`count`, and below them the working row while Claude works.
-        func show(_ count: Int, working: Bool = false) {
-            let entries = (1...count).map {
-                Entry(n: $0, .reply("Reply \($0): a few words, enough for a line or two on a phone's screen."))
+        /// The list shows replies 1…`count`, entry `tool` a command with output to unfold instead, and below them the
+        /// working row while Claude works.
+        func show(_ count: Int, working: Bool = false, tool: Int? = nil) {
+            let entries = (1...count).map { n in
+                n == tool
+                    ? Entry(n: n, .tool(ToolCall(tool: "Bash", target: "npm test", status: .ok, summary: "4 lines",
+                                                 detail: "PASS one\nPASS two\nPASS three\nTests: 3 passed")))
+                    : Entry(n: n, .reply("Reply \(n): a few words, enough for a line or two on a phone's screen."))
             }
             let rows = ConversationRows.make(entries: entries, pending: [], reachedStart: true, loadingOlder: false,
                                              startedOver: false, working: working)
@@ -250,7 +283,8 @@ struct SelectableTextTests {
         let list = replies.list
         #expect(await replies.placed(), "not placed at its bottom: \(list.contentOffset.y), \(replies.bottom)")
         // A word held, the keyboard gone, a reply in.
-        selection.began(SelectableTextView())
+        let held = SelectableTextView()
+        selection.began(held)
         window.frame.size.height = 700
         window.layoutIfNeeded()
         replies.show(31)
@@ -260,6 +294,110 @@ struct SelectableTextTests {
         #expect(selection.active == nil, "the selection stayed")
         #expect(list.contentInset.bottom == 0, "the room kept under the content stayed")
         #expect(await eventually { abs(list.contentOffset.y - replies.bottom) < 0.5 }, "the list didn't go down")
+        withExtendedLifetime(held) {}
+    }
+
+    @Test("a row the reader unfolds while text is selected doesn't make the list keep to its bottom again before the selection ends")
+    func unfoldingARowKeepsTheHold() async throws {
+        let selection = TextSelection.shared
+        selection.clear()
+        let replies = Replies()
+        let window = try window(height: 600, replies.controller)
+        defer { window.isHidden = true }
+        replies.show(30, tool: 30)
+        let list = replies.list
+        #expect(await replies.placed(), "not placed at its bottom: \(list.contentOffset.y), \(replies.bottom)")
+
+        let held = SelectableTextView()
+        selection.began(held)
+        // The command at the bottom unfolds: its output comes into view, the reader's own move.
+        let folded = list.contentSize.height
+        replies.state.toggleUnfolded(30)
+        #expect(await eventually { list.contentSize.height > folded + 20 }, "the command didn't unfold")
+        try await Task.sleep(for: .milliseconds(800))
+        let offset = list.contentOffset.y
+        // Claude goes on: the list holds, the selection still up.
+        replies.show(32, tool: 30)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(abs(list.contentOffset.y - offset) < 0.5, "the list went back to keeping its bottom")
+        selection.ended(held)
+    }
+
+    /// The list's offset sampled every 10 ms for `duration`: how far it went from where it was.
+    private func farthestMove(of list: UICollectionView, for duration: Duration) async throws -> CGFloat {
+        let start = list.contentOffset.y
+        var farthest: CGFloat = 0
+        let end = ContinuousClock.now + duration
+        while ContinuousClock.now < end {
+            try await Task.sleep(for: .milliseconds(10))
+            farthest = max(farthest, abs(list.contentOffset.y - start))
+        }
+        return farthest
+    }
+
+    @Test("the composer taking the focus after a hold that took the keyboard down moves nothing, in a conversation longer than the list or shorter: the keyboard coming back up takes the room the hold kept, whether the selection's end comes before the list grows shorter or after")
+    func theKeyboardBackTakesTheRoom() async throws {
+        for (count, endFirst) in [(30, true), (30, false), (2, true), (2, false)] {
+            let selection = TextSelection.shared
+            selection.clear()
+            let replies = Replies()
+            let window = try window(height: 400, replies.controller)
+            defer { window.isHidden = true }
+            replies.show(count)
+            let list = replies.list
+            #expect(await replies.placed(), "not placed at its bottom: \(list.contentOffset.y), \(replies.bottom)")
+            // A word held, and the keyboard goes.
+            let held = SelectableTextView()
+            selection.began(held)
+            window.frame.size.height = 700
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(100))
+            let offset = list.contentOffset.y
+
+            // The composer takes the focus: the selection ends, and the keyboard comes back up.
+            selection.ended(held)
+            if endFirst { try await Task.sleep(for: .milliseconds(30)) }
+            window.frame.size.height = 400
+            window.layoutIfNeeded()
+            let moved = try await farthestMove(of: list, for: .milliseconds(800))
+            #expect(moved < 0.5, "\(count) rows moved \(moved) pt as the keyboard came back (end first: \(endFirst))")
+            #expect(abs(list.contentOffset.y - offset) < 0.5)
+            #expect(list.contentInset.bottom == 0, "the room kept under the content stayed")
+            #expect(abs(list.contentOffset.y - replies.bottom) < 0.5, "the list isn't at its bottom")
+        }
+    }
+
+    @Test("the status bar's tap while text is selected clears the selection; a scroll of the reader's under way as the hold ends goes where they take it, over the room the hold kept, and the list never glides back to its bottom")
+    func aScrollThatEndsTheHoldIsTheReaders() async throws {
+        let selection = TextSelection.shared
+        selection.clear()
+        let replies = Replies()
+        let window = try window(height: 400, replies.controller)
+        defer { window.isHidden = true }
+        replies.show(30)
+        let list = replies.list
+        #expect(await replies.placed(), "not placed at its bottom: \(list.contentOffset.y), \(replies.bottom)")
+        // A word held, and the keyboard goes: room under the content.
+        let held = SelectableTextView()
+        selection.began(held)
+        window.frame.size.height = 700
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(100))
+
+        let controller = replies.controller
+        #expect(controller.scrollViewShouldScrollToTop(list))
+        #expect(selection.active == nil, "the status bar's tap left the selection up")
+        // The selection's end comes while the scroll is under way, and the reader's scroll goes on, well up.
+        try await Task.sleep(for: .milliseconds(50))
+        list.contentOffset.y -= 600
+        controller.scrollViewDidScrollToTop(list)
+        // Rows laid out where the scroll went take their real height and can shift it a few points; a glide back to
+        // the bottom would go the 300 pt the scroll went past the content's end.
+        let moved = try await farthestMove(of: list, for: .milliseconds(800))
+        #expect(moved < 40, "the list moved \(moved) pt after the reader's scroll")
+        #expect(list.contentInset.bottom == 0, "the room kept under the content stayed")
+        #expect(replies.bottom - list.contentOffset.y > 200, "back at its bottom")
+        withExtendedLifetime(held) {}
     }
 
     /// The red, green and blue at `point` of `image`, 0–255.

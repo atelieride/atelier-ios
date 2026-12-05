@@ -1,8 +1,9 @@
 import UIKit
 
 /// The selection in the conversation: the one text view whose words are selected, if any. Each selectable text view
-/// says when its selection begins (it becomes non-empty) and ends (it becomes empty, or the view resigns first
-/// responder); a selection begun in another view takes over from the one before.
+/// says when its selection begins (it takes the focus to select, as a hold does, or its words become selected) and
+/// ends (it becomes empty, or the view resigns first responder); a selection begun in another view takes over from the
+/// one before.
 @MainActor
 final class TextSelection {
     static let shared = TextSelection()

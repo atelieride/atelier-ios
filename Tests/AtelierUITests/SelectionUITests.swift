@@ -653,6 +653,53 @@ final class SelectionUITests: AtelierUITestCase {
         XCTAssertTrue(menuItem("Copy").exists, "the selection went with the keyboard")
     }
 
+    /// A conversation longer than the screen, at its bottom with the keyboard up: holding a word of the newest reply
+    /// takes the keyboard down without moving the words; a drag toward older entries then ends the selection and
+    /// leaves the reader where they dragged, the list never going back to its bottom. Only a simulator that shows the
+    /// software keyboard can tell: with a hardware keyboard the composer takes the focus and the list keeps its height.
+    func testADragAfterTheKeyboardWentLeavesTheReaderWhereTheyDragged() throws {
+        openSessions(extra: ["-FakePasteboard", "YES", "-SteadyCaret", "YES"])
+        // Allowed from the list, the tests run and Claude says so: the conversation ends with a composer.
+        scrollTo("allow-s-refactor").tap()
+        scrollTo("session-s-refactor").tap()
+        waitFor(conversationList, timeout: 10)
+        let reply = element("entry-161")
+        waitFor(reply, timeout: 15)
+        XCTAssertEqual(reply.label, "Claude: All 42 sidebar tests pass.")
+        settle(reply)
+        let heightWithoutTheKeyboard = conversationList.frame.height
+        element("composer-field").tap()
+        waitUntil({ self.app.keyboards.count > 0 }, "the keyboard didn't come")
+        settle(reply)
+        let pressed = reply.frame
+        let heightWithTheKeyboard = conversationList.frame.height
+        try XCTSkipIf(heightWithoutTheKeyboard - heightWithTheKeyboard < 100,
+                      "this simulator's keyboard takes no room (a hardware keyboard): there is no keyboard to go")
+        // "sidebar", its third word.
+        reply.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 75, dy: 10)).press(forDuration: 0.8)
+        waitUntil({ self.menuItem("Copy").exists }, "holding a word shows no edit menu")
+        waitUntil({ self.app.keyboards.count == 0 }, "the keyboard stayed while a word was held")
+        settle(reply)
+        XCTAssertEqual(reply.frame.minY, pressed.minY, accuracy: 1, "the words held moved as the keyboard went")
+        shot("selection-long-keyboard-gone")
+
+        // Toward older entries, by the room the keyboard left and 160 pt more, held before letting go.
+        let list = conversationList.frame
+        let by = min(0.6, (list.height - heightWithTheKeyboard + 160) / list.height)
+        let from = conversationList.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+        let to = conversationList.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3 + by))
+        from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.2)
+        // "The row takes `item`…", a few entries up.
+        let older = element("entry-155")
+        settle(older)
+        shot("selection-long-dragged")
+        XCTAssertFalse(menuItem("Copy").exists, "the drag left the selection up")
+        // Not back at its bottom: the newest reply stays under the list's lower edge, and the reply dragged to shows.
+        XCTAssertTrue(!reply.exists || reply.frame.minY > list.maxY - 8,
+                      "the list went back to its bottom: the newest reply at \(reply.frame), the list \(list)")
+        XCTAssertTrue(inView(older), "the reply dragged to isn't in view")
+    }
+
     /// A tap on a tool row while a word is selected still unfolds the row.
     func testAToolRowUnfoldsWhileTextIsSelected() {
         openRichConversation(style: nil, size: nil)

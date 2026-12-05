@@ -252,13 +252,19 @@ final class SelectableTextView: UITextView {
     }
 
     /// A plain tap on the text doesn't take the focus: the keyboard stays with the composer. Anything else does, and
-    /// begins a selection: `TextSelection` hears of it before the focus moves, so the list around holds still before
-    /// the composer lets the keyboard go, and a selection taken over from another text view is never without one.
+    /// taking it begins a selection: `TextSelection` hears of it before the focus moves, so the list around holds still
+    /// before the composer lets the keyboard go, and a selection taken over from another text view is never without
+    /// one. Refused the focus, the view that kept it keeps its selection.
     override func becomeFirstResponder() -> Bool {
-        guard isFirstResponder || Self.takesFocus(gesturesUnderWay: gesturesUnderWay) else { return false }
+        if isFirstResponder { return super.becomeFirstResponder() }
+        guard Self.takesFocus(gesturesUnderWay: gesturesUnderWay) else { return false }
+        let before = TextSelection.shared.active
         TextSelection.shared.began(self)
         let became = super.becomeFirstResponder()
-        if !became { TextSelection.shared.ended(self) }
+        if !became {
+            TextSelection.shared.ended(self)
+            if let before, before.isFirstResponder { TextSelection.shared.began(before) }
+        }
         return became
     }
 
