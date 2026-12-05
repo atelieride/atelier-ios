@@ -302,5 +302,83 @@ final class SelectionUITests: AtelierUITestCase {
         waitUntil({ self.copied == "paragraph" }, "Copy put \"\(copied)\"")
     }
 
+    // MARK: Code, tables and quotes
+
+    /// The rich reply's Swift line, on its own in its code block.
+    private static let swiftLine = "let selection = text.selectedRange // a line long enough to scroll sideways inside "
+        + "its block on any iPhone width"
+
+    /// A code block's words select on their own: holding one, then Select All, takes its whole line, and nothing of
+    /// the prose around the block.
+    func testACodeBlockIsSelectable() {
+        openTheRichReply()
+        bring("entry-5-code-0")
+        let code = element("entry-5-code-0")
+        // "selection", the second word: 12 pt of padding, then four columns of 7.8 pt ("let "); 10 pt down to the line.
+        code.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 74, dy: 18)).press(forDuration: 0.8)
+        waitUntil({ self.menuItem("Copy").exists }, "holding a word of code shows no edit menu")
+        menuItem("Select All").tap()
+        waitUntil({ self.menuItem("Copy").exists }, "no edit menu over the whole block")
+        shot("selection-code")
+        menuItem("Copy").tap()
+        waitUntil({ self.copied == Self.swiftLine }, "Select All, Copy put \"\(copied)\"")
+    }
+
+    /// A selection's end handle drags along a code line as in prose: the block doesn't take the drag to scroll
+    /// sideways, and Copy puts the words the handle went over.
+    func testAHandleDragsAlongACodeLine() {
+        openTheRichReply()
+        bring("entry-5-code-0")
+        // The line: 12 pt of padding in, 10 pt down to it.
+        let line = element("entry-5-code-0").coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: 12, dy: 18))
+        // "selection", from four columns of 7.8 pt in to thirteen.
+        line.withOffset(CGVector(dx: 8 * 7.8, dy: 0)).press(forDuration: 0.8)
+        waitUntil({ self.menuItem("Copy").exists }, "holding a word of code shows no edit menu")
+        // Its end handle, at the end of "selection", dragged on to the middle of "selectedRange" (28 columns in).
+        line.withOffset(CGVector(dx: 13 * 7.8, dy: 0))
+            .press(forDuration: 0.3, thenDragTo: line.withOffset(CGVector(dx: 28 * 7.8, dy: 0)), withVelocity: .slow,
+                   thenHoldForDuration: 0.3)
+        waitUntil({ self.menuItem("Copy").exists }, "no edit menu after the handle's drag")
+        shot("selection-code-handle")
+        menuItem("Copy").tap()
+        waitUntil({ self.copied.hasPrefix("selection = text.") }, "the handle didn't move: Copy put \"\(copied)\"")
+    }
+
+    /// A table's cell selects on its own: holding a file's name in the overview's table selects it (the word up to
+    /// its dot), and Select All takes the whole cell and nothing of the cells around it.
+    func testATableCellIsSelectable() {
+        openRichConversation(style: nil, size: nil)
+        waitFor(element("pasteboard-probe"))
+        goToTheStart()
+        bring("entry-4")
+        let cell = element("entry-4").staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "SidebarList.tsx"))
+            .firstMatch
+        waitFor(cell)
+        cell.press(forDuration: 0.8)
+        waitUntil({ self.menuItem("Copy").exists }, "holding a cell's word shows no edit menu")
+        menuItem("Select All").tap()
+        waitUntil({ self.menuItem("Copy").exists }, "no edit menu over the whole cell")
+        shot("selection-cell")
+        menuItem("Copy").tap()
+        waitUntil({ self.copied == "SidebarList.tsx" }, "Select All, Copy put \"\(copied)\"")
+    }
+
+    /// A quote's prose selects on its own: holding a word in it, then Select All, takes the quote and nothing after
+    /// it.
+    func testAQuoteIsSelectable() {
+        openTheRichReply()
+        bring("entry-5", end: true)
+        let quote = rich.staticTexts["A quote with bold inside."]
+        waitFor(quote)
+        // "quote", the second word.
+        quote.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 30, dy: 8)).press(forDuration: 0.8)
+        waitUntil({ self.menuItem("Copy").exists }, "holding a word of a quote shows no edit menu")
+        menuItem("Select All").tap()
+        waitUntil({ self.menuItem("Copy").exists }, "no edit menu over the whole quote")
+        menuItem("Copy").tap()
+        waitUntil({ self.copied == "A quote with bold inside." }, "Select All, Copy put \"\(copied)\"")
+    }
+
     private var rich: XCUIElement { element("entry-5") }
 }

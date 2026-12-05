@@ -159,4 +159,63 @@ struct SelectableTextTests {
         #expect(measured.lineWidth < 300)
         #expect(measured.lineWidth == (measured.lineWidth * 3).rounded() / 3)
     }
+
+    @Test("a line that holds only inline code's padding gets a box as tall as the font that draws the padding")
+    func paddingAloneGetsItsFontsBox() throws {
+        let traits = UITraitCollection(preferredContentSizeCategory: .accessibilityLarge)
+        let look = MarkdownLook.conversation
+        // Wider than a table's 240 pt at this size: it wraps after its leading padding.
+        let cell = StyledText.inline("`SidebarList.tsx`", look: look, font: look.bodyFont(traits), color: .white,
+                                     traits: traits)
+        let marks = MarkedLayout()
+        let storage = NSTextContentStorage()
+        let manager = NSTextLayoutManager()
+        manager.delegate = marks
+        storage.addTextLayoutManager(manager)
+        let container = NSTextContainer(size: CGSize(width: 240, height: 0))
+        container.lineFragmentPadding = 0
+        manager.textContainer = container
+        storage.attributedString = cell
+        var boxes: [CGRect] = []
+        manager.enumerateTextLayoutFragments(from: manager.documentRange.location, options: [.ensuresLayout]) {
+            boxes += ($0 as? MarkedLayoutFragment)?.codeBoxes(scale: 3) ?? []
+            return true
+        }
+        try #require(boxes.count == 2)
+        let code = look.inlineCodeFont(traits)
+        let padding = try #require(MarkedLayoutFragment.fonts(drawing: "\u{2009}", in: code).first)
+        #expect(padding.fontName != code.fontName)
+        #expect(abs(boxes[0].height - (padding.ascender - padding.descender + 2)) < 0.01)
+        #expect(abs(boxes[1].height - (code.ascender - code.descender + 2)) < 0.01)
+        #expect(MarkedLayoutFragment.fonts(drawing: "x", in: code) == [code])
+    }
+
+    @Test("a centred or right-aligned text is as wide as its widest line, with a width offered or none")
+    func alignedWidthIsTheWidestLine() {
+        let traits = UITraitCollection(preferredContentSizeCategory: .large)
+        let font = MarkdownLook.conversation.bodyFont(traits)
+        let words = "Short words"
+        let natural = StyledText.inline(words, look: .conversation, font: font, color: .white, traits: traits)
+        let widest = TextMeasure.measure(natural, width: 240, scale: 3).lineWidth
+        for alignment in [NSTextAlignment.center, .right] {
+            let aligned = StyledText.inline(words, look: .conversation, font: font, color: .white, traits: traits,
+                                            alignment: alignment)
+            #expect(TextMeasure.measure(aligned, width: 240, scale: 3).lineWidth == widest)
+            #expect(TextMeasure.measure(aligned, width: nil, scale: 3).lineWidth == widest)
+        }
+        #expect(widest < 120)
+
+        // Wrapped, its widest line ending with a space: laid out again as wide as that line, it measures the same
+        // (its lines don't move over by that space).
+        let long = "a centred cell that is long enough to wrap onto a second line"
+        let wrapped = TextMeasure.measure(StyledText.inline(long, look: .conversation, font: font, color: .white,
+                                                            traits: traits), width: 240, scale: 3).lineWidth
+        for alignment in [NSTextAlignment.center, .right] {
+            let aligned = StyledText.inline(long, look: .conversation, font: font, color: .white, traits: traits,
+                                            alignment: alignment)
+            let offered = TextMeasure.measure(aligned, width: 240, scale: 3).lineWidth
+            #expect(offered == wrapped)
+            #expect(TextMeasure.measure(aligned, width: offered, scale: 3).lineWidth == offered)
+        }
+    }
 }

@@ -385,7 +385,8 @@ private struct ProseAccessibility: View {
 }
 
 /// A code block in monospace on `bg2`: its lines never wrap, the block scrolls sideways inside the list. Past 30
-/// lines it shows the first 30 and "Show all N lines".
+/// lines it shows the first 30 and "Show all N lines". Its words select as text of their own; Select All takes the
+/// lines shown.
 struct CodeBlockView: View {
     let text: String
     let look: MarkdownLook
@@ -393,6 +394,8 @@ struct CodeBlockView: View {
     let id: String?
     let state: ConversationViewState?
     @State private var shownWhole = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.displayScale) private var displayScale
 
     static let foldedLines = 30
 
@@ -406,12 +409,11 @@ struct CodeBlockView: View {
         let folds = lines.count > Self.foldedLines
         let shown = folds && !whole ? lines.prefix(Self.foldedLines).joined(separator: "\n") : text
         let shape = RoundedRectangle(cornerRadius: Aurora.radius, style: .continuous)
+        let font = look.codeBlockFont(StyledText.traits(dynamicTypeSize, scale: displayScale))
         VStack(alignment: .leading, spacing: 0) {
             ScrollView(.horizontal) {
-                Text(verbatim: shown)
-                    .font(look.codeBlock)
-                    .foregroundStyle(Aurora.text2)
-                    .lineSpacing(3)
+                SelectableText(StyledText.plain(shown, font: font, color: UIColor(Aurora.text2), lineSpacing: 3),
+                               wraps: false, label: shown)
                     .fixedSize()
                     .overlay(alignment: .topTrailing) { lineEnd }
                     .padding(.horizontal, 12)
@@ -466,13 +468,16 @@ struct CodeBlockView: View {
 }
 
 /// A code block as Claude Code prints it: its lines two columns in, in `text3`, never wrapped (the block scrolls
-/// sideways). Past 30 lines it shows the first 30 and "… +N lines", which shows the rest.
+/// sideways). Past 30 lines it shows the first 30 and "… +N lines", which shows the rest. Its words select as text
+/// of their own, the two columns in with them; Select All takes the lines shown.
 struct TerminalCodeBlock: View {
     let text: String
     /// `entry-<n>-code-<i>`: for the UI tests, and the key of the block shown whole in `state`.
     let id: String?
     let state: ConversationViewState?
     @State private var shownWhole = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.displayScale) private var displayScale
 
     private var whole: Bool {
         if let id, let state { return state.expandedCode.contains(id) }
@@ -482,13 +487,13 @@ struct TerminalCodeBlock: View {
     var body: some View {
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
         let folds = lines.count > CodeBlockView.foldedLines
-        let shown = folds && !whole ? lines.prefix(CodeBlockView.foldedLines) : lines[...]
+        let shown = (folds && !whole ? lines.prefix(CodeBlockView.foldedLines) : lines[...])
+            .map { "  " + $0 }.joined(separator: "\n")
+        let font = MarkdownLook.terminal.codeBlockFont(StyledText.traits(dynamicTypeSize, scale: displayScale))
         VStack(alignment: .leading, spacing: 0) {
             ScrollView(.horizontal) {
-                Text(verbatim: shown.map { "  " + $0 }.joined(separator: "\n"))
-                    .font(AuroraFont.mono(12.5))
-                    .foregroundStyle(Aurora.text3)
-                    .lineSpacing(2)
+                SelectableText(StyledText.plain(shown, font: font, color: UIColor(Aurora.text3), lineSpacing: 2),
+                               wraps: false, label: shown)
                     .fixedSize()
             }
             .scrollIndicators(.hidden)
@@ -516,30 +521,39 @@ struct TerminalCodeBlock: View {
 }
 
 /// A Markdown table as Claude Code prints it: its columns padded to their widest cell, two spaces apart, the header in
-/// bold over a rule; it scrolls sideways when wider than the reply.
+/// bold over a rule; it scrolls sideways when wider than the reply. Its lines select as one text, which VoiceOver
+/// reads line by line as the SwiftUI texts it was drawn with before.
 struct TerminalTable: View {
     let header: [String]
     let alignments: [TableAlignment]
     let rows: [[String]]
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         let cells = ([header] + rows).map { $0.map(MarkdownCache.inlinePlain) }
         let widths = Self.widths(cells)
+        let head = line(cells[0], widths: widths)
+        let rule = widths.map { String(repeating: "\u{2500}", count: $0) }.joined(separator: "  ")
+        let rowLines = cells.dropFirst().map { line($0, widths: widths) }
+        let traits = StyledText.traits(dynamicTypeSize, scale: displayScale)
+        let font = MarkdownLook.terminal.bodyFont(traits)
+        let text = StyledText.lines([(head, MarkdownLook.terminal.strongFont(traits), UIColor(Aurora.text)),
+                                     (rule, font, UIColor(Aurora.text4))]
+                                    + rowLines.map { ($0, font, UIColor(Aurora.text2)) })
         ScrollView(.horizontal) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(verbatim: line(cells[0], widths: widths))
-                    .font(AuroraFont.mono(12.5, .bold))
-                    .foregroundStyle(Aurora.text)
-                Text(verbatim: widths.map { String(repeating: "\u{2500}", count: $0) }.joined(separator: "  "))
-                    .foregroundStyle(Aurora.text4)
-                ForEach(Array(cells.dropFirst().enumerated()), id: \.offset) { _, row in
-                    Text(verbatim: line(row, widths: widths))
-                        .foregroundStyle(Aurora.text2)
+            SelectableText(text, wraps: false, label: ([head, rule] + rowLines).joined(separator: "\n"))
+                .fixedSize()
+                .accessibilityRepresentation {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(verbatim: head)
+                            .font(AuroraFont.mono(12.5, .bold))
+                        Text(verbatim: rule)
+                        ForEach(Array(rowLines.enumerated()), id: \.offset) { _, row in Text(verbatim: row) }
+                    }
+                    .font(AuroraFont.mono(12.5))
+                    .fixedSize()
                 }
-            }
-            .font(AuroraFont.mono(12.5))
-            .lineSpacing(2)
-            .fixedSize()
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
@@ -573,12 +587,14 @@ struct TerminalTable: View {
 }
 
 /// A Markdown table: a header row on `bg2`, hairlines between rows, cells wrapped past 240 pt, scrolling sideways
-/// when wider than the reply.
+/// when wider than the reply. Each cell's words select as a text of its own.
 struct MarkdownTable: View {
     let header: [String]
     let alignments: [TableAlignment]
     let rows: [[String]]
     let look: MarkdownLook
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.displayScale) private var displayScale
 
     static let cellWidth: CGFloat = 240
 
@@ -608,19 +624,33 @@ struct MarkdownTable: View {
         .modifier(SidewaysFade())
     }
 
+    /// A cell: its text as wide as its words, up to 240 pt, wrapped below that. A cell with links reads to VoiceOver as
+    /// the SwiftUI text it was drawn with before, its links reachable.
     private func cell(_ text: String, column: Int, header: Bool) -> some View {
-        InlineMarkdown(inline: MarkdownCache.text(text, look: look))
-            .font(header ? look.strong : look.body)
-            .foregroundStyle(header ? Aurora.text : Aurora.text2)
-            .multilineTextAlignment(textAlignment(column))
-            .modifier(CappedWidth(width: Self.cellWidth))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .frame(maxWidth: .infinity, alignment: frameAlignment(column))
-            .background(header ? Aurora.bg2 : .clear)
-            .overlay(alignment: .top) {
-                if !header { Rectangle().fill(Aurora.lineSoft).frame(height: 1) }
+        let traits = StyledText.traits(dynamicTypeSize, scale: displayScale)
+        let styled = StyledText.inline(text, look: look, font: header ? look.strongFont(traits) : look.bodyFont(traits),
+                                       color: UIColor(header ? Aurora.text : Aurora.text2), traits: traits,
+                                       alignment: paragraphAlignment(column))
+        let selectable = SelectableText(styled, hugs: true, label: StyledText.label(of: styled))
+        return Group {
+            if StyledText.hasLinks(styled) {
+                selectable.accessibilityRepresentation {
+                    InlineMarkdown(inline: MarkdownCache.text(text, look: look))
+                        .font(header ? look.strong : look.body)
+                        .multilineTextAlignment(textAlignment(column))
+                }
+            } else {
+                selectable
             }
+        }
+        .modifier(CappedWidth(width: Self.cellWidth))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: frameAlignment(column))
+        .background(header ? Aurora.bg2 : .clear)
+        .overlay(alignment: .top) {
+            if !header { Rectangle().fill(Aurora.lineSoft).frame(height: 1) }
+        }
     }
 
     private func alignment(_ column: Int) -> TableAlignment {
@@ -648,6 +678,14 @@ struct MarkdownTable: View {
         case .leading: .leading
         case .center: .center
         case .trailing: .trailing
+        }
+    }
+
+    private func paragraphAlignment(_ column: Int) -> NSTextAlignment {
+        switch alignment(column) {
+        case .leading: .natural
+        case .center: .center
+        case .trailing: .right
         }
     }
 }

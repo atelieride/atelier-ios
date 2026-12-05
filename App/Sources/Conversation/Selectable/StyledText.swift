@@ -37,6 +37,12 @@ extension AuroraFont {
         return found ? italic : font
     }
 
+    /// How heavy `font` is: its weight trait, 0 for a regular face and more for heavier ones.
+    static func weight(of font: UIFont) -> CGFloat {
+        let traits = CTFontCopyTraits(font as CTFont) as NSDictionary
+        return (traits[kCTFontWeightTrait] as? NSNumber).map { CGFloat($0.doubleValue) } ?? 0
+    }
+
     /// `font` with digits all one width (`monospacedDigit()`).
     static func monospacedDigits(_ font: UIFont) -> UIFont {
         let feature: [UIFontDescriptor.FeatureKey: Int] = [
@@ -73,6 +79,14 @@ extension MarkdownLook {
         }
     }
 
+    /// `codeBlock`.
+    func codeBlockFont(_ traits: UITraitCollection) -> UIFont {
+        switch self {
+        case .conversation: AuroraFont.monoFont(13, traits: traits)
+        case .terminal: AuroraFont.monoFont(12.5, traits: traits)
+        }
+    }
+
     /// `heading(_:)`.
     func headingFont(_ level: Int, traits: UITraitCollection) -> UIFont {
         switch self {
@@ -99,7 +113,8 @@ extension MarkdownLook {
 enum StyledText {
     /// The most prose runs kept.
     static let limit = 500
-    /// The most inline texts kept: a reply has several (its table's cells).
+    /// The most inline texts, plain texts and stacked lines kept: a reply has several (its table's cells, its code
+    /// blocks).
     static let inlineLimit = 2000
 
     /// A thin space each side of inline code in the Conversation look: its box's padding.
@@ -163,11 +178,21 @@ enum StyledText {
         return cache
     }()
 
-    private static let inlineCache: NSCache<NSString, Styled> = {
+    /// Inline Markdown, plain text and stacked lines, by what they were made from.
+    private static let textCache: NSCache<NSString, Styled> = {
         let cache = NSCache<NSString, Styled>()
         cache.countLimit = inlineLimit
         return cache
     }()
+
+    /// The text kept under `key`, unless it was styled in a theme no longer worn: otherwise made by `make`, and kept.
+    private static func kept(_ key: String, make: () -> NSAttributedString) -> NSAttributedString {
+        let palette = LiveLook.shared.look.palette
+        if let hit = textCache.object(forKey: key as NSString), hit.palette == palette { return hit.text }
+        let text = make()
+        textCache.setObject(Styled(text, palette: palette), forKey: key as NSString)
+        return text
+    }
 
     /// Paragraphs, headings, lists and rules as one text, one paragraph each (a list item each), joined by line
     /// breaks; a line break inside a block is a line separator. Its fonts are scaled for `traits`' text size, its
@@ -182,34 +207,68 @@ enum StyledText {
         return text
     }
 
-    /// Inline Markdown (emphasis, code spans, links) in `font` and `color`, its strong and code runs as in prose.
-    /// `font` is at the look's body size for the text size worn: the strong and code fonts are scaled with it.
-    static func inline(_ markdown: String, look: MarkdownLook, font: UIFont, color: UIColor) -> NSAttributedString {
-        let key = "\(look)\u{0}\(font.fontName)\u{0}\(font.pointSize)\u{0}\(rgba(color))\u{0}\(markdown)" as NSString
-        let palette = LiveLook.shared.look.palette
-        if let hit = inlineCache.object(forKey: key), hit.palette == palette { return hit.text }
-        let standard = UITraitCollection(preferredContentSizeCategory: .large)
-        let scale = font.pointSize / look.bodyFont(standard).pointSize
-        let style = ProseStyle(look: look, base: font, color: color, scale: scale)
-        let text = style.inline(markdown, font: font, color: color)
-        inlineCache.setObject(Styled(text, palette: palette), forKey: key)
-        return text
+    /// Inline Markdown (emphasis, code spans, links) as the one SwiftUI text in `font` and `color` it stands for, no
+    /// space between its lines, aligned by `alignment` (`oneText`). Its strong and emphasised words are made from
+    /// `font`, so a header's semibold stays semibold; its code is as in prose, scaled for `traits`' text size.
+    static func inline(_ markdown: String, look: MarkdownLook, font: UIFont, color: UIColor, traits: UITraitCollection,
+                       alignment: NSTextAlignment = .natural) -> NSAttributedString {
+        let size = traits.preferredContentSizeCategory.rawValue
+        let key = "inline\u{0}\(look)\u{0}\(fontKey(font))\u{0}\(size)\u{0}\(rgba(color))\u{0}\(alignment.rawValue)"
+            + "\u{0}\(markdown)"
+        return kept(key) {
+            let style = ProseStyle(look: look, base: font, color: color, traits: traits)
+            return oneText(style.inline(markdown, font: font, color: color), lineSpacing: 0, alignment: alignment)
+        }
     }
 
-    /// Text as it is, in one font and colour, `lineSpacing` between its lines, its lines broken as a SwiftUI text's.
+    /// Text as it is (a code block's), in one font and colour, as the one SwiftUI text it stands for, `lineSpacing`
+    /// between its lines (`oneText`).
     static func plain(_ text: String, font: UIFont, color: UIColor, lineSpacing: CGFloat) -> NSAttributedString {
-        NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color,
-                                                      .paragraphStyle: paragraphStyle(lineSpacing: lineSpacing)])
+        let key = "plain\u{0}\(fontKey(font))\u{0}\(rgba(color))\u{0}\(lineSpacing)\u{0}\(text)"
+        return kept(key) {
+            let words = NSMutableAttributedString(string: lineSeparated(text),
+                                                  attributes: [.font: font, .foregroundColor: color])
+            return oneText(words, lineSpacing: lineSpacing)
+        }
     }
 
-    /// `lineSpacing` between lines, which break as SwiftUI text breaks them: a last line of one word takes the word
-    /// before it along.
-    private static func paragraphStyle(lineSpacing: CGFloat) -> NSParagraphStyle {
+    /// Lines one under another, each in its own font and colour, as SwiftUI texts stacked with no space between them
+    /// (a table printed as a terminal prints it): each line a paragraph and a pixel block of its own.
+    static func lines(_ lines: [(text: String, font: UIFont, color: UIColor)]) -> NSAttributedString {
+        let key = "lines" + lines.map { "\u{0}\(fontKey($0.font))\u{0}\(rgba($0.color))\u{0}\($0.text)" }.joined()
+        return kept(key) {
+            let result = NSMutableAttributedString()
+            for (index, line) in lines.enumerated() {
+                let end = index < lines.count - 1 ? "\n" : ""
+                let words = NSMutableAttributedString(string: lineSeparated(line.text) + end,
+                                                      attributes: [.font: line.font, .foregroundColor: line.color])
+                result.append(oneText(words, lineSpacing: 0))
+            }
+            return result
+        }
+    }
+
+    /// `text` as the one SwiftUI text it stands for: one paragraph, whose lines break as SwiftUI breaks them (a last
+    /// line of one word takes the word before it along), `lineSpacing` apart and aligned by `alignment`; and one
+    /// pixel block, drawn with its first baseline on the nearest pixel.
+    private static func oneText(_ text: NSMutableAttributedString, lineSpacing: CGFloat,
+                                alignment: NSTextAlignment = .natural) -> NSAttributedString {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = lineSpacing
         paragraph.lineBreakStrategy = .standard
-        return paragraph
+        paragraph.alignment = alignment
+        text.addAttributes([.paragraphStyle: paragraph, .atelierPixelBlock: true],
+                           range: NSRange(location: 0, length: text.length))
+        return text
     }
+
+    /// Line breaks as line separators: they break the line, not the paragraph.
+    private static func lineSeparated(_ text: String) -> String {
+        text.replacingOccurrences(of: "\r\n", with: "\u{2028}").replacingOccurrences(of: "\n", with: "\u{2028}")
+    }
+
+    /// What a font is kept by: its face and size.
+    private static func fontKey(_ font: UIFont) -> String { "\(font.fontName)\u{0}\(font.pointSize)" }
 
     /// What a person typed (a prompt, an answer) as it is, in one font and colour, `lineSpacing` between its lines.
     /// With `markerColor`, Claude Code's image markers (`[Image #N]`) show as a photo symbol and "Image N" in that
@@ -217,15 +276,12 @@ enum StyledText {
     /// replaces: its line breaks are line separators, and its first baseline is drawn on the nearest pixel.
     static func typed(_ text: String, font: UIFont, color: UIColor, lineSpacing: CGFloat, markerColor: UIColor?,
                       scale: CGFloat) -> NSAttributedString {
-        func words(_ piece: String) -> String {
-            piece.replacingOccurrences(of: "\r\n", with: "\u{2028}").replacingOccurrences(of: "\n", with: "\u{2028}")
-        }
         let result = NSMutableAttributedString()
         let parts = markerColor == nil ? [PromptText.Part.text(text)] : PromptText.parts(text)
         for part in parts {
             switch part {
             case .text(let piece):
-                result.append(NSAttributedString(string: words(piece),
+                result.append(NSAttributedString(string: lineSeparated(piece),
                                                  attributes: [.font: font, .foregroundColor: color]))
             case .image(let n):
                 let markerColor = markerColor ?? color
@@ -236,9 +292,7 @@ enum StyledText {
                                                  attributes: [.font: font, .foregroundColor: markerColor]))
             }
         }
-        result.addAttributes([.paragraphStyle: paragraphStyle(lineSpacing: lineSpacing), .atelierPixelBlock: true],
-                             range: NSRange(location: 0, length: result.length))
-        return result
+        return oneText(result, lineSpacing: lineSpacing)
     }
 
     /// An SF Symbol in text of `font`, as SwiftUI draws one there: at the font's size, its baseline on the text's and
@@ -290,6 +344,18 @@ enum StyledText {
             .joined(separator: "\n")
     }
 
+    /// Whether a styled text has links.
+    static func hasLinks(_ text: NSAttributedString) -> Bool {
+        var found = false
+        text.enumerateAttribute(.link, in: NSRange(location: 0, length: text.length)) { value, _, stop in
+            if value != nil {
+                found = true
+                stop.pointee = true
+            }
+        }
+        return found
+    }
+
     /// Plain spaces only: a thin space is inline code's padding, read as it is.
     private static let spaces = CharacterSet(charactersIn: " ")
 
@@ -322,18 +388,18 @@ private struct ProseStyle {
         tone = UIColor(quoted ? Aurora.text3 : Aurora.text2)
     }
 
-    /// For inline text alone: the look's fonts at the standard text size, scaled by `scale`.
-    init(look: MarkdownLook, base: UIFont, color: UIColor, scale: CGFloat) {
-        let standard = UITraitCollection(preferredContentSizeCategory: .large)
+    /// For inline text alone, in `base`: strong words in the look's strong face at `base`'s size, or in `base` when it
+    /// is that heavy already (a table's header); emphasis in `base`'s italic; code in the look's code font for the
+    /// text size in `traits`.
+    init(look: MarkdownLook, base: UIFont, color: UIColor, traits: UITraitCollection) {
         self.look = look
-        traits = standard
+        self.traits = traits
         body = base
-        let strong = look.strongFont(standard)
-        self.strong = strong.withSize(strong.pointSize * scale)
-        let code = look.inlineCodeFont(standard)
-        self.code = code.withSize(code.pointSize * scale)
-        let body = look.bodyFont(standard)
-        emphasis = AuroraFont.italic(body.withSize(body.pointSize * scale))
+        let strong = look.strongFont(traits)
+        self.strong = AuroraFont.weight(of: base) >= AuroraFont.weight(of: strong)
+            ? base : strong.withSize(base.pointSize)
+        code = look.inlineCodeFont(traits)
+        emphasis = AuroraFont.italic(base)
         tone = color
     }
 
@@ -457,9 +523,9 @@ private struct ProseStyle {
                          lineHeight: MarkedLayoutFragment.ruleHeight)
     }
 
-    /// Inline Markdown in `font` and `color`: strong runs in the look's strong font and `text`, emphasis in the
-    /// body's italic, links in `link` keeping their target, struck runs struck; code in the look's code font and
-    /// colour, marked for its box and padded with thin spaces in the Conversation look.
+    /// Inline Markdown in `font` and `color`: strong runs in `strong` and `text`, emphasis in `emphasis`, links in
+    /// `link` keeping their target, struck runs struck; code in the look's code font and colour, marked for its box
+    /// and padded with thin spaces in the Conversation look.
     func inline(_ markdown: String, font: UIFont, color: UIColor) -> NSMutableAttributedString {
         let parsed = MarkdownCache.inlineParse(markdown)
         let result = NSMutableAttributedString()

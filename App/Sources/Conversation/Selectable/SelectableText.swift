@@ -66,11 +66,11 @@ struct SelectableTextHost: UIViewRepresentable {
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: SelectableTextBox, context: Context) -> CGSize? {
         let width = wraps ? proposal.width.flatMap { $0.isFinite ? $0 : nil } : nil
         let measured = TextMeasure.measure(text, width: width, scale: context.environment.displayScale)
-        // A hair under the pixel it ends on: SwiftUI rounds a size up to the pixel, and a whole number of pixels can
-        // come out a hair over it in floating point, a pixel more. Hugging, it reports its widest line as a SwiftUI
-        // text does, even when that is a little more than the width offered.
-        let fitted = width.map { hugs ? measured.lineWidth - 0.0001 : $0 } ?? measured.size.width - 0.0001
-        return CGSize(width: fitted, height: measured.size.height - 0.0001)
+        // Hugging or offered no width, it reports its widest line as a SwiftUI text does, even when that is a little
+        // more than the width offered. Its sizes are on the pixel as SwiftUI puts a text's (`TextMeasure`), which
+        // SwiftUI takes as they are.
+        let fitted = width.map { hugs ? measured.lineWidth : $0 } ?? measured.lineWidth
+        return CGSize(width: fitted, height: measured.size.height)
     }
 
     @MainActor
@@ -132,10 +132,9 @@ private struct FirstBaseline: ViewModifier {
         return content.alignmentGuide(.firstTextBaseline) { dimensions in
             let width = wraps ? dimensions.width : nil
             let baseline = MainActor.assumeIsolated { TextMeasure.firstBaseline(of: text, width: width) }
-            // A hair short of the pixel: a SwiftUI text beside it can put its guide a hair short of the same pixel in
-            // floating point, and this text standing that hair higher would make the stack around them a pixel
-            // taller.
-            return (baseline * scale).rounded() / scale - 0.000001
+            // On the pixel as SwiftUI puts a text's guide (`TextMeasure.onPixels`): the same value as the guide of a
+            // SwiftUI text beside it, to the last bit, so the stack around them is never a pixel taller.
+            return TextMeasure.onPixels((baseline * scale).rounded(), scale: scale)
         }
     }
 }
@@ -369,11 +368,17 @@ enum TextMeasure {
         return manager
     }()
 
+    /// `pixels` whole pixels in points, as SwiftUI turns them into a text's size or guide: times the pixel's size
+    /// rather than divided by the scale, which can differ in the last bit. A size made the same way is SwiftUI's own
+    /// to that bit, so it stacks exactly as SwiftUI's texts do and SwiftUI takes it without rounding it up again.
+    nonisolated static func onPixels(_ pixels: CGFloat, scale: CGFloat) -> CGFloat { pixels * (1 / scale) }
+
     static func measure(_ text: NSAttributedString, width: CGFloat?, scale: CGFloat) -> Measured {
         let key = Key(text, width, scale)
         if let hit = measured.object(forKey: key) { return hit.value }
         let scale = max(scale, 1)
-        let up = { (value: CGFloat) in (value * scale - 0.001).rounded(.up) / scale }
+        // A thousandth of a pixel of slack: a size that is a whole number of pixels can come out a hair over it.
+        let up = { (value: CGFloat) in onPixels((value * scale - 0.001).rounded(.up), scale: scale) }
         var laid = natural(text, width: width)
         var shown = text
         // Each pixel block's height rounded up, as space after it: the paragraphs after it move down by what was
@@ -426,8 +431,14 @@ enum TextMeasure {
             }
             // A line's bounds, as SwiftUI measures a text's lines: the space a wrapped line ends with counts, up to
             // the width offered (it hangs past it), and its line break doesn't.
+            let alignment = ((fragment.textElement as? NSTextParagraph)?.attributedString
+                .attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.alignment
             for line in lines {
-                lineWidth = max(lineWidth, fragment.layoutFragmentFrame.minX + line.typographicBounds.maxX)
+                if alignment == .center || alignment == .right {
+                    lineWidth = max(lineWidth, min(alignedLineWidth(line), width ?? .greatestFiniteMagnitude))
+                } else {
+                    lineWidth = max(lineWidth, fragment.layoutFragmentFrame.minX + line.typographicBounds.maxX)
+                }
             }
             let range = fragment.rangeInElement
             let start = contentStorage.offset(from: document.location, to: range.location)
@@ -440,5 +451,19 @@ enum TextMeasure {
                              paragraphs: paragraphs)
         natural.setObject(Box(result), forKey: key)
         return result
+    }
+
+    /// A centred or right-aligned line's width: from its first character to the end of the space it ends with,
+    /// without its line break. Not its bounds: those start where the alignment put the line, and stop at the width
+    /// offered where the space it ends with would reach past it.
+    private static func alignedLineWidth(_ line: NSTextLineFragment) -> CGFloat {
+        let string = line.attributedString.string as NSString
+        let range = line.characterRange
+        let breaks: Set<String> = ["\n", "\u{2028}", "\u{2029}"]
+        var end = range.upperBound
+        while end > range.location, breaks.contains(string.substring(with: NSRange(location: end - 1, length: 1))) {
+            end -= 1
+        }
+        return line.locationForCharacter(at: end).x - line.locationForCharacter(at: range.location).x
     }
 }

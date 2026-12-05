@@ -1,3 +1,4 @@
+import CoreText
 import SwiftUI
 import UIKit
 
@@ -149,7 +150,7 @@ final class MarkedLayoutFragment: NSTextLayoutFragment {
     }
 
     /// One box for each stretch of inline code on `line`: across its characters, from the highest ascent to the
-    /// lowest descent of their fonts, a point more above and below, as the SwiftUI text drew it.
+    /// lowest descent of the fonts that draw them, a point more above and below, as the SwiftUI text drew it.
     private func codeBoxes(on line: NSTextLineFragment) -> [CGRect] {
         let text = line.attributedString
         let range = line.characterRange
@@ -161,10 +162,12 @@ final class MarkedLayoutFragment: NSTextLayoutFragment {
             guard value != nil else { return }
             var ascent: CGFloat = 0
             var descent: CGFloat = 0
-            text.enumerateAttribute(.font, in: span) { font, _, _ in
+            text.enumerateAttribute(.font, in: span) { font, run, _ in
                 guard let font = font as? UIFont else { return }
-                ascent = max(ascent, font.ascender)
-                descent = max(descent, -font.descender)
+                for drawing in Self.fonts(drawing: (text.string as NSString).substring(with: run), in: font) {
+                    ascent = max(ascent, drawing.ascender)
+                    descent = max(descent, -drawing.descender)
+                }
             }
             let start = bounds.minX + line.locationForCharacter(at: span.location).x
             let end = bounds.minX + line.locationForCharacter(at: span.upperBound).x
@@ -173,6 +176,25 @@ final class MarkedLayoutFragment: NSTextLayoutFragment {
                 .insetBy(dx: 0, dy: -1))
         }
         return boxes
+    }
+
+    /// The fonts that draw `string` set in `font`: `font` for the characters it has, the system's fallback for those
+    /// it hasn't. JetBrains Mono has no thin space, which pads inline code: another font draws it, a little shorter,
+    /// so a line that holds only that padding gets a shorter box.
+    static func fonts(drawing string: String, in font: UIFont) -> [UIFont] {
+        let characters = Array(string.utf16)
+        var glyphs = [CGGlyph](repeating: 0, count: characters.count)
+        if characters.isEmpty || CTFontGetGlyphsForCharacters(font as CTFont, characters, &glyphs, characters.count) {
+            return [font]
+        }
+        // A glyph of 0: a character the font hasn't (or the second half of a pair it has, which needs nothing more).
+        var fonts: [UIFont] = glyphs.contains { $0 != 0 } ? [font] : []
+        for index in characters.indices where glyphs[index] == 0 && !UTF16.isTrailSurrogate(characters[index]) {
+            let length = UTF16.isLeadSurrogate(characters[index]) ? 2 : 1
+            let range = CFRange(location: index, length: length)
+            fonts.append(CTFontCreateForString(font as CTFont, string as CFString, range) as UIFont)
+        }
+        return fonts
     }
 }
 

@@ -1,4 +1,5 @@
 import AtelierCore
+import CoreText
 import Testing
 import UIKit
 @testable import Atelier
@@ -93,6 +94,42 @@ struct StyledTextTests {
         let plain = StyledText.typed("[Image #1] x", font: .systemFont(ofSize: 15), color: .white, lineSpacing: 2,
                                      markerColor: nil, scale: 3)
         #expect(plain.string == "[Image #1] x")
+    }
+
+    /// How heavy `font` is: its weight trait, 0 for regular, more for heavier faces.
+    private func weight(_ font: Any?) -> CGFloat {
+        guard let font = font as? UIFont,
+              let traits = CTFontCopyTraits(font as CTFont) as? [CFString: Any],
+              let weight = traits[kCTFontWeightTrait] as? NSNumber else { return -1 }
+        return CGFloat(weight.doubleValue)
+    }
+
+    @Test("inline text is styled from the font it is given: emphasis and strong words in a semibold header stay semibold or heavier")
+    func inlineHonoursItsFont() {
+        let semibold = AuroraFont.uiFont(15.5, .semibold, traits: traits)
+        let text = StyledText.inline("*first* and **second**", look: .conversation, font: semibold, color: .white,
+                                     traits: traits)
+        let string = text.string as NSString
+        let emphasis = text.attribute(.font, at: string.range(of: "first").location, effectiveRange: nil)
+        let strong = text.attribute(.font, at: string.range(of: "second").location, effectiveRange: nil)
+        #expect(weight(semibold) > 0)
+        #expect(weight(emphasis) >= weight(semibold), "emphasis lost the header's weight")
+        #expect(weight(strong) >= weight(semibold), "strong words lost the header's weight")
+        #expect((emphasis as? UIFont)?.pointSize == semibold.pointSize)
+    }
+
+    @Test("inline code in a cell is in prose's code font at every text size")
+    func inlineCodeIsScaledAsInProse() {
+        for size in [UIContentSizeCategory.extraSmall, .large, .accessibilityLarge] {
+            let traits = UITraitCollection(preferredContentSizeCategory: size)
+            let cell = StyledText.inline("`x`", look: .conversation,
+                                         font: MarkdownLook.conversation.bodyFont(traits), color: .white,
+                                         traits: traits)
+            let code = cell.attribute(.font, at: 1, effectiveRange: nil) as? UIFont
+            let inProse = prose("`x`", traits: traits).attribute(.font, at: 1, effectiveRange: nil) as? UIFont
+            #expect(code?.fontName == inProse?.fontName)
+            #expect(code?.pointSize == inProse?.pointSize, "\(size.rawValue)")
+        }
     }
 
     @Test("prose styled in one look is styled again in the next, and kept while that look lasts")
