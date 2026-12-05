@@ -484,6 +484,7 @@ struct ChangesTests {
         let (host, connection) = try await FakeHostTests.online()
         let model = ChangesModel(connection: connection, project: "p-aurora", session: "s-refactor",
                                  timing: Self.quick)
+        let started = ContinuousClock.now
         await model.load()
         let following = Task { await model.follow() }
         defer { following.cancel() }
@@ -496,9 +497,12 @@ struct ChangesTests {
         let last = host.stateVersion
         // The last change is read, after it went out.
         #expect(await eventually { host.changesAskedAt.last == last })
-        // One read at once, then at most one every 250 ms, and the last: far from one per edit.
+        // One read at once, then at most one every 250 ms, and the last: far from one per edit. A loaded machine
+        // stretches the burst, and with it the reads the spacing allows: the bound follows the time that passed.
+        let elapsed = ContinuousClock.now - started
         let reads = host.log.counts["changes"] ?? 0
-        #expect(reads >= 3 && reads <= 7, "\(reads) reads")
+        let allowed = Int(elapsed / .milliseconds(250)) + 2
+        #expect(reads >= 3 && reads <= allowed, "\(reads) reads in \(elapsed), at most \(allowed)")
         #expect(await eventually { model.followWaits >= 2 })
         guard case .loaded = model.state else { Issue.record("not loaded: \(model.state)"); return }
     }

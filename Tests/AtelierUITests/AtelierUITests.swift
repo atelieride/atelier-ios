@@ -2490,7 +2490,18 @@ final class AtelierUITests: AtelierUITestCase {
         waitFor(conversationList, timeout: 10)
         // Claude's task list, a card of its own in the conversation.
         let tasks = scrollToEntry("entry-135")
+        // On its side the list is short, and a card is "on screen" with most of it under the navigation bar: it
+        // shrinks in Terminal style, which would move its middle out of sight with the reader's place kept. Bring it
+        // wholly into view first, so the place is what is checked.
+        let under = conversationViewport.minY + 12 - tasks.frame.minY
+        if under > 0 {
+            let start = conversationList.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+            let end = start.withOffset(CGVector(dx: 0, dy: under))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+            settleConversation()
+        }
         let before = tasks.frame
+        XCTAssertGreaterThan(before.minY, conversationViewport.minY, "the task list stays under the bar: \(before)")
         XCTAssertGreaterThan(before.height, 130, "the task list isn't the conversation's card: \(before)")
         XCTAssertEqual(conversationList.value as? String, "conversation")
         element("open-settings").tap()
@@ -2501,7 +2512,7 @@ final class AtelierUITests: AtelierUITestCase {
         element("settings-done").tap()
         waitUntil({ (self.conversationList.value as? String) == "terminal" }, "the conversation isn't in Terminal style")
         settleConversation()
-        XCTAssertTrue(isOnScreen(tasks), "the reader's place was lost: \(visibleEntries())")
+        XCTAssertTrue(isOnScreen(tasks), "the reader's place was lost: \(visibleEntries()), \(tasks.frame)")
         XCTAssertLessThan(abs(tasks.frame.minY - before.minY), 40,
                           "the reader's place moved: \(before.minY) → \(tasks.frame.minY)")
         // Drawn again: Claude Code's lines, shorter than the card.
