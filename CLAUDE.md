@@ -382,6 +382,9 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
   `press(forDuration: 1)` opens the menu. A menu item with a subtitle (a second `Text` in its label) reads as "Title,
   Subtitle" to XCUITest and VoiceOver (`app.buttons["New Session, Work"]`). `.menuOrder(.fixed)` keeps the written
   order when the menu opens upward.
+- After a tap on a held menu's item, XCUITest waits about 1.5–3 s for the app to idle: a motion probe shorter than that
+  is gone before the test looks. Slow the motion with `-MotionScale` instead of waiting longer
+  (`testNewSessionRowFadesInWhenReduced`).
 - A `ButtonStyle`'s `isPressed` doesn't reliably see a short tap on a `Menu` with a primary action: what must know a
   head "+"'s frame after the tap (where the spark leaves from) reads it while the start is under way (`PlusMenu`'s
   busy reporter, `onGeometryChange`).
