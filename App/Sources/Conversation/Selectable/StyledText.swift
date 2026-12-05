@@ -146,6 +146,8 @@ enum StyledText {
         let size: UIContentSizeCategory
         /// The display's scale, which the checkboxes are drawn at.
         let scale: CGFloat
+        /// The layout's direction, which its leading edge follows.
+        let direction: UITraitEnvironmentLayoutDirection
 
         init(_ blocks: [MarkdownBlock], _ look: MarkdownLook, _ quoted: Bool, _ traits: UITraitCollection) {
             self.blocks = blocks
@@ -153,6 +155,7 @@ enum StyledText {
             self.quoted = quoted
             size = traits.preferredContentSizeCategory
             scale = traits.displayScale
+            direction = traits.layoutDirection
         }
 
         override var hash: Int {
@@ -162,13 +165,14 @@ enum StyledText {
             hasher.combine(quoted)
             hasher.combine(size.rawValue)
             hasher.combine(scale)
+            hasher.combine(direction.rawValue)
             return hasher.finalize()
         }
 
         override func isEqual(_ object: Any?) -> Bool {
             guard let other = object as? ProseKey else { return false }
             return blocks == other.blocks && look == other.look && quoted == other.quoted && size == other.size
-                && scale == other.scale
+                && scale == other.scale && direction == other.direction
         }
     }
 
@@ -208,10 +212,12 @@ enum StyledText {
     }
 
     /// Inline Markdown (emphasis, code spans, links) as the one SwiftUI text in `font` and `color` it stands for, no
-    /// space between its lines, aligned by `alignment` (`oneText`). Its strong and emphasised words are made from
-    /// `font`, so a header's semibold stays semibold; its code is as in prose, scaled for `traits`' text size.
+    /// space between its lines, aligned by `alignment` (`oneText`; nil: the leading edge of `traits`' layout). Its
+    /// strong and emphasised words are made from `font`, so a header's semibold stays semibold; its code is as in
+    /// prose, scaled for `traits`' text size.
     static func inline(_ markdown: String, look: MarkdownLook, font: UIFont, color: UIColor, traits: UITraitCollection,
-                       alignment: NSTextAlignment = .natural) -> NSAttributedString {
+                       alignment: NSTextAlignment? = nil) -> NSAttributedString {
+        let alignment = alignment ?? leading(traits)
         let size = traits.preferredContentSizeCategory.rawValue
         let key = "inline\u{0}\(look)\u{0}\(fontKey(font))\u{0}\(size)\u{0}\(rgba(color))\u{0}\(alignment.rawValue)"
             + "\u{0}\(markdown)"
@@ -222,27 +228,32 @@ enum StyledText {
     }
 
     /// Text as it is (a code block's), in one font and colour, as the one SwiftUI text it stands for, `lineSpacing`
-    /// between its lines (`oneText`).
-    static func plain(_ text: String, font: UIFont, color: UIColor, lineSpacing: CGFloat) -> NSAttributedString {
-        let key = "plain\u{0}\(fontKey(font))\u{0}\(rgba(color))\u{0}\(lineSpacing)\u{0}\(text)"
+    /// between its lines, aligned by `alignment` (`oneText`).
+    static func plain(_ text: String, font: UIFont, color: UIColor, lineSpacing: CGFloat,
+                      alignment: NSTextAlignment = .left) -> NSAttributedString {
+        let key = "plain\u{0}\(fontKey(font))\u{0}\(rgba(color))\u{0}\(lineSpacing)\u{0}\(alignment.rawValue)"
+            + "\u{0}\(text)"
         return kept(key) {
             let words = NSMutableAttributedString(string: lineSeparated(text),
                                                   attributes: [.font: font, .foregroundColor: color])
-            return oneText(words, lineSpacing: lineSpacing)
+            return oneText(words, lineSpacing: lineSpacing, alignment: alignment)
         }
     }
 
     /// Lines one under another, each in its own font and colour, as SwiftUI texts stacked with no space between them
-    /// (a table printed as a terminal prints it): each line a paragraph and a pixel block of its own.
-    static func lines(_ lines: [(text: String, font: UIFont, color: UIColor)]) -> NSAttributedString {
-        let key = "lines" + lines.map { "\u{0}\(fontKey($0.font))\u{0}\(rgba($0.color))\u{0}\($0.text)" }.joined()
+    /// (a table printed as a terminal prints it), aligned by `alignment`: each line a paragraph and a pixel block of
+    /// its own.
+    static func lines(_ lines: [(text: String, font: UIFont, color: UIColor)],
+                      alignment: NSTextAlignment = .left) -> NSAttributedString {
+        let key = "lines\u{0}\(alignment.rawValue)"
+            + lines.map { "\u{0}\(fontKey($0.font))\u{0}\(rgba($0.color))\u{0}\($0.text)" }.joined()
         return kept(key) {
             let result = NSMutableAttributedString()
             for (index, line) in lines.enumerated() {
                 let end = index < lines.count - 1 ? "\n" : ""
                 let words = NSMutableAttributedString(string: lineSeparated(line.text) + end,
                                                       attributes: [.font: line.font, .foregroundColor: line.color])
-                result.append(oneText(words, lineSpacing: 0))
+                result.append(oneText(words, lineSpacing: 0, alignment: alignment))
             }
             return result
         }
@@ -250,13 +261,13 @@ enum StyledText {
 
     /// A diff's lines as one text (`DiffText`), each a paragraph of its own drawn as a SwiftUI text in a row: its sign
     /// and ink (`DiffView.sign`, `DiffView.ink`), its wash (`atelierLineWash`, `DiffView.wash`) across the whole
-    /// width, a capsule with `roundEnds`; `indent` in, never wrapped. Each row as tall as its text, or `lineHeight`
-    /// when that is more, the text centred in it as SwiftUI centres a text in a taller frame; on whole pixels at
-    /// `scale` (pixel blocks).
+    /// width, a capsule with `roundEnds`; `indent` in, never wrapped, aligned by `alignment`. Each row as tall as its
+    /// text, or `lineHeight` when that is more, the text centred in it as SwiftUI centres a text in a taller frame; on
+    /// whole pixels at `scale` (pixel blocks).
     static func diff(_ lines: [DiffLine], font: UIFont, indent: CGFloat, lineHeight: CGFloat, roundEnds: Bool,
-                     scale: CGFloat) -> NSAttributedString {
-        let key = "diff\u{0}\(fontKey(font))\u{0}\(indent)\u{0}\(lineHeight)\u{0}\(roundEnds)\u{0}\(scale)"
-            + lines.map { "\u{0}\(DiffView.sign($0.kind))\($0.text)" }.joined()
+                     scale: CGFloat, alignment: NSTextAlignment = .left) -> NSAttributedString {
+        let key = "diff\u{0}\(fontKey(font))\u{0}\(indent)\u{0}\(lineHeight)\u{0}\(roundEnds)\u{0}\(scale)\u{0}"
+            + "\(alignment.rawValue)" + lines.map { "\u{0}\(DiffView.sign($0.kind))\($0.text)" }.joined()
         return kept(key) {
             let scale = max(scale, 1)
             // The row, whose wash fills it all, and where the text stands in it as SwiftUI centres it: half the room
@@ -272,6 +283,7 @@ enum StyledText {
             let result = NSMutableAttributedString()
             for (index, line) in lines.enumerated() {
                 let style = NSMutableParagraphStyle()
+                style.alignment = alignment
                 style.firstLineHeadIndent = indent
                 style.headIndent = indent
                 style.tabStops = tabs
@@ -307,7 +319,7 @@ enum StyledText {
     /// line of one word takes the word before it along), `lineSpacing` apart and aligned by `alignment`; and one
     /// pixel block, drawn with its first baseline on the nearest pixel.
     private static func oneText(_ text: NSMutableAttributedString, lineSpacing: CGFloat,
-                                alignment: NSTextAlignment = .natural) -> NSAttributedString {
+                                alignment: NSTextAlignment) -> NSAttributedString {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = lineSpacing
         paragraph.lineBreakStrategy = .standard
@@ -325,12 +337,13 @@ enum StyledText {
     /// What a font is kept by: its face and size.
     private static func fontKey(_ font: UIFont) -> String { "\(font.fontName)\u{0}\(font.pointSize)" }
 
-    /// What a person typed (a prompt, an answer) as it is, in one font and colour, `lineSpacing` between its lines.
-    /// With `markerColor`, Claude Code's image markers (`[Image #N]`) show as a photo symbol and "Image N" in that
-    /// colour, the symbol drawn at the display's `scale`. One paragraph and one pixel block, as the one SwiftUI text it
-    /// replaces: its line breaks are line separators, and its first baseline is drawn on the nearest pixel.
+    /// What a person typed (a prompt, an answer) as it is, in one font and colour, `lineSpacing` between its lines,
+    /// aligned by `alignment`. With `markerColor`, Claude Code's image markers (`[Image #N]`) show as a photo symbol
+    /// and "Image N" in that colour, the symbol drawn at the display's `scale`. One paragraph and one pixel block, as
+    /// the one SwiftUI text it replaces: its line breaks are line separators, and its first baseline is drawn on the
+    /// nearest pixel.
     static func typed(_ text: String, font: UIFont, color: UIColor, lineSpacing: CGFloat, markerColor: UIColor?,
-                      scale: CGFloat) -> NSAttributedString {
+                      scale: CGFloat, alignment: NSTextAlignment = .left) -> NSAttributedString {
         let result = NSMutableAttributedString()
         let parts = markerColor == nil ? [PromptText.Part.text(text)] : PromptText.parts(text)
         for part in parts {
@@ -347,7 +360,7 @@ enum StyledText {
                                                  attributes: [.font: font, .foregroundColor: markerColor]))
             }
         }
-        return oneText(result, lineSpacing: lineSpacing)
+        return oneText(result, lineSpacing: lineSpacing, alignment: alignment)
     }
 
     /// An SF Symbol in text of `font`, as SwiftUI draws one there: at the font's size, its baseline on the text's and
@@ -373,14 +386,55 @@ enum StyledText {
         return (text, size.width)
     }
 
-    /// The traits a SwiftUI view's text is styled for: its text size, the screen's scale and the theme's appearance.
-    static func traits(_ size: DynamicTypeSize, scale: CGFloat) -> UITraitCollection {
+    /// The traits a SwiftUI view's text is styled for: its text size, the screen's scale, the theme's appearance and
+    /// the layout's direction.
+    static func traits(_ size: DynamicTypeSize, scale: CGFloat,
+                       direction: LayoutDirection = .leftToRight) -> UITraitCollection {
         UITraitCollection { traits in
             traits.preferredContentSizeCategory = UIContentSizeCategory(size)
             traits.displayScale = scale
             traits.userInterfaceStyle = Aurora.isLight ? .light : .dark
+            traits.layoutDirection = direction == .rightToLeft ? .rightToLeft : .leftToRight
         }
     }
+
+    /// Where SwiftUI's `.leading` puts a text's lines in the layout of `traits`: against its left edge, or its right
+    /// one in a right-to-left layout, whichever way the words are written. (TextKit's `.natural` would follow the
+    /// words instead: a Hebrew line would stand against the right edge of a left-to-right layout.)
+    static func leading(_ traits: UITraitCollection) -> NSTextAlignment {
+        traits.layoutDirection == .rightToLeft ? .right : .left
+    }
+
+    /// Where SwiftUI's `.trailing` puts them: the other edge.
+    static func trailing(_ traits: UITraitCollection) -> NSTextAlignment {
+        traits.layoutDirection == .rightToLeft ? .left : .right
+    }
+
+    /// The direction the layout of `traits` runs in.
+    static func direction(_ traits: UITraitCollection) -> NSWritingDirection {
+        traits.layoutDirection == .rightToLeft ? .rightToLeft : .leftToRight
+    }
+
+    /// The direction `text` is written in, as its first letter says (the bidirectional algorithm's first strong
+    /// character): right to left for a letter of Hebrew, Arabic or another right-to-left script, left to right for any
+    /// other letter; nil without letters (digits, punctuation and spaces take the direction around them).
+    static func writingDirection(of text: String) -> NSWritingDirection? {
+        for scalar in text.unicodeScalars {
+            if scalar == "\u{200F}" || rightToLeftScripts.contains(where: { $0.contains(scalar.value) }) {
+                // Arabic-Indic digits are numbers, not letters: they decide nothing.
+                if (0x0660...0x0669).contains(scalar.value) || (0x06F0...0x06F9).contains(scalar.value) { continue }
+                return .rightToLeft
+            }
+            if scalar == "\u{200E}" || scalar.properties.isAlphabetic { return .leftToRight }
+        }
+        return nil
+    }
+
+    /// The blocks of the right-to-left scripts: Hebrew to Arabic Extended-A, their presentation forms, and the
+    /// historic and Adlam ranges past the basic plane.
+    private static let rightToLeftScripts: [ClosedRange<UInt32>] = [
+        0x0590...0x08FF, 0xFB1D...0xFDFF, 0xFE70...0xFEFF, 0x10800...0x10FFF, 0x1E800...0x1EFFF,
+    ]
 
     /// What accessibility reads of a styled text: its words, markers and padding as they are drawn, without the
     /// images (checkboxes) and the rules' stand-in text.
@@ -506,6 +560,8 @@ private struct ProseStyle {
         let result = NSMutableAttributedString()
         for (index, paragraph) in paragraphs.enumerated() {
             let style = paragraph.style
+            // Against the layout's leading edge, as the SwiftUI texts stood, whichever way their words are written.
+            style.alignment = StyledText.leading(traits)
             style.lineSpacing = paragraph.lineSpacing
             // As SwiftUI text breaks lines: a last line of one word takes the word before it along.
             style.lineBreakStrategy = .standard
@@ -527,7 +583,8 @@ private struct ProseStyle {
     }
 
     /// A list item: its marker (the number, "•", or a checkbox) trailing-aligned in a column 18 pt wide (ordered) or
-    /// 10 pt, a 7 pt gap, then its words; wrapped lines under the words; 18 pt in for each level.
+    /// 10 pt, a 7 pt gap, then its words; wrapped lines under the words; 18 pt in for each level. The marker stands on
+    /// the layout's leading side and the words keep their own direction, as the two SwiftUI texts side by side did.
     private func listItem(_ item: ListItem, ordered: Bool, above: CGFloat) -> Paragraph {
         let indent = CGFloat(item.depth) * StyledText.depthIndent + StyledText.listIndent
         let column = StyledText.markerColumn(ordered: ordered)
@@ -545,10 +602,24 @@ private struct ProseStyle {
         }
         let markerColumn = max(column, markerWidth)
         let start = indent + markerColumn + StyledText.markerGap
+        let words = inline(item.text, font: body, color: tone)
         let text = NSMutableAttributedString(attributedString: marker)
         text.append(NSAttributedString(string: "\t", attributes: [.font: body, .foregroundColor: tone]))
-        text.append(inline(item.text, font: body, color: tone))
         let paragraph = Paragraph(text: text, font: body, lineSpacing: look.lineSpacing, above: above)
+        // One paragraph runs the way its first letter is written: words written the other way than the layout (Hebrew
+        // in a left-to-right one), or with no letter, would take the marker to the other side. The paragraph runs the
+        // layout's way, and the words, embedded in their own direction, read as they did in a text of their own.
+        let layout = StyledText.direction(traits)
+        let own = StyledText.writingDirection(of: words.string)
+        if own != layout {
+            paragraph.style.baseWritingDirection = layout
+            if let own {
+                let embedded = own.rawValue | NSWritingDirectionFormatType.embedding.rawValue
+                words.addAttribute(.writingDirection, value: [NSNumber(value: embedded)],
+                                   range: NSRange(location: 0, length: words.length))
+            }
+        }
+        text.append(words)
         paragraph.style.firstLineHeadIndent = indent + markerColumn - markerWidth
         paragraph.style.headIndent = start
         paragraph.style.tabStops = [NSTextTab(textAlignment: .natural, location: start)]

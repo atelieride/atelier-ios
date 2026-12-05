@@ -177,14 +177,14 @@ final class MarkedLayoutFragment: NSTextLayoutFragment {
         return marks
     }
 
-    /// One box for each stretch of inline code on `line`: across its characters, from the highest ascent to the
-    /// lowest descent of the fonts that draw them, a point more above and below, as the SwiftUI text drew it.
+    /// One box for each stretch of inline code on `line`: across its characters where TextKit draws them, from the
+    /// highest ascent to the lowest descent of the fonts that draw them, a point more above and below, as the SwiftUI
+    /// text drew it.
     private func codeBoxes(on line: NSTextLineFragment) -> [CGRect] {
         let text = line.attributedString
         let range = line.characterRange
         guard range.length > 0, range.upperBound <= text.length else { return [] }
-        let bounds = line.typographicBounds
-        let baseline = bounds.minY + line.glyphOrigin.y
+        let baseline = line.typographicBounds.minY + line.glyphOrigin.y
         var boxes: [CGRect] = []
         text.enumerateAttribute(.atelierInlineCode, in: range) { value, span, _ in
             guard value != nil else { return }
@@ -197,13 +197,41 @@ final class MarkedLayoutFragment: NSTextLayoutFragment {
                     descent = max(descent, -drawing.descender)
                 }
             }
-            let start = bounds.minX + line.locationForCharacter(at: span.location).x
-            let end = bounds.minX + line.locationForCharacter(at: span.upperBound).x
-            guard end > start else { return }
-            boxes.append(CGRect(x: start, y: baseline - ascent, width: end - start, height: ascent + descent)
-                .insetBy(dx: 0, dy: -1))
+            for piece in drawn(span) {
+                let box = CGRect(x: piece.lowerBound, y: baseline - ascent, width: piece.upperBound - piece.lowerBound,
+                                 height: ascent + descent)
+                boxes.append(box.insetBy(dx: 0, dy: -1))
+            }
         }
         return boxes
+    }
+
+    /// Where TextKit draws the characters of `span` (of its paragraph, on one line) across the line, in the fragment's
+    /// own coordinates: one stretch for each run of them that stands together. Words written the other way than their
+    /// line (a command in a Hebrew sentence) stand in an order of their own, which these segments follow, as the
+    /// selection's highlight does.
+    private func drawn(_ span: NSRange) -> [ClosedRange<CGFloat>] {
+        guard let manager = textLayoutManager, let paragraph = textElement?.elementRange?.location,
+              let start = manager.location(paragraph, offsetBy: span.location),
+              let end = manager.location(paragraph, offsetBy: span.upperBound),
+              let range = NSTextRange(location: start, end: end) else { return [] }
+        var pieces: [ClosedRange<CGFloat>] = []
+        manager.enumerateTextSegments(in: range, type: .standard, options: []) { _, frame, _, _ in
+            if frame.width > 0 {
+                pieces.append((frame.minX - layoutFragmentFrame.minX)...(frame.maxX - layoutFragmentFrame.minX))
+            }
+            return true
+        }
+        // Pieces that touch make one stretch, as the SwiftUI text drew one box for each run of code in a line.
+        var stretches: [ClosedRange<CGFloat>] = []
+        for piece in pieces.sorted(by: { $0.lowerBound < $1.lowerBound }) {
+            if let last = stretches.last, piece.lowerBound <= last.upperBound + 0.01 {
+                stretches[stretches.count - 1] = last.lowerBound...max(last.upperBound, piece.upperBound)
+            } else {
+                stretches.append(piece)
+            }
+        }
+        return stretches
     }
 
     /// The fonts that draw `string` set in `font`: `font` for the characters it has, the system's fallback for those
@@ -243,11 +271,14 @@ final class MarkedUnderlay: UIView {
 
     /// The boxes of the text `manager` lays out, at `scale` pixels to the point, in the look worn now.
     func update(from manager: NSTextLayoutManager, scale: CGFloat) {
-        var boxes: [CGRect] = []
+        // The fragments first, their boxes after: a box asks the manager where its characters are drawn, which it
+        // isn't asked in the middle of going through its fragments.
+        var fragments: [MarkedLayoutFragment] = []
         manager.enumerateTextLayoutFragments(from: manager.documentRange.location, options: [.ensuresLayout]) {
-            boxes += ($0 as? MarkedLayoutFragment)?.codeBoxes(scale: scale) ?? []
+            if let fragment = $0 as? MarkedLayoutFragment { fragments.append(fragment) }
             return true
         }
+        let boxes = fragments.flatMap { $0.codeBoxes(scale: scale) }
         subviews.forEach { $0.removeFromSuperview() }
         let color = UIColor(Aurora.bg3)
         for box in boxes { addSubview(CodeBoxView(box: box, color: color, scale: scale)) }

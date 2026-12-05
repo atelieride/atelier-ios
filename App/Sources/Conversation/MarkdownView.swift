@@ -246,6 +246,7 @@ struct MarkdownView: View {
     @ScaledMetric(relativeTo: .body) private var column: CGFloat = 7.5
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
         let codeIndexes = Self.codeIndexes(blocks)
@@ -256,8 +257,10 @@ struct MarkdownView: View {
         }
     }
 
-    /// The text size, the screen's scale and the theme's appearance the prose is styled for.
-    private var traits: UITraitCollection { StyledText.traits(dynamicTypeSize, scale: displayScale) }
+    /// The text size, the screen's scale, the theme's appearance and the layout's direction the prose is styled for.
+    private var traits: UITraitCollection {
+        StyledText.traits(dynamicTypeSize, scale: displayScale, direction: layoutDirection)
+    }
 
     @ViewBuilder
     private func runView(_ run: MarkdownRun, codeIndexes: [Int: Int]) -> some View {
@@ -396,6 +399,7 @@ struct CodeBlockView: View {
     @State private var shownWhole = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.layoutDirection) private var layoutDirection
 
     static let foldedLines = 30
 
@@ -409,10 +413,12 @@ struct CodeBlockView: View {
         let folds = lines.count > Self.foldedLines
         let shown = folds && !whole ? lines.prefix(Self.foldedLines).joined(separator: "\n") : text
         let shape = RoundedRectangle(cornerRadius: Aurora.radius, style: .continuous)
-        let font = look.codeBlockFont(StyledText.traits(dynamicTypeSize, scale: displayScale))
+        let traits = StyledText.traits(dynamicTypeSize, scale: displayScale, direction: layoutDirection)
+        let font = look.codeBlockFont(traits)
         VStack(alignment: .leading, spacing: 0) {
             ScrollView(.horizontal) {
-                SelectableText(StyledText.plain(shown, font: font, color: UIColor(Aurora.text2), lineSpacing: 3),
+                SelectableText(StyledText.plain(shown, font: font, color: UIColor(Aurora.text2), lineSpacing: 3,
+                                                alignment: StyledText.leading(traits)),
                                wraps: false, label: shown)
                     .fixedSize()
                     .overlay(alignment: .topTrailing) { lineEnd }
@@ -478,6 +484,7 @@ struct TerminalCodeBlock: View {
     @State private var shownWhole = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.layoutDirection) private var layoutDirection
 
     private var whole: Bool {
         if let id, let state { return state.expandedCode.contains(id) }
@@ -489,10 +496,12 @@ struct TerminalCodeBlock: View {
         let folds = lines.count > CodeBlockView.foldedLines
         let shown = (folds && !whole ? lines.prefix(CodeBlockView.foldedLines) : lines[...])
             .map { "  " + $0 }.joined(separator: "\n")
-        let font = MarkdownLook.terminal.codeBlockFont(StyledText.traits(dynamicTypeSize, scale: displayScale))
+        let traits = StyledText.traits(dynamicTypeSize, scale: displayScale, direction: layoutDirection)
+        let font = MarkdownLook.terminal.codeBlockFont(traits)
         VStack(alignment: .leading, spacing: 0) {
             ScrollView(.horizontal) {
-                SelectableText(StyledText.plain(shown, font: font, color: UIColor(Aurora.text3), lineSpacing: 2),
+                SelectableText(StyledText.plain(shown, font: font, color: UIColor(Aurora.text3), lineSpacing: 2,
+                                                alignment: StyledText.leading(traits)),
                                wraps: false, label: shown)
                     .fixedSize()
             }
@@ -529,6 +538,7 @@ struct TerminalTable: View {
     let rows: [[String]]
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
         let cells = ([header] + rows).map { $0.map(MarkdownCache.inlinePlain) }
@@ -536,11 +546,12 @@ struct TerminalTable: View {
         let head = line(cells[0], widths: widths)
         let rule = widths.map { String(repeating: "\u{2500}", count: $0) }.joined(separator: "  ")
         let rowLines = cells.dropFirst().map { line($0, widths: widths) }
-        let traits = StyledText.traits(dynamicTypeSize, scale: displayScale)
+        let traits = StyledText.traits(dynamicTypeSize, scale: displayScale, direction: layoutDirection)
         let font = MarkdownLook.terminal.bodyFont(traits)
         let text = StyledText.lines([(head, MarkdownLook.terminal.strongFont(traits), UIColor(Aurora.text)),
                                      (rule, font, UIColor(Aurora.text4))]
-                                    + rowLines.map { ($0, font, UIColor(Aurora.text2)) })
+                                    + rowLines.map { ($0, font, UIColor(Aurora.text2)) },
+                                    alignment: StyledText.leading(traits))
         ScrollView(.horizontal) {
             SelectableText(text, wraps: false, label: ([head, rule] + rowLines).joined(separator: "\n"))
                 .fixedSize()
@@ -595,6 +606,7 @@ struct MarkdownTable: View {
     let look: MarkdownLook
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.layoutDirection) private var layoutDirection
 
     static let cellWidth: CGFloat = 240
 
@@ -627,10 +639,10 @@ struct MarkdownTable: View {
     /// A cell: its text as wide as its words, up to 240 pt, wrapped below that. A cell with links reads to VoiceOver as
     /// the SwiftUI text it was drawn with before, its links reachable.
     private func cell(_ text: String, column: Int, header: Bool) -> some View {
-        let traits = StyledText.traits(dynamicTypeSize, scale: displayScale)
+        let traits = StyledText.traits(dynamicTypeSize, scale: displayScale, direction: layoutDirection)
         let styled = StyledText.inline(text, look: look, font: header ? look.strongFont(traits) : look.bodyFont(traits),
                                        color: UIColor(header ? Aurora.text : Aurora.text2), traits: traits,
-                                       alignment: paragraphAlignment(column))
+                                       alignment: paragraphAlignment(column, traits: traits))
         let selectable = SelectableText(styled, hugs: true, label: StyledText.label(of: styled))
         return Group {
             if StyledText.hasLinks(styled) {
@@ -681,11 +693,12 @@ struct MarkdownTable: View {
         }
     }
 
-    private func paragraphAlignment(_ column: Int) -> NSTextAlignment {
+    /// The cell's lines aligned as the column is, its leading and trailing edges those of the layout in `traits`.
+    private func paragraphAlignment(_ column: Int, traits: UITraitCollection) -> NSTextAlignment {
         switch alignment(column) {
-        case .leading: .natural
+        case .leading: StyledText.leading(traits)
         case .center: .center
-        case .trailing: .right
+        case .trailing: StyledText.trailing(traits)
         }
     }
 }

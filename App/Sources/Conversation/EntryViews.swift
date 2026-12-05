@@ -188,11 +188,13 @@ struct TypedText: View {
     var markers: Color?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
-        let traits = StyledText.traits(dynamicTypeSize, scale: displayScale)
+        let traits = StyledText.traits(dynamicTypeSize, scale: displayScale, direction: layoutDirection)
         let styled = StyledText.typed(text, font: font(traits), color: UIColor(color), lineSpacing: lineSpacing,
-                                      markerColor: markers.map { UIColor($0) }, scale: displayScale)
+                                      markerColor: markers.map { UIColor($0) }, scale: displayScale,
+                                      alignment: StyledText.leading(traits))
         SelectableText(styled, hugs: true, label: text)
             .alignedOnFirstBaseline()
     }
@@ -208,10 +210,12 @@ struct PlainText: View {
     var lineSpacing: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
-        let traits = StyledText.traits(dynamicTypeSize, scale: displayScale)
-        SelectableText(StyledText.plain(text, font: font(traits), color: UIColor(color), lineSpacing: lineSpacing),
+        let traits = StyledText.traits(dynamicTypeSize, scale: displayScale, direction: layoutDirection)
+        SelectableText(StyledText.plain(text, font: font(traits), color: UIColor(color), lineSpacing: lineSpacing,
+                                        alignment: StyledText.leading(traits)),
                        hugs: true, label: text)
             .alignedOnFirstBaseline()
     }
@@ -773,17 +777,19 @@ struct DiffText: View {
     let minWidth: CGFloat
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
         if lines.isEmpty {
             Color.clear.frame(width: minWidth, height: 0)
         } else {
-            let traits = StyledText.traits(dynamicTypeSize, scale: displayScale)
+            let traits = StyledText.traits(dynamicTypeSize, scale: displayScale, direction: layoutDirection)
             let scale = max(displayScale, 1)
             let face = font(traits)
             // Where SwiftUI would put the text: on the nearest pixel.
             let text = StyledText.diff(lines, font: face, indent: (indent * scale).rounded() / scale,
-                                       lineHeight: lineHeight, roundEnds: roundEnds, scale: scale)
+                                       lineHeight: lineHeight, roundEnds: roundEnds, scale: scale,
+                                       alignment: StyledText.leading(traits))
             let width = TextMeasure.measure(text, width: nil, scale: scale).lineWidth + trailing
             // As tall as the stack of texts it replaces made it: their rows added up one by one, which can come to a
             // hair over the pixel that SwiftUI then rounds the row up from.

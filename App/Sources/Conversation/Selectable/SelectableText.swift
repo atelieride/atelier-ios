@@ -177,14 +177,17 @@ final class SelectableTextView: UITextView {
     private var source: NSAttributedString?
     private var shown: NSAttributedString?
 
-    /// Whether lines wrap at the view's width; when they don't, the text is laid out on an unbounded width.
+    /// Whether lines wrap at the view's width; when they don't, the text is laid out on an unbounded width, or on the
+    /// view's own (its widest line's) when a paragraph is centred or aligned right (`fitUnwrapped`).
     var wraps = true {
         didSet {
             guard wraps != oldValue else { return }
             textContainer.widthTracksTextView = wraps
-            if !wraps { textContainer.size = CGSize(width: CGFloat.greatestFiniteMagnitude, height: 0) }
+            fitUnwrapped()
         }
     }
+    /// Whether a paragraph of the text shown is centred or aligned right (the leading edge of a right-to-left layout).
+    private var aligned = false
 
     init() {
         let container = NSTextContainer(size: .zero)
@@ -305,10 +308,22 @@ final class SelectableTextView: UITextView {
         guard let source else { return }
         let width = wraps ? bounds.width : nil
         let text = TextMeasure.measure(source, width: width, scale: traitCollection.displayScale).text
+        fitUnwrapped()
         if let shown, shown === text || shown.isEqual(to: text) { return }
         shown = text
+        aligned = TextMeasure.hasAlignedParagraph(text)
+        fitUnwrapped()
         attributedText = text
         setNeedsLayout()
+    }
+
+    /// A text that never wraps lays out on an unbounded width, where a centred or right-aligned line would stand out of
+    /// sight: such a text lays out on the view's own width, its widest line's, as a SwiftUI text aligns its lines
+    /// within its own frame.
+    private func fitUnwrapped() {
+        guard !wraps else { return }
+        let width = aligned ? bounds.width : CGFloat.greatestFiniteMagnitude
+        if textContainer.size.width != width { textContainer.size = CGSize(width: width, height: 0) }
     }
 }
 
@@ -470,6 +485,18 @@ enum TextMeasure {
                              paragraphs: paragraphs)
         natural.setObject(Box(result), forKey: key)
         return result
+    }
+
+    /// Whether a paragraph of `text` is centred or aligned right.
+    static func hasAlignedParagraph(_ text: NSAttributedString) -> Bool {
+        var found = false
+        text.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: text.length)) { value, _, stop in
+            guard let style = value as? NSParagraphStyle, style.alignment == .center || style.alignment == .right
+            else { return }
+            found = true
+            stop.pointee = true
+        }
+        return found
     }
 
     /// `text` with its centred and right-aligned paragraphs set flush left.

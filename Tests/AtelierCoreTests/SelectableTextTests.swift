@@ -482,20 +482,9 @@ struct SelectableTextTests {
         // Wider than a table's 240 pt at this size: it wraps after its leading padding.
         let cell = StyledText.inline("`SidebarList.tsx`", look: look, font: look.bodyFont(traits), color: .white,
                                      traits: traits)
-        let marks = MarkedLayout()
-        let storage = NSTextContentStorage()
-        let manager = NSTextLayoutManager()
-        manager.delegate = marks
-        storage.addTextLayoutManager(manager)
-        let container = NSTextContainer(size: CGSize(width: 240, height: 0))
-        container.lineFragmentPadding = 0
-        manager.textContainer = container
-        storage.attributedString = cell
-        var boxes: [CGRect] = []
-        manager.enumerateTextLayoutFragments(from: manager.documentRange.location, options: [.ensuresLayout]) {
-            boxes += ($0 as? MarkedLayoutFragment)?.codeBoxes(scale: 3) ?? []
-            return true
-        }
+        let (manager, storage, marks) = laidOut(cell, width: 240)
+        defer { withExtendedLifetime((storage, marks)) {} }
+        let boxes = codeBoxes(in: manager)
         try #require(boxes.count == 2)
         let code = look.inlineCodeFont(traits)
         let padding = try #require(MarkedLayoutFragment.fonts(drawing: "\u{2009}", in: code).first)
@@ -641,5 +630,164 @@ struct SelectableTextTests {
             #expect((alpha[0][0] == 0) == round, "round \(round): corner alpha \(alpha[0][0])")
             #expect(alpha[28][0] > 0)
         }
+    }
+
+    // MARK: Right-to-left words
+
+    /// `text` laid out at `width` as a selectable text lays it out (its marks drawn by `MarkedLayout`).
+    private func laidOut(_ text: NSAttributedString, width: CGFloat) -> (NSTextLayoutManager, NSTextContentStorage,
+                                                                          MarkedLayout) {
+        let marks = MarkedLayout()
+        let storage = NSTextContentStorage()
+        let manager = NSTextLayoutManager()
+        manager.delegate = marks
+        storage.addTextLayoutManager(manager)
+        let container = NSTextContainer(size: CGSize(width: width, height: 0))
+        container.lineFragmentPadding = 0
+        manager.textContainer = container
+        storage.attributedString = text
+        manager.ensureLayout(for: manager.documentRange)
+        return (manager, storage, marks)
+    }
+
+    /// Where TextKit draws the characters of `range`: the union of their segments, in the container's coordinates.
+    private func drawn(_ range: NSRange, in manager: NSTextLayoutManager) throws -> CGRect {
+        let document = manager.documentRange.location
+        let start = try #require(manager.location(document, offsetBy: range.location))
+        let end = try #require(manager.location(document, offsetBy: range.upperBound))
+        var union = CGRect.null
+        manager.enumerateTextSegments(in: try #require(NSTextRange(location: start, end: end)), type: .standard,
+                                      options: []) { _, frame, _, _ in
+            if frame.width > 0 { union = union.union(frame) }
+            return true
+        }
+        return union
+    }
+
+    /// The inline-code boxes of every paragraph `manager` lays out, in the container's coordinates.
+    private func codeBoxes(in manager: NSTextLayoutManager) -> [CGRect] {
+        var fragments: [MarkedLayoutFragment] = []
+        manager.enumerateTextLayoutFragments(from: manager.documentRange.location, options: [.ensuresLayout]) {
+            if let fragment = $0 as? MarkedLayoutFragment { fragments.append(fragment) }
+            return true
+        }
+        return fragments.flatMap { $0.codeBoxes(scale: 3) }
+    }
+
+    /// `view` alone in a window `width` wide, on black, drawn at 3x once laid out; the size SwiftUI gives it for that
+    /// width.
+    private func rendered(_ view: some View, width: CGFloat) async throws -> (size: CGSize, image: UIImage) {
+        let sized = view.environment(\.dynamicTypeSize, .large)
+        let size = UIHostingController(rootView: sized).sizeThatFits(in: CGSize(width: width, height: 1000))
+        let host = UIHostingController(rootView: sized.frame(width: width, height: size.height, alignment: .topLeading)
+            .background(Color.black))
+        host.safeAreaRegions = []
+        let window = try window(height: size.height, host)
+        defer { window.isHidden = true }
+        window.frame.size.width = width
+        host.view.frame = window.bounds
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(300))
+        window.layoutIfNeeded()
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 3
+        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+            _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        return (size, image)
+    }
+
+    /// The first and last columns of pixels with ink in `image` (white words on black), in `rows` (all of them when
+    /// nil); nil without any.
+    private func inkColumns(_ image: UIImage, rows: Range<Int>? = nil) throws -> ClosedRange<Int>? {
+        let cg = try #require(image.cgImage)
+        var pixels = [UInt8](repeating: 0, count: cg.width * cg.height * 4)
+        let bitmap = try #require(CGContext(data: &pixels, width: cg.width, height: cg.height, bitsPerComponent: 8,
+                                            bytesPerRow: cg.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        bitmap.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        let rows = (rows ?? 0..<cg.height).clamped(to: 0..<cg.height)
+        let inked = (0..<cg.width).filter { x in
+            rows.contains { y in pixels[(y * cg.width + x) * 4] > 96 }
+        }
+        guard let first = inked.first, let last = inked.last else { return nil }
+        return first...last
+    }
+
+    @Test("a right-to-left prompt hugs its words as the SwiftUI text did: as wide as them, and drawn where it drew them, flush with the leading edge")
+    func aRightToLeftPromptHugsItsWords() async throws {
+        for words in ["שלום עולם", "مرحبا 123", "abc שלום"] {
+            let old = try await rendered(Text(verbatim: words).font(AuroraFont.ui(15.5)).foregroundStyle(.white)
+                .lineSpacing(3).fixedSize(horizontal: false, vertical: true), width: 300)
+            let new = try await rendered(TypedText(text: words, font: { AuroraFont.uiFont(15.5, traits: $0) },
+                                                   color: .white, lineSpacing: 3), width: 300)
+            #expect(abs(new.size.width - old.size.width) < 0.01, "\(words): \(new.size) for the text's \(old.size)")
+            #expect(new.size.height == old.size.height, "\(words)")
+            let oldInk = try #require(try inkColumns(old.image), "\(words)")
+            let newInk = try #require(try inkColumns(new.image), "\(words)")
+            #expect(abs(newInk.lowerBound - oldInk.lowerBound) <= 1 && abs(newInk.upperBound - oldInk.upperBound) <= 1,
+                    "\(words): ink at \(newInk), the text's at \(oldInk) (px)")
+        }
+    }
+
+    @Test("a right-to-left list item keeps its marker on the leading side and its words right after it, as the SwiftUI marker and text stood")
+    func aRightToLeftItemKeepsItsMarkerFirst() throws {
+        let traits = StyledText.traits(.large, scale: 3)
+        for markdown in ["- שלום עולם", "1. שלום עולם", "- [x] שלום עולם", "- مرحبا بالعالم."] {
+            let text = StyledText.prose(Markdown.blocks(markdown), look: .conversation, quoted: false, traits: traits)
+            let (manager, storage, marks) = laidOut(text, width: 300)
+            let tab = (text.string as NSString).range(of: "\t").location
+            let marker = try drawn(NSRange(location: 0, length: tab), in: manager)
+            let words = try drawn(NSRange(location: tab + 1, length: text.length - tab - 1), in: manager)
+            #expect(marker.minX < 20, "\(markdown): the marker at \(marker)")
+            #expect(marker.maxX <= words.minX + 0.01, "\(markdown): the marker \(marker) after the words \(words)")
+            #expect(words.minX < 40 && words.maxX < 200, "\(markdown): the words at \(words), not after the marker")
+            withExtendedLifetime((storage, marks)) {}
+        }
+    }
+
+    @Test("inline code gets its box over its characters, where TextKit draws them, in a right-to-left line as in a left-to-right one")
+    func inlineCodeIsBoxedInEitherDirection() throws {
+        let traits = StyledText.traits(.large, scale: 3)
+        for markdown in ["שלום `npm test` עולם", "Run `npm test` now", "`npm` שלום"] {
+            let text = StyledText.prose(Markdown.blocks(markdown), look: .conversation, quoted: false, traits: traits)
+            let (manager, storage, marks) = laidOut(text, width: 300)
+            let code = (text.string as NSString).range(of: "\u{2009}npm( test)?\u{2009}", options: .regularExpression)
+            let characters = try drawn(code, in: manager)
+            let boxes = codeBoxes(in: manager)
+            try #require(boxes.count == 1, "\(markdown): \(boxes)")
+            // The box stands on the pixel at or before where the text is laid out: a third of a point at most.
+            #expect(abs(boxes[0].minX - characters.minX) < 0.34 && abs(boxes[0].maxX - characters.maxX) < 0.34,
+                    "\(markdown): the box \(boxes[0]) over characters drawn at \(characters)")
+            withExtendedLifetime((storage, marks)) {}
+        }
+    }
+
+    @Test("in a right-to-left layout, text stands against the right edge as SwiftUI's leading edge is there: a prompt's lines, and a code block's, which never wrap")
+    func aRightToLeftLayoutMirrorsTheText() async throws {
+        let words = "Short\nA much longer second line"
+        let old = try await rendered(Text(verbatim: words).font(AuroraFont.ui(15.5)).foregroundStyle(.white)
+            .lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+            .environment(\.layoutDirection, .rightToLeft), width: 300)
+        let new = try await rendered(TypedText(text: words, font: { AuroraFont.uiFont(15.5, traits: $0) },
+                                               color: .white, lineSpacing: 3)
+            .environment(\.layoutDirection, .rightToLeft), width: 300)
+        // The first line's rows: "Short" stands against the right edge of the text in both.
+        let firstLine = 0..<45
+        let oldShort = try #require(try inkColumns(old.image, rows: firstLine))
+        let newShort = try #require(try inkColumns(new.image, rows: firstLine))
+        #expect(abs(newShort.lowerBound - oldShort.lowerBound) <= 1
+                    && abs(newShort.upperBound - oldShort.upperBound) <= 1,
+                "\"Short\" at \(newShort), the text's at \(oldShort) (px)")
+
+        let code = "a\nlonger line"
+        // Away from the window's edges, where a scroll view's edge effect blurs what it shows.
+        let block = try await rendered(TerminalCodeBlock(text: code, id: nil, state: nil).padding(.vertical, 60)
+            .environment(\.layoutDirection, .rightToLeft), width: 300)
+        let middle = Int(block.size.height * 3) / 2
+        let first = try #require(try inkColumns(block.image, rows: (middle - 60)..<middle),
+                                 "the code block shows nothing")
+        let second = try #require(try inkColumns(block.image, rows: middle..<(middle + 60)))
+        #expect(abs(first.upperBound - second.upperBound) <= 1, "the short line at \(first), the long one at \(second)")
     }
 }
