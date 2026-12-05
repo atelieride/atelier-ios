@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
 /// Text whose words select with the system's handles, as in Notes: a read-only TextKit 2 text view, as tall as its
 /// text for the width offered (`wraps: false`: on one line per paragraph, as wide as its widest line). It takes the
@@ -74,19 +75,49 @@ struct SelectableTextHost: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, UITextViewDelegate {
+    final class Coordinator: NSObject, UITextViewDelegate, @preconcurrency UIEditMenuInteractionDelegate {
         var openURL: OpenURLAction?
         var messageText: String?
 
-        /// A tap on a link opens it as SwiftUI text does; any other item keeps UIKit's action.
+        /// A tap on a link opens it as SwiftUI text does. An image in the text (a task's box, a prompt's photo
+        /// marker) is words, not a picture to act on: a tap on it does nothing. Any other item keeps UIKit's action.
         func textView(_ textView: UITextView, primaryActionFor textItem: UITextItem,
                       defaultAction: UIAction) -> UIAction? {
-            guard case .link(let url) = textItem.content, let openURL else { return defaultAction }
-            return UIAction { _ in openURL(url) }
+            switch textItem.content {
+            case .link(let url):
+                guard let openURL else { return defaultAction }
+                return UIAction { _ in openURL(url) }
+            case .textAttachment:
+                return nil
+            default:
+                return defaultAction
+            }
+        }
+
+        /// Holding an image in the text opens no menu of its own (an image's Copy Image and Save to Camera Roll, which
+        /// would put a picture on the pasteboard or ask for the photo library). UIKit keeps such a hold for the image
+        /// even so: the hold selects the image here, with the text's own menu, as a hold on words does
+        /// (`SelectableTextView.selectHeld`). A link keeps the system's menu and preview.
+        func textView(_ textView: UITextView, menuConfigurationFor textItem: UITextItem,
+                      defaultMenu: UIMenu) -> UITextItem.MenuConfiguration? {
+            guard case .textAttachment = textItem.content else {
+                return UITextItem.MenuConfiguration(preview: .default, menu: defaultMenu)
+            }
+            let held = textItem.range
+            // Once UIKit is done with the hold it gave the image.
+            Task { @MainActor [weak textView] in (textView as? SelectableTextView)?.selectHeld(held) }
+            return nil
         }
 
         func textView(_ textView: UITextView, editMenuForTextIn range: NSRange,
                       suggestedActions: [UIMenuElement]) -> UIMenu? {
+            Self.editMenu(suggestedActions, message: messageText)
+        }
+
+        /// The edit menu over a held image's selection (`SelectableTextView.selectHeld`): the same actions as the
+        /// text's own menu.
+        func editMenuInteraction(_ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration,
+                                 suggestedActions: [UIMenuElement]) -> UIMenu? {
             Self.editMenu(suggestedActions, message: messageText)
         }
 
@@ -197,6 +228,7 @@ final class SelectableTextView: UITextView {
         super.init(frame: .zero, textContainer: container)
         layout.delegate = marks
         insertSubview(underlay, at: 0)
+        addGestureRecognizer(touches)
         isEditable = false
         isSelectable = true
         isScrollEnabled = false
@@ -294,6 +326,41 @@ final class SelectableTextView: UITextView {
         (gestureRecognizers ?? []).filter { [.began, .changed, .ended].contains($0.state) }
     }
 
+    /// Selects `range` as a hold there would and shows the edit menu over it once the finger lifts: for an image in
+    /// the text (a task's box), whose hold UIKit keeps for the image's own menu rather than for selecting.
+    func selectHeld(_ range: NSRange) {
+        guard range.location != NSNotFound, NSMaxRange(range) <= attributedText.length,
+              isFirstResponder || becomeFirstResponder() else { return }
+        selectedRange = range
+        selectionDidChange()
+        // A menu shown while the finger is still down goes when it lifts, as UIKit ends the hold.
+        if touches.touching {
+            touches.onLift = { [weak self] in self?.showHeldMenu(range) }
+        } else {
+            showHeldMenu(range)
+        }
+    }
+
+    /// The edit menu over `range`, when it is still the selection: the text's actions, from a menu interaction of
+    /// this view's whose delegate is the text's (UIKit shows the text view's own only after its own gestures).
+    private func showHeldMenu(_ range: NSRange) {
+        guard isFirstResponder, selectedRange == range, let selected = selectedTextRange else { return }
+        let rect = firstRect(for: selected)
+        let menu = heldMenu ?? {
+            let menu = UIEditMenuInteraction(delegate: delegate as? UIEditMenuInteractionDelegate)
+            addInteraction(menu)
+            heldMenu = menu
+            return menu
+        }()
+        menu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil,
+                                                           sourcePoint: CGPoint(x: rect.midX, y: rect.minY)))
+    }
+
+    /// The menu a held image's selection shows (`showHeldMenu`), made on first use.
+    private var heldMenu: UIEditMenuInteraction?
+    /// The fingers on the text, followed without ever taking a gesture from UIKit's.
+    private let touches = TouchWatch()
+
     /// Tells `TextSelection` whether this view holds a selection now.
     func selectionDidChange() {
         if selectedRange.length > 0 {
@@ -325,6 +392,56 @@ final class SelectableTextView: UITextView {
         let width = aligned ? bounds.width : CGFloat.greatestFiniteMagnitude
         if textContainer.size.width != width { textContainer.size = CGSize(width: width, height: 0) }
     }
+}
+
+/// Follows the fingers on a view without ever recognising a gesture, preventing one or being prevented by one: says
+/// when the last finger lifts, which UIKit tells no view whose touches a gesture took.
+private final class TouchWatch: UIGestureRecognizer {
+    /// Called once, when the fingers down now have all lifted.
+    var onLift: (() -> Void)?
+    /// Whether a finger is on the view.
+    private(set) var touching = false
+
+    init() {
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesBegan(touches, with: event)
+        touching = true
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesEnded(touches, with: event)
+        lifted(touches, event)
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesCancelled(touches, with: event)
+        lifted(touches, event)
+    }
+
+    private func lifted(_ ended: Set<UITouch>, _ event: UIEvent) {
+        let down = (event.touches(for: self) ?? []).filter { !ended.contains($0) && $0.phase != .ended
+            && $0.phase != .cancelled }
+        guard down.isEmpty else { return }
+        touching = false
+        let lift = onLift
+        onLift = nil
+        lift?()
+        state = .failed
+    }
+
+    override func reset() {
+        super.reset()
+        touching = false
+    }
+
+    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
 }
 
 /// Styled text as `SelectableTextView` lays it out, on a TextKit 2 stack of its own: its size and first baseline for

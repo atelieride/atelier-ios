@@ -303,6 +303,27 @@ final class SelectionUITests: AtelierUITestCase {
         waitUntil({ self.copied == "paragraph" }, "Copy put \"\(copied)\"")
     }
 
+    /// Holding a task's box selects as holding words does, in both styles: the text's edit menu, with Copy and Copy
+    /// Message, never an image's (Copy Image, Save to Camera Roll), whose Copy would put a picture on the real
+    /// pasteboard and whose Save would ask for the photo library.
+    func testHoldingATaskBoxSelects() {
+        for style in Self.styles {
+            openTheRichReply(style: style)
+            let box = rich.images["Checked"]
+            waitFor(box)
+            hold(box, at: CGVector(dx: box.frame.width / 2, dy: box.frame.height / 2), "the done task's box")
+            shot("selection-task-box-\(style ?? "conversation")")
+            XCTAssertTrue(menuItem("Copy").exists, "holding the box shows no Copy")
+            for item in ["Copy Image", "Save to Camera Roll", "Save to Photos", "Save Image"] {
+                XCTAssertFalse(menuItem(item).exists, "holding the box offers \(item)")
+            }
+            menuItem("Copy").tap()
+            waitUntil({ !self.copied.isEmpty }, "Copy put nothing")
+            XCTAssertFalse(copied.contains("\u{FFFC}"), "Copy put an image's placeholder: \"\(copied)\"")
+            app.terminate()
+        }
+    }
+
     // MARK: Code, tables and quotes
 
     /// The rich reply's Swift line, on its own in its code block.
