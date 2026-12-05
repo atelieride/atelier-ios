@@ -27,12 +27,14 @@ enum Pasteboard {
     }
 
     /// `range` of a selectable text's styled text, as Copy puts it: the words as they read. Inline code loses the thin
-    /// spaces that pad its box, a line break inside a paragraph is a new line, a task's box is written as Markdown
-    /// writes it (`[x]`, `[ ]`) and any other image is left out; a rule stays as it is written (`---`).
+    /// spaces that pad its box, a line loses the spaces that only place it (`atelierMargin`), a line break inside a
+    /// paragraph is a new line, a task's box is written as Markdown writes it (`[x]`, `[ ]`) and any other image is
+    /// left out; a rule stays as it is written (`---`).
     static func plainText(of text: NSAttributedString, in range: NSRange) -> String {
         let string = text.string as NSString
         var words = ""
         text.enumerateAttributes(in: range) { attributes, run, _ in
+            if attributes[.atelierMargin] != nil { return }
             if attributes[.attachment] != nil {
                 if let done = attributes[.atelierTaskBox] as? Bool {
                     words += String(repeating: done ? "[x]" : "[ ]", count: run.length)

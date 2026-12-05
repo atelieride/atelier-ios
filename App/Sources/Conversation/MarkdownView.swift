@@ -475,7 +475,7 @@ struct CodeBlockView: View {
 
 /// A code block as Claude Code prints it: its lines two columns in, in `text3`, never wrapped (the block scrolls
 /// sideways). Past 30 lines it shows the first 30 and "… +N lines", which shows the rest. Its words select as text
-/// of their own, the two columns in with them; Select All takes the lines shown.
+/// of their own; Select All takes the lines shown, and Copy puts them as written, without the two columns.
 struct TerminalCodeBlock: View {
     let text: String
     /// `entry-<n>-code-<i>`: for the UI tests, and the key of the block shown whole in `state`.
@@ -494,15 +494,16 @@ struct TerminalCodeBlock: View {
     var body: some View {
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
         let folds = lines.count > CodeBlockView.foldedLines
-        let shown = (folds && !whole ? lines.prefix(CodeBlockView.foldedLines) : lines[...])
-            .map { "  " + $0 }.joined(separator: "\n")
+        let shown = folds && !whole ? lines.prefix(CodeBlockView.foldedLines) : lines[...]
         let traits = StyledText.traits(dynamicTypeSize, scale: displayScale, direction: layoutDirection)
         let font = MarkdownLook.terminal.codeBlockFont(traits)
+        // The two columns before each line are spaces that are drawn, never copied.
+        let styled = StyledText.plain(shown.joined(separator: "\n"), font: font, color: UIColor(Aurora.text3),
+                                      lineSpacing: 2, margin: 2, alignment: StyledText.leading(traits))
         VStack(alignment: .leading, spacing: 0) {
             ScrollView(.horizontal) {
-                SelectableText(StyledText.plain(shown, font: font, color: UIColor(Aurora.text3), lineSpacing: 2,
-                                                alignment: StyledText.leading(traits)),
-                               wraps: false, label: shown)
+                // VoiceOver reads the lines as the text it was drawn with before, the two columns with them.
+                SelectableText(styled, wraps: false, label: shown.map { "  " + $0 }.joined(separator: "\n"))
                     .fixedSize()
             }
             .scrollIndicators(.hidden)

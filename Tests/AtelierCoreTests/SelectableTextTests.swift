@@ -798,6 +798,28 @@ struct SelectableTextTests {
         ((view as? SelectableTextView).map { [$0] } ?? []) + view.subviews.flatMap { textViews(in: $0) }
     }
 
+    @Test("a Terminal code block copies its lines as written: the two columns before each line are drawn as before, never copied")
+    func terminalCodeCopiesWithoutItsMargin() async throws {
+        Pasteboard.fake = true
+        defer { Pasteboard.fake = false }
+        let code = "def f():\n    return 1\n\nprint(f())"
+        let window = try window(height: 200, UIHostingController(rootView: TerminalCodeBlock(text: code, id: nil,
+                                                                                             state: nil)))
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(300))
+        let view = try #require(textViews(in: window).first)
+        // Drawn as the SwiftUI text was: each line two spaces in.
+        #expect(view.attributedText.string == "  def f():\u{2028}      return 1\u{2028}  \u{2028}  print(f())")
+        view.selectedRange = NSRange(location: 0, length: view.attributedText.length)
+        view.copy(nil)
+        #expect(Pasteboard.copied == code)
+        // From the second line's start on: the code's own indent stays.
+        let second = (view.attributedText.string as NSString).range(of: "\u{2028}").upperBound
+        view.selectedRange = NSRange(location: second, length: view.attributedText.length - second)
+        view.copy(nil)
+        #expect(Pasteboard.copied == "    return 1\n\nprint(f())")
+    }
+
     @Test("an agent's report offers Copy Message, for the report as it came, in both styles")
     func anAgentsReportIsItsMessage() async throws {
         let report = "Three handlers, all in `Sidebar.tsx`.\n\n- `onKeyDown` on the list"

@@ -6,6 +6,9 @@ import UIKit
 extension NSAttributedString.Key {
     /// A task's box (`true` when the task is done): an image in the text, which Copy writes as Markdown does.
     static let atelierTaskBox = NSAttributedString.Key("atelierTaskBox")
+    /// Spaces before a line that only place it (`true`): drawn, never copied. A paragraph's indent would move its
+    /// glyphs onto the pixel grid, where these spaces leave them as the text they replace drew them.
+    static let atelierMargin = NSAttributedString.Key("atelierMargin")
 }
 
 extension AuroraFont {
@@ -228,14 +231,26 @@ enum StyledText {
     }
 
     /// Text as it is (a code block's), in one font and colour, as the one SwiftUI text it stands for, `lineSpacing`
-    /// between its lines, aligned by `alignment` (`oneText`).
-    static func plain(_ text: String, font: UIFont, color: UIColor, lineSpacing: CGFloat,
+    /// between its lines, aligned by `alignment` (`oneText`). With a `margin`, every line starts with that many spaces
+    /// that are drawn and never copied (`atelierMargin`: the Terminal look's two columns before code).
+    static func plain(_ text: String, font: UIFont, color: UIColor, lineSpacing: CGFloat, margin: Int = 0,
                       alignment: NSTextAlignment = .left) -> NSAttributedString {
-        let key = "plain\u{0}\(fontKey(font))\u{0}\(rgba(color))\u{0}\(lineSpacing)\u{0}\(alignment.rawValue)"
-            + "\u{0}\(text)"
+        let key = "plain\u{0}\(fontKey(font))\u{0}\(rgba(color))\u{0}\(lineSpacing)\u{0}\(margin)\u{0}"
+            + "\(alignment.rawValue)\u{0}\(text)"
         return kept(key) {
-            let words = NSMutableAttributedString(string: lineSeparated(text),
-                                                  attributes: [.font: font, .foregroundColor: color])
+            let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
+            guard margin > 0 else {
+                return oneText(NSMutableAttributedString(string: lineSeparated(text), attributes: attributes),
+                               lineSpacing: lineSpacing, alignment: alignment)
+            }
+            let room = NSAttributedString(string: String(repeating: " ", count: margin),
+                                          attributes: attributes.merging([.atelierMargin: true]) { $1 })
+            let words = NSMutableAttributedString()
+            for (index, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+                if index > 0 { words.append(NSAttributedString(string: "\u{2028}", attributes: attributes)) }
+                words.append(room)
+                words.append(NSAttributedString(string: lineSeparated(String(line)), attributes: attributes))
+            }
             return oneText(words, lineSpacing: lineSpacing, alignment: alignment)
         }
     }
