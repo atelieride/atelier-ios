@@ -28,9 +28,9 @@ final class MarkedLayout: NSObject, NSTextLayoutManagerDelegate {
     }
 }
 
-/// A paragraph that draws its marks under its text (inline code's boxes, a line's wash, a rule's hairline) and, as a
-/// pixel block, moves as SwiftUI moves a text: its first baseline onto the nearest pixel, the lines after it (and the
-/// code boxes) along with it.
+/// A paragraph that draws its marks under its text (a line's wash, a rule's hairline) and, as a pixel block, moves as
+/// SwiftUI moves a text: its first baseline onto the nearest pixel, the lines after it along with it. Its inline code's
+/// boxes are drawn further down, beneath the selection's highlight (`MarkedUnderlay`), moved the same way.
 final class MarkedLayoutFragment: NSTextLayoutFragment {
     /// The rule's hairline: 1 pt, `ruleInset` from the top of a paragraph `ruleHeight` tall.
     static let ruleInset: CGFloat = 4
@@ -55,15 +55,15 @@ final class MarkedLayoutFragment: NSTextLayoutFragment {
     }
 
     override var renderingSurfaceBounds: CGRect {
-        // The text moves at most half a pixel onto the grid, and its boxes with it.
-        marks(shift: 0).reduce(super.renderingSurfaceBounds.insetBy(dx: 0, dy: -1)) {
+        // The text moves at most half a pixel onto the grid.
+        marks().reduce(super.renderingSurfaceBounds.insetBy(dx: 0, dy: -1)) {
             $0.union($1.rect.insetBy(dx: 0, dy: -1))
         }
     }
 
     override func draw(at point: CGPoint, in context: CGContext) {
         let shift = baselineShift(at: point, in: context)
-        for mark in marks(shift: shift) {
+        for mark in marks() {
             let rect = mark.rect.offsetBy(dx: point.x, dy: point.y)
             context.setFillColor(mark.color.cgColor)
             if mark.radius > 0 {
@@ -80,13 +80,19 @@ final class MarkedLayoutFragment: NSTextLayoutFragment {
     /// How far a pixel block's text moves for its first baseline to stand on the nearest pixel of `context`, in its
     /// points: none for other paragraphs and for a rule, which has no text to show.
     private func baselineShift(at point: CGPoint, in context: CGContext) -> CGFloat {
+        guard let first = firstBaselineToSnap else { return 0 }
+        let baseline = point.y + first
+        let device = context.convertToDeviceSpace(CGPoint(x: 0, y: baseline)).y
+        return context.convertToUserSpace(CGPoint(x: 0, y: device.rounded())).y - baseline
+    }
+
+    /// From the fragment's top to its first baseline, for a pixel block with text to show; nil otherwise.
+    private var firstBaselineToSnap: CGFloat? {
         guard let paragraph = (textElement as? NSTextParagraph)?.attributedString, paragraph.length > 0,
               paragraph.attribute(.atelierPixelBlock, at: 0, effectiveRange: nil) != nil,
               paragraph.attribute(.atelierRule, at: 0, effectiveRange: nil) == nil,
-              let line = textLineFragments.first else { return 0 }
-        let baseline = point.y + line.typographicBounds.minY + line.glyphOrigin.y
-        let device = context.convertToDeviceSpace(CGPoint(x: 0, y: baseline)).y
-        return context.convertToUserSpace(CGPoint(x: 0, y: device.rounded())).y - baseline
+              let line = textLineFragments.first else { return nil }
+        return line.typographicBounds.minY + line.glyphOrigin.y
     }
 
     /// The width a wash or a rule spans: the text container's, from its leading edge.
@@ -95,9 +101,33 @@ final class MarkedLayoutFragment: NSTextLayoutFragment {
         return container > 0 && container < .greatestFiniteMagnitude / 2 ? container : layoutFragmentFrame.width
     }
 
-    /// The marks in the fragment's own coordinates (its frame's origin at zero), in drawing order; the code boxes
-    /// moved by `shift` with the text.
-    private func marks(shift: CGFloat) -> [Mark] {
+    /// Its inline code's boxes in the text container's coordinates, at `scale` pixels to the point: where the text is
+    /// drawn (`drawnOrigin`), moved with it as `draw(at:in:)` moves it, its first baseline onto the nearest pixel (the
+    /// fragment's view stands on the container's pixel grid).
+    func codeBoxes(scale: CGFloat) -> [CGRect] {
+        let origin = drawnOrigin(scale: scale)
+        let shift = firstBaselineToSnap.map { first in
+            let baseline = origin.y + first
+            return (baseline * scale).rounded() / scale - baseline
+        } ?? 0
+        return textLineFragments.flatMap { codeBoxes(on: $0) }
+            .map { $0.offsetBy(dx: origin.x, dy: origin.y + shift) }
+    }
+
+    /// Where UIKit draws the fragment, in the text container's coordinates: it puts the fragment's view on the pixel
+    /// at or before where its rendering surface falls, and draws the fragment there without the remainder, so the
+    /// text can stand up to a pixel before `layoutFragmentFrame`'s origin.
+    private func drawnOrigin(scale: CGFloat) -> CGPoint {
+        let surface = renderingSurfaceBounds.origin
+        let frame = layoutFragmentFrame.origin
+        // A thousandth of a pixel of slack: a pixel's position can come out a hair under it in floating point.
+        func floored(_ value: CGFloat) -> CGFloat { (value * scale + 0.001).rounded(.down) / scale }
+        return CGPoint(x: floored(frame.x + surface.x) - surface.x, y: floored(frame.y + surface.y) - surface.y)
+    }
+
+    /// The marks drawn with the text, in the fragment's own coordinates (its frame's origin at zero), in drawing
+    /// order.
+    private func marks() -> [Mark] {
         guard let paragraph = (textElement as? NSTextParagraph)?.attributedString, paragraph.length > 0 else {
             return []
         }
@@ -115,18 +145,12 @@ final class MarkedLayoutFragment: NSTextLayoutFragment {
                                            height: 1),
                               color: UIColor(Aurora.lineSoft), radius: 0))
         }
-        let box = UIColor(Aurora.bg3)
-        for line in lines {
-            for rect in codeBoxes(in: line) {
-                marks.append(Mark(rect: rect.offsetBy(dx: 0, dy: shift), color: box, radius: Aurora.radiusCode))
-            }
-        }
         return marks
     }
 
     /// One box for each stretch of inline code on `line`: across its characters, from the highest ascent to the
     /// lowest descent of their fonts, a point more above and below, as the SwiftUI text drew it.
-    private func codeBoxes(in line: NSTextLineFragment) -> [CGRect] {
+    private func codeBoxes(on line: NSTextLineFragment) -> [CGRect] {
         let text = line.attributedString
         let range = line.characterRange
         guard range.length > 0, range.upperBound <= text.length else { return [] }
@@ -149,5 +173,65 @@ final class MarkedLayoutFragment: NSTextLayoutFragment {
                 .insetBy(dx: 0, dy: -1))
         }
         return boxes
+    }
+}
+
+/// The inline-code boxes of a selectable text, at the back of its text view: beneath the text and beneath the
+/// selection's highlight, which UIKit draws between the two, so a selected piece of code shows selected as the words
+/// around it do. In the text container's coordinates, each box a small view of its own on whole pixels around it: drawn
+/// on the text's pixel grid as the text's own boxes were, and no bitmap as big as the text.
+final class MarkedUnderlay: UIView {
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isUserInteractionEnabled = false
+        isAccessibilityElement = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    /// The boxes of the text `manager` lays out, at `scale` pixels to the point, in the look worn now.
+    func update(from manager: NSTextLayoutManager, scale: CGFloat) {
+        var boxes: [CGRect] = []
+        manager.enumerateTextLayoutFragments(from: manager.documentRange.location, options: [.ensuresLayout]) {
+            boxes += ($0 as? MarkedLayoutFragment)?.codeBoxes(scale: scale) ?? []
+            return true
+        }
+        subviews.forEach { $0.removeFromSuperview() }
+        let color = UIColor(Aurora.bg3)
+        for box in boxes { addSubview(CodeBoxView(box: box, color: color, scale: scale)) }
+    }
+}
+
+/// One inline-code box, drawn in a view on whole pixels around it.
+private final class CodeBoxView: UIView {
+    /// The box in its superview's coordinates.
+    private let box: CGRect
+    private let color: UIColor
+
+    init(box: CGRect, color: UIColor, scale: CGFloat) {
+        self.box = box
+        self.color = color
+        // A pixel past the box's edges, each on a whole pixel.
+        let before = { (value: CGFloat) in ((value * scale).rounded(.down) - 1) / scale }
+        let after = { (value: CGFloat) in ((value * scale).rounded(.up) + 1) / scale }
+        let minX = before(box.minX), minY = before(box.minY)
+        super.init(frame: CGRect(x: minX, y: minY, width: after(box.maxX) - minX, height: after(box.maxY) - minY))
+        backgroundColor = .clear
+        isOpaque = false
+        isUserInteractionEnabled = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func draw(_ rect: CGRect) {
+        guard let context = UIGraphicsGetCurrentContext() else { return }
+        context.setFillColor(color.cgColor)
+        // The same continuous corners as the SwiftUI shapes around the app.
+        let shape = box.offsetBy(dx: -frame.minX, dy: -frame.minY)
+        context.addPath(Path(roundedRect: shape, cornerRadius: Aurora.radiusCode, style: .continuous).cgPath)
+        context.fillPath()
     }
 }

@@ -144,15 +144,18 @@ final class SelectableTextBox: UIView {
 }
 
 /// A read-only, selectable TextKit 2 text view that never scrolls: no insets or line padding, a clear background,
-/// links in the text's own colours, the selection tinted by `tintColor`. Its marked paragraphs (inline code, washes,
-/// rules) and pixel blocks draw through `MarkedLayout`. Copy puts plain text; `TextSelection` hears when its selection
-/// begins and ends.
+/// links in the text's own colours, the selection tinted by `tintColor`. Its marked paragraphs (washes, rules) and
+/// pixel blocks draw through `MarkedLayout`, its inline code's boxes beneath the selection (`MarkedUnderlay`). Copy
+/// puts plain text; `TextSelection` hears when its selection begins and ends.
 final class SelectableTextView: UITextView {
     // Its own TextKit 2 stack, kept here (the text view holds it only through its container). Never UITextView's
     // `layoutManager`: asking for it turns the view to TextKit 1.
     private let storage = NSTextContentStorage()
     private let layout = NSTextLayoutManager()
     private let marks = MarkedLayout()
+    private let underlay = MarkedUnderlay()
+    /// What the underlay's boxes were made for: the text shown, its width and the display's scale.
+    private var underlayMadeFor: (text: NSAttributedString, size: CGSize, scale: CGFloat)?
     /// The text to show, and the text shown: that text as laid out for the view's width (`TextMeasure`), set again
     /// only when it changes, so a redraw keeps the selection.
     private var source: NSAttributedString?
@@ -174,6 +177,7 @@ final class SelectableTextView: UITextView {
         storage.addTextLayoutManager(layout)
         super.init(frame: .zero, textContainer: container)
         layout.delegate = marks
+        insertSubview(underlay, at: 0)
         isEditable = false
         isSelectable = true
         isScrollEnabled = false
@@ -207,6 +211,14 @@ final class SelectableTextView: UITextView {
     override func layoutSubviews() {
         showLaidOut()
         super.layoutSubviews()
+        // At the back, beneath the view UIKit draws the selection's highlight in.
+        if subviews.first !== underlay { sendSubviewToBack(underlay) }
+        underlay.frame = CGRect(origin: .zero, size: bounds.size)
+        let scale = max(traitCollection.displayScale, 1)
+        guard let shown else { return }
+        if let made = underlayMadeFor, made.text === shown, made.size == bounds.size, made.scale == scale { return }
+        underlay.update(from: layout, scale: scale)
+        underlayMadeFor = (shown, bounds.size, scale)
     }
 
     /// Copy puts the selected words as plain text (`Pasteboard.plainText`), never the styled text: a command pastes
@@ -263,6 +275,7 @@ final class SelectableTextView: UITextView {
         if let shown, shown === text || shown.isEqual(to: text) { return }
         shown = text
         attributedText = text
+        setNeedsLayout()
     }
 }
 

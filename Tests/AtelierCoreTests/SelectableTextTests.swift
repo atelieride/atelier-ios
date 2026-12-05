@@ -1,3 +1,5 @@
+import AtelierCore
+import SwiftUI
 import Testing
 import UIKit
 @testable import Atelier
@@ -50,6 +52,62 @@ struct SelectableTextTests {
         #expect(first.selectedRange.length == 0)
         #expect(selection.active == nil)
         #expect(changes == [true, false, true, false])
+    }
+
+    /// The red, green and blue at `point` of `image`, 0–255.
+    private func color(at point: CGPoint, in image: UIImage) -> [Int] {
+        let cg = image.cgImage!
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let x = (point.x * image.scale).rounded(.down), y = (point.y * image.scale).rounded(.down)
+        // The image drawn so that its pixel (x, y), counted from the top, lands on the one pixel of the context.
+        context.draw(cg, in: CGRect(x: -x, y: y - CGFloat(cg.height) + 1, width: CGFloat(cg.width),
+                                    height: CGFloat(cg.height)))
+        return pixel.prefix(3).map(Int.init)
+    }
+
+    @Test("inline code's boxes are drawn at the back of the text view, beneath the view UIKit draws the selection's highlight in, never with the text above it")
+    func codeBoxesLieBeneathTheSelection() async throws {
+        LiveLook.shared.wear(.aurora)
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 340, height: 100)
+        let root = UIViewController()
+        root.view.backgroundColor = .black
+        window.rootViewController = root
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let view = SelectableTextView()
+        view.frame = CGRect(x: 0, y: 0, width: 320, height: 60)
+        root.view.addSubview(view)
+        let traits = UITraitCollection(preferredContentSizeCategory: .large)
+        let text = StyledText.prose(Markdown.blocks("`npm test` words"), look: .conversation, quoted: false,
+                                    traits: traits)
+        view.show(text)
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(view.subviews.first is MarkedUnderlay)
+
+        func render() -> UIImage {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 3
+            return UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+                _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+        }
+        // In the box's padding, before its first letter, halfway down the line.
+        let inBox = CGPoint(x: 1, y: TextMeasure.firstBaseline(of: text, width: 320) - 4)
+        var (r, g, b, a): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+        UIColor(Aurora.bg3).getRed(&r, green: &g, blue: &b, alpha: &a)
+        let boxColor = [r, g, b].map { Int(($0 * 255).rounded()) }
+        let drawn = color(at: inBox, in: render())
+        #expect(zip(drawn, boxColor).allSatisfy { abs($0 - $1) <= 3 }, "no box: \(drawn), the box is \(boxColor)")
+
+        view.subviews.first?.isHidden = true
+        let withoutTheBack = color(at: inBox, in: render())
+        #expect(withoutTheBack.allSatisfy { $0 <= 3 }, "the text draws its own box: \(withoutTheBack)")
     }
 
     @Test("a text that hugs reports its widest line, rounded up to the pixel, never the width offered")

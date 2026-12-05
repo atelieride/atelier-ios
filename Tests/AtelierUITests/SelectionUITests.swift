@@ -273,6 +273,36 @@ final class SelectionUITests: AtelierUITestCase {
         XCTAssertEqual(app.keyboards.count, 1, "the tap took the keyboard away from the composer")
     }
 
+    /// The middle colour of `rect` on screen, channel by channel: the box behind a word rather than the word's letters.
+    private func medianColor(in rect: CGRect) -> [Int] {
+        let colors = ScreenPixels.colors(in: rect)
+        return (0..<3).map { channel in
+            let values = colors.map { $0[channel] }.sorted()
+            return values.isEmpty ? 0 : values[values.count / 2]
+        }
+    }
+
+    /// Inline code shows selected when its words are: the selection's highlight lies over its box, as over the words
+    /// around it.
+    func testSelectedInlineCodeShowsSelected() {
+        openTheRichReply()
+        waitFor(paragraph)
+        // "inline", the first word of the paragraph's second line, on its box (the box reaches 0 to 99 pt across,
+        // 22 to 41 pt down).
+        let frame = paragraph.frame
+        let word = CGRect(x: frame.minX + 6, y: frame.minY + 25, width: 44, height: 13)
+        let before = medianColor(in: word)
+        paragraph.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 28, dy: 31)).press(forDuration: 0.8)
+        waitUntil({ self.menuItem("Copy").exists }, "holding inline code shows no edit menu")
+        menuItem("Copy").tap()
+        waitUntil({ self.copied == "inline" }, "Copy put \"\(copied)\"")
+        shot("selection-inline-code")
+        let after = medianColor(in: word)
+        // The highlight is the brand's violet: red and blue rise over the dark box.
+        XCTAssertGreaterThan(after[0] + after[2], before[0] + before[2] + 30,
+                             "the box hides the selection: \(before) before, \(after) held")
+    }
+
     /// In the Terminal style too, Copy puts exactly the word held.
     func testTerminalStyleSelectsToo() {
         openTheRichReply(style: "terminal")
