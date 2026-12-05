@@ -109,8 +109,8 @@ struct TerminalDialogCard: View {
     // MARK: The request
 
     /// What the entry gives (the command, the diff, the plan, the question), drawn once, with the dialog's rows the card
-    /// still needs around it (`CardContent.terminalRows`), the question last. Its words select (the command, the diff,
-    /// the plan, the question), and Copy Message copies it whole (`CardContent.Request.copied`).
+    /// still needs around it (`CardContent.terminalRows`), the question last. Its words select (the command, a tool's
+    /// rows, the diff, the plan, the question), and Copy Message copies it whole (`CardContent.Request.copied`).
     @ViewBuilder
     private var request: some View {
         let shown = content.terminalRows(screen.rows)
@@ -118,12 +118,7 @@ struct TerminalDialogCard: View {
         case .command(let command):
             // As Claude Code draws it: the command and what it is for between dashed rules.
             DashedRule()
-            PlainText(text: command, font: { AuroraFont.monoFont(12.5, traits: $0) }, color: Aurora.text,
-                      lineSpacing: TerminalText.lineSpacing)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, 26)
-                .padding(.trailing, 10)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            selectableRow(command, tone: Aurora.text, indent: 26)
             ForEach(Array(shown.about.enumerated()), id: \.offset) { _, line in
                 row(line.trimmingCharacters(in: .whitespaces), tone: Aurora.text3, indent: 26)
             }
@@ -149,7 +144,10 @@ struct TerminalDialogCard: View {
                 .padding(.vertical, 4)
                 .accessibilityAddTraits(.isHeader)
         case .tool:
-            ForEach(Array(shown.about.enumerated()), id: \.offset) { _, line in row(line, tone: Aurora.text2) }
+            // The tool and what it is called on, as the dialog words them: each row a text of its own.
+            ForEach(Array(shown.about.enumerated()), id: \.offset) { _, line in
+                selectableRow(line, tone: Aurora.text2)
+            }
         case .rows:
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(shown.about.enumerated()), id: \.offset) { _, line in row(line, tone: Aurora.text2) }
@@ -160,6 +158,16 @@ struct TerminalDialogCard: View {
         if let question = shown.question {
             row(question, tone: Aurora.text2)
         }
+    }
+
+    /// A row whose words select: the request's own words.
+    private func selectableRow(_ text: String, tone: Color, indent: CGFloat = 10) -> some View {
+        PlainText(text: text, font: { AuroraFont.monoFont(12.5, traits: $0) }, color: tone,
+                  lineSpacing: TerminalText.lineSpacing)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.leading, indent)
+            .padding(.trailing, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func row(_ text: String, tone: Color, indent: CGFloat = 10) -> some View {

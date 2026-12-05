@@ -693,6 +693,8 @@ struct ToolDetail: View {
 /// they were drawn with before.
 struct DiffView: View {
     let lines: [DiffLine]
+    /// Each wash a capsule rather than a band: as the dialog card's surface draws a row's background from iOS 26.
+    var roundEnds = false
     /// The box's width: a short line's wash still reaches across it.
     @State private var width: CGFloat = 0
 
@@ -700,7 +702,7 @@ struct DiffView: View {
         let shape = RoundedRectangle(cornerRadius: Aurora.radiusInset, style: .continuous)
         ScrollView(.horizontal) {
             DiffText(lines: lines, font: { AuroraFont.monoFont(11.5, traits: $0) }, indent: 10, trailing: 10,
-                     lineHeight: 19, minWidth: width)
+                     lineHeight: 19, roundEnds: roundEnds, minWidth: width)
                 .accessibilityRepresentation {
                     WidestRows(minWidth: width) {
                         ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
@@ -726,52 +728,6 @@ struct DiffView: View {
     /// The lines as they show, one under another: what Copy Message copies of a diff on its own (the card's).
     static func shown(_ lines: [DiffLine]) -> String {
         lines.map { sign($0.kind) + $0.text }.joined(separator: "\n")
-    }
-
-    /// The lines as one text for `DiffText`, each a paragraph of its own drawn as a SwiftUI text in a row: its sign
-    /// and ink, its wash (`atelierLineWash`) across the whole width, `indent` in. Each row as tall as its text, or
-    /// `lineHeight` when that is more, the text centred in it as SwiftUI centres a text in a taller frame; on whole
-    /// pixels at `scale` (pixel blocks), never wrapped. Kept by lines, font, indent, height and scale, styled again in
-    /// a new theme.
-    static func styled(_ lines: [DiffLine], font: UIFont, indent: CGFloat, lineHeight: CGFloat,
-                       scale: CGFloat) -> NSAttributedString {
-        let key = "diff\u{0}\(font.fontName)\u{0}\(font.pointSize)\u{0}\(indent)\u{0}\(lineHeight)\u{0}\(scale)"
-            + lines.map { "\u{0}\(sign($0.kind))\($0.text)" }.joined()
-        return StyledText.kept(key) {
-            let scale = max(scale, 1)
-            // A SwiftUI text's height (its line, up to the pixel) and the row's, whose wash fills it all; where the
-            // text stands in it as SwiftUI centres it, half the room above, on the nearest pixel. TextKit puts a
-            // taller line's room above its text: the text goes up by what belongs below (`atelierTextRaise`).
-            let text = (font.lineHeight * scale - 0.001).rounded(.up) / scale
-            let row = max(lineHeight, text)
-            let above = ((row - text) / 2 * scale).rounded() / scale
-            // Tab stops count from the line's start, as the text's own did, not from the container's edge.
-            let tabs = NSParagraphStyle.default.tabStops.map {
-                NSTextTab(textAlignment: $0.alignment, location: $0.location + indent, options: $0.options)
-            }
-            let result = NSMutableAttributedString()
-            for (index, line) in lines.enumerated() {
-                let style = NSMutableParagraphStyle()
-                style.firstLineHeadIndent = indent
-                style.headIndent = indent
-                style.tabStops = tabs
-                style.lineBreakMode = .byClipping
-                style.minimumLineHeight = row
-                style.maximumLineHeight = row
-                var attributes: [NSAttributedString.Key: Any] = [
-                    .font: font, .foregroundColor: UIColor(ink(line.kind)), .paragraphStyle: style,
-                    .atelierPixelBlock: true, .atelierTextRaise: row - font.lineHeight - above,
-                ]
-                if line.kind == .added || line.kind == .removed {
-                    attributes[.atelierLineWash] = UIColor(wash(line.kind))
-                }
-                // One paragraph a line: a carriage return (a file with Windows line ends) would end it.
-                let words = sign(line.kind) + line.text.replacingOccurrences(of: "\r", with: "")
-                result.append(NSAttributedString(string: words + (index < lines.count - 1 ? "\n" : ""),
-                                                 attributes: attributes))
-            }
-            return result
-        }
     }
 
     static func sign(_ kind: DiffLine.Kind) -> String {
@@ -801,7 +757,7 @@ struct DiffView: View {
     }
 }
 
-/// A diff's lines as one selectable text (`DiffView.styled`), `indent` in and `trailing` past its widest line, never
+/// A diff's lines as one selectable text (`StyledText.diff`), `indent` in and `trailing` past its widest line, never
 /// narrower than `minWidth` (the box it scrolls in), so a short line's wash still reaches across. Select All takes the
 /// lines as they show, signs included.
 struct DiffText: View {
@@ -812,6 +768,8 @@ struct DiffText: View {
     let trailing: CGFloat
     /// The least height of a line (its text centred in it).
     var lineHeight: CGFloat = 0
+    /// Each wash a capsule (`DiffView.roundEnds`).
+    var roundEnds = false
     let minWidth: CGFloat
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.displayScale) private var displayScale
@@ -822,12 +780,17 @@ struct DiffText: View {
         } else {
             let traits = StyledText.traits(dynamicTypeSize, scale: displayScale)
             let scale = max(displayScale, 1)
+            let face = font(traits)
             // Where SwiftUI would put the text: on the nearest pixel.
-            let text = DiffView.styled(lines, font: font(traits), indent: (indent * scale).rounded() / scale,
-                                       lineHeight: lineHeight, scale: scale)
+            let text = StyledText.diff(lines, font: face, indent: (indent * scale).rounded() / scale,
+                                       lineHeight: lineHeight, roundEnds: roundEnds, scale: scale)
             let width = TextMeasure.measure(text, width: nil, scale: scale).lineWidth + trailing
+            // As tall as the stack of texts it replaces made it: their rows added up one by one, which can come to a
+            // hair over the pixel that SwiftUI then rounds the row up from.
+            let row = StyledText.diffRow(font: face, lineHeight: lineHeight, scale: scale)
+            let height = lines.reduce(0) { sum, _ in sum + row }
             SelectableText(text, label: DiffView.shown(lines))
-                .frame(width: max(minWidth, width), alignment: .leading)
+                .frame(width: max(minWidth, width), height: height, alignment: .topLeading)
         }
     }
 }

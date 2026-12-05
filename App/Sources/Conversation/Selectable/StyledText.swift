@@ -186,7 +186,7 @@ enum StyledText {
     }()
 
     /// The text kept under `key`, unless it was styled in a theme no longer worn: otherwise made by `make`, and kept.
-    static func kept(_ key: String, make: () -> NSAttributedString) -> NSAttributedString {
+    private static func kept(_ key: String, make: () -> NSAttributedString) -> NSAttributedString {
         let palette = LiveLook.shared.look.palette
         if let hit = textCache.object(forKey: key as NSString), hit.palette == palette { return hit.text }
         let text = make()
@@ -246,6 +246,61 @@ enum StyledText {
             }
             return result
         }
+    }
+
+    /// A diff's lines as one text (`DiffText`), each a paragraph of its own drawn as a SwiftUI text in a row: its sign
+    /// and ink (`DiffView.sign`, `DiffView.ink`), its wash (`atelierLineWash`, `DiffView.wash`) across the whole
+    /// width, a capsule with `roundEnds`; `indent` in, never wrapped. Each row as tall as its text, or `lineHeight`
+    /// when that is more, the text centred in it as SwiftUI centres a text in a taller frame; on whole pixels at
+    /// `scale` (pixel blocks).
+    static func diff(_ lines: [DiffLine], font: UIFont, indent: CGFloat, lineHeight: CGFloat, roundEnds: Bool,
+                     scale: CGFloat) -> NSAttributedString {
+        let key = "diff\u{0}\(fontKey(font))\u{0}\(indent)\u{0}\(lineHeight)\u{0}\(roundEnds)\u{0}\(scale)"
+            + lines.map { "\u{0}\(DiffView.sign($0.kind))\($0.text)" }.joined()
+        return kept(key) {
+            let scale = max(scale, 1)
+            // The row, whose wash fills it all, and where the text stands in it as SwiftUI centres it: half the room
+            // above, on the nearest pixel. TextKit puts a taller line's room above its text: the text goes up by
+            // what belongs below (`atelierTextRaise`).
+            let row = diffRow(font: font, lineHeight: lineHeight, scale: scale)
+            let text = diffRow(font: font, lineHeight: 0, scale: scale)
+            let above = TextMeasure.onPixels(((row - text) / 2 * scale).rounded(), scale: scale)
+            // Tab stops count from the line's start, as the text's own did, not from the container's edge.
+            let tabs = NSParagraphStyle.default.tabStops.map {
+                NSTextTab(textAlignment: $0.alignment, location: $0.location + indent, options: $0.options)
+            }
+            let result = NSMutableAttributedString()
+            for (index, line) in lines.enumerated() {
+                let style = NSMutableParagraphStyle()
+                style.firstLineHeadIndent = indent
+                style.headIndent = indent
+                style.tabStops = tabs
+                style.lineBreakMode = .byClipping
+                style.minimumLineHeight = row
+                style.maximumLineHeight = row
+                var attributes: [NSAttributedString.Key: Any] = [
+                    .font: font, .foregroundColor: UIColor(DiffView.ink(line.kind)), .paragraphStyle: style,
+                    .atelierPixelBlock: true, .atelierTextRaise: row - font.lineHeight - above,
+                ]
+                if line.kind == .added || line.kind == .removed {
+                    attributes[.atelierLineWash] = UIColor(DiffView.wash(line.kind))
+                    if roundEnds { attributes[.atelierLineWashRound] = true }
+                }
+                // One row a line, as the text it was drawn with showed one line: a line break inside it (a carriage
+                // return before its new line, a line or paragraph separator) would start another paragraph.
+                let words = DiffView.sign(line.kind) + line.text.filter { !$0.isNewline }
+                result.append(NSAttributedString(string: words + (index < lines.count - 1 ? "\n" : ""),
+                                                 attributes: attributes))
+            }
+            return result
+        }
+    }
+
+    /// A diff's row (`diff`): the SwiftUI text's height (its line, up to the pixel), or `lineHeight` when that is more.
+    static func diffRow(font: UIFont, lineHeight: CGFloat, scale: CGFloat) -> CGFloat {
+        let scale = max(scale, 1)
+        // A thousandth of a pixel of slack: a line a whole number of pixels tall can come out a hair over it.
+        return max(lineHeight, TextMeasure.onPixels((font.lineHeight * scale - 0.001).rounded(.up), scale: scale))
     }
 
     /// `text` as the one SwiftUI text it stands for: one paragraph, whose lines break as SwiftUI breaks them (a last

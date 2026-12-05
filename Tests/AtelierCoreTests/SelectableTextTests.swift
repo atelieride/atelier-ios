@@ -241,8 +241,9 @@ struct SelectableTextTests {
         }
     }
 
-    /// The first row of pixels with ink in the first paragraph of `text`, drawn at 3x as a selectable text draws it.
-    private func inkTop(_ text: NSAttributedString) throws -> Int {
+    /// The first paragraph of `text`, drawn at 3x as a selectable text draws it, 300 by 40 pt: its pixels' alpha, row
+    /// by row from the top.
+    private func drawnAlpha(_ text: NSAttributedString) throws -> [[UInt8]] {
         let marks = MarkedLayout()
         let storage = NSTextContentStorage()
         let manager = NSTextLayoutManager()
@@ -261,7 +262,7 @@ struct SelectableTextTests {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 3
         let image = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 40), format: format).image { context in
-            fragment.draw(at: .zero, in: context.cgContext)
+            fragment.draw(at: fragment.layoutFragmentFrame.origin, in: context.cgContext)
         }
         let cg = try #require(image.cgImage)
         var pixels = [UInt8](repeating: 0, count: cg.width * cg.height * 4)
@@ -270,9 +271,12 @@ struct SelectableTextTests {
                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         bitmap.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
         // Rows from the top: the bitmap's memory starts at its top row.
-        return try #require((0..<cg.height).first { y in
-            (0..<cg.width).contains { pixels[(y * cg.width + $0) * 4 + 3] > 128 }
-        })
+        return (0..<cg.height).map { y in (0..<cg.width).map { pixels[(y * cg.width + $0) * 4 + 3] } }
+    }
+
+    /// The first row of pixels with ink in the first paragraph of `text`, drawn at 3x.
+    private func inkTop(_ text: NSAttributedString) throws -> Int {
+        try #require(drawnAlpha(text).firstIndex { $0.contains { $0 > 128 } })
     }
 
     @Test("a diff's lines are rows of their own, 19 pt tall, washed when added or removed, their text drawn centred in them")
@@ -281,7 +285,7 @@ struct SelectableTextTests {
         let font = AuroraFont.monoFont(11.5, traits: traits)
         let lines = [DiffLine(kind: .hunk, text: "@@ -1 +1 @@"), DiffLine(kind: .removed, text: "old"),
                      DiffLine(kind: .added, text: "new"), DiffLine(kind: .context, text: "same")]
-        let text = DiffView.styled(lines, font: font, indent: 10, lineHeight: 19, scale: 3)
+        let text = StyledText.diff(lines, font: font, indent: 10, lineHeight: 19, roundEnds: false, scale: 3)
         #expect(text.string == "@@ -1 +1 @@\n- old\n+ new\n  same")
         #expect(abs(TextMeasure.measure(text, width: nil, scale: 3).size.height - 4 * 19) < 0.001)
         let string = text.string as NSString
@@ -296,5 +300,31 @@ struct SelectableTextTests {
         bottomed.removeAttribute(.atelierTextRaise, range: NSRange(location: 0, length: bottomed.length))
         let moved = try inkTop(bottomed) - inkTop(text)
         #expect(abs(CGFloat(moved) - raise * 3) <= 1, "drawn \(moved) px higher for a raise of \(raise) pt")
+    }
+
+    @Test("a diff line stays one row: a line break inside it (CR LF, separators, a vertical tab, a form feed) is dropped")
+    func aDiffLineStaysOneRow() {
+        let traits = StyledText.traits(.large, scale: 3)
+        let font = AuroraFont.monoFont(11.5, traits: traits)
+        let lines = [DiffLine(kind: .added, text: "a\r\nb\u{2028}c\u{2029}d\u{85}e\u{0B}f\u{0C}g\rh"),
+                     DiffLine(kind: .context, text: "next")]
+        let text = StyledText.diff(lines, font: font, indent: 10, lineHeight: 19, roundEnds: false, scale: 3)
+        #expect(text.string == "+ abcdefgh\n  next")
+        #expect(abs(TextMeasure.measure(text, width: nil, scale: 3).size.height - 2 * 19) < 0.001)
+    }
+
+    @Test("a diff's washes have round ends when asked: a capsule across the row, its corners left unpainted")
+    func roundEndedWashes() throws {
+        let traits = StyledText.traits(.large, scale: 3)
+        let font = AuroraFont.monoFont(11.5, traits: traits)
+        let lines = [DiffLine(kind: .added, text: "new")]
+        for round in [false, true] {
+            let text = StyledText.diff(lines, font: font, indent: 10, lineHeight: 19, roundEnds: round, scale: 3)
+            #expect((text.attribute(.atelierLineWashRound, at: 0, effectiveRange: nil) != nil) == round)
+            let alpha = try drawnAlpha(text)
+            // The row's top left corner, and the middle of its left end.
+            #expect((alpha[0][0] == 0) == round, "round \(round): corner alpha \(alpha[0][0])")
+            #expect(alpha[28][0] > 0)
+        }
     }
 }

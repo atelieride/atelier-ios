@@ -7,6 +7,8 @@ extension NSAttributedString.Key {
     static let atelierInlineCode = NSAttributedString.Key("atelierInlineCode")
     /// A line's wash (a `UIColor`): fills the whole width of every line of its paragraph, behind the text.
     static let atelierLineWash = NSAttributedString.Key("atelierLineWash")
+    /// A wash with round ends (`true`): a capsule as tall as its paragraph's lines rather than a band.
+    static let atelierLineWashRound = NSAttributedString.Key("atelierLineWashRound")
     /// A rule (`true`): its paragraph is a hairline across the width, 4 pt from the paragraph's top.
     static let atelierRule = NSAttributedString.Key("atelierRule")
     /// A paragraph that stands for one SwiftUI `Text` in a stack (`true`): its height is rounded up to the pixel, as a
@@ -14,8 +16,8 @@ extension NSAttributedString.Key {
     /// with its first baseline on the nearest pixel, as a text is (`MarkedLayoutFragment`).
     static let atelierPixelBlock = NSAttributedString.Key("atelierPixelBlock")
     /// How much higher a paragraph's text is drawn (a `CGFloat`, in points) than TextKit puts it: a line made taller
-    /// than its text (`minimumLineHeight`) has the room above its text, and this centres it. Its line stays where it
-    /// is (washes, selection).
+    /// than its text (`minimumLineHeight`) has the room above its text, and this centres it. Never more than that
+    /// room, so the text stays inside its line; the line stays where it is (washes, selection).
     static let atelierTextRaise = NSAttributedString.Key("atelierTextRaise")
 }
 
@@ -45,6 +47,8 @@ final class MarkedLayoutFragment: NSTextLayoutFragment {
         let rect: CGRect
         let color: UIColor
         let radius: CGFloat
+        /// A capsule across `rect`, its ends round whatever its height.
+        var capsule = false
     }
 
     static func isMarked(_ text: NSAttributedString) -> Bool {
@@ -61,8 +65,12 @@ final class MarkedLayoutFragment: NSTextLayoutFragment {
     }
 
     override var renderingSurfaceBounds: CGRect {
-        // The text moves at most half a pixel onto the grid.
-        marks().reduce(super.renderingSurfaceBounds.insetBy(dx: 0, dy: -1)) {
+        // The text moves at most half a pixel onto the grid, and up by its raise: whole points more above, so the
+        // surface keeps its place on the pixel grid (`drawnOrigin`).
+        let raised = raise.rounded(.up)
+        let text = super.renderingSurfaceBounds.insetBy(dx: 0, dy: -1)
+        return marks().reduce(CGRect(x: text.minX, y: text.minY - raised, width: text.width,
+                                     height: text.height + raised)) {
             $0.union($1.rect.insetBy(dx: 0, dy: -1))
         }
     }
@@ -73,7 +81,11 @@ final class MarkedLayoutFragment: NSTextLayoutFragment {
         for mark in marks() {
             let rect = mark.rect.offsetBy(dx: point.x, dy: point.y)
             context.setFillColor(mark.color.cgColor)
-            if mark.radius > 0 {
+            if mark.capsule {
+                // The continuous round ends SwiftUI draws a row's background with on the dialog card's surface.
+                context.addPath(Capsule(style: .continuous).path(in: rect).cgPath)
+                context.fillPath()
+            } else if mark.radius > 0 {
                 // The same continuous corners as the SwiftUI shapes around the app.
                 context.addPath(Path(roundedRect: rect, cornerRadius: mark.radius, style: .continuous).cgPath)
                 context.fillPath()
@@ -86,9 +98,10 @@ final class MarkedLayoutFragment: NSTextLayoutFragment {
 
     /// How much higher its text is drawn than TextKit puts it (`atelierTextRaise`).
     private var raise: CGFloat {
-        guard let paragraph = (textElement as? NSTextParagraph)?.attributedString, paragraph.length > 0,
-              let raise = paragraph.attribute(.atelierTextRaise, at: 0, effectiveRange: nil) as? CGFloat else { return 0 }
-        return raise
+        guard let paragraph = (textElement as? NSTextParagraph)?.attributedString, paragraph.length > 0 else {
+            return 0
+        }
+        return paragraph.attribute(.atelierTextRaise, at: 0, effectiveRange: nil) as? CGFloat ?? 0
     }
 
     /// How far a pixel block's text moves for its first baseline to stand on the nearest pixel of `context`, in its
@@ -153,7 +166,8 @@ final class MarkedLayoutFragment: NSTextLayoutFragment {
            let first = lines.first, let last = lines.last {
             let top = first.typographicBounds.minY
             let height = last.typographicBounds.maxY - top
-            marks.append(Mark(rect: CGRect(x: left, y: top, width: fullWidth, height: height), color: wash, radius: 0))
+            marks.append(Mark(rect: CGRect(x: left, y: top, width: fullWidth, height: height), color: wash, radius: 0,
+                              capsule: paragraph.attribute(.atelierLineWashRound, at: 0, effectiveRange: nil) != nil))
         }
         if paragraph.attribute(.atelierRule, at: 0, effectiveRange: nil) != nil, let line = lines.first {
             marks.append(Mark(rect: CGRect(x: left, y: line.typographicBounds.minY + Self.ruleInset, width: fullWidth,

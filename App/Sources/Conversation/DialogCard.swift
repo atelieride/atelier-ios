@@ -190,6 +190,12 @@ struct DialogCard: View {
         }
     }
 
+    /// Whether the card's surface rounds the ends of a row's background, as SwiftUI does inside a material from
+    /// iOS 26: the diff's washes keep that look.
+    private static var washesRound: Bool {
+        if #available(iOS 26, *) { true } else { false }
+    }
+
     private var glyph: String {
         switch content.request {
         case .command: "apple.terminal"
@@ -221,7 +227,7 @@ struct DialogCard: View {
                         .truncationMode(.middle)
                         .padding(.horizontal, 2)
                 }
-                if !diff.isEmpty { DiffView(lines: diff) }
+                if !diff.isEmpty { DiffView(lines: diff, roundEnds: Self.washesRound) }
             }
         case .tool(let name, let target):
             CodeBox(text: [name, target].compactMap { $0 }.joined(separator: " "))
