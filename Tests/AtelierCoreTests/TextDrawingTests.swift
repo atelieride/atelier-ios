@@ -199,6 +199,28 @@ struct TextDrawingTests {
         selection.clear()
     }
 
+    @Test("a hold on a drawn cell begins its selection before the field that has the keyboard lets it go: the list already holds still as the keyboard goes and it grows")
+    func aHoldBeginsTheSelectionBeforeTheKeyboardGoes() throws {
+        let selection = TextSelection.shared
+        selection.clear()
+        let (window, root) = try window()
+        defer { window.isHidden = true }
+        let field = ResignWatch(frame: CGRect(x: 10, y: 150, width: 200, height: 30))
+        root.addSubview(field)
+        #expect(field.becomeFirstResponder())
+        let box = box(cell("SidebarList.tsx"), drawn: true)
+        root.addSubview(box)
+        window.layoutIfNeeded()
+        let textView = box.takeOver(keepingGestures: true)
+        textView.selectWord(at: CGPoint(x: 10, y: box.bounds.height / 2))
+        defer {
+            _ = textView.resignFirstResponder()
+            selection.clear()
+        }
+        #expect(textView.isFirstResponder && !field.isFirstResponder)
+        #expect(field.selectionWhenLettingGo === textView, "the field let the keyboard go before the selection began")
+    }
+
     @Test("a tap on a drawn text's link finds the link; anywhere else, nothing")
     func aTapFindsTheLink() throws {
         let (window, root) = try window()
@@ -260,5 +282,15 @@ struct TextDrawingTests {
         #expect(zip(old, expected).contains { $0 != $1 }, "the two colours draw the same")
         let stale = zip(shown, expected).filter { $0 != $1 }.count
         #expect(stale == 0, "\(stale) bytes still show the old colour")
+    }
+}
+
+/// A field that notes, as it lets the focus go, which text was selected then.
+private final class ResignWatch: UITextField {
+    private(set) weak var selectionWhenLettingGo: SelectableTextView?
+
+    override func resignFirstResponder() -> Bool {
+        selectionWhenLettingGo = TextSelection.shared.active
+        return super.resignFirstResponder()
     }
 }
