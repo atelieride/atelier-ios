@@ -54,7 +54,6 @@ final class TextDrawing: UIView {
         let width = bounds.width
         let text = TextMeasure.measure(source, width: width, scale: scale).text
         underlay.frame = CGRect(origin: .zero, size: bounds.size)
-        canvas.frame = bounds.insetBy(dx: -TextCanvas.margin, dy: -TextCanvas.margin)
         if let laidOut, laidOut.text === text || laidOut.text.isEqual(to: text), laidOut.width == width,
            laidOut.scale == scale { return }
         laidOut = (text, width, scale)
@@ -62,7 +61,25 @@ final class TextDrawing: UIView {
         storage.attributedString = text
         layout.ensureLayout(for: layout.documentRange)
         underlay.update(from: layout, scale: scale)
+        canvas.frame = surface(scale: scale)
         canvas.setNeedsDisplay()
+    }
+
+    /// Where the fragments draw, as the text view's fragment views stand: each fragment's rendering surface at its
+    /// drawn origin (`MarkedLayoutFragment.drawnOrigin`), on whole pixels around them all. What reaches past a
+    /// fragment's surface (marks stacked very high) is cut there, as the text view cuts it.
+    private func surface(scale: CGFloat) -> CGRect {
+        var union = CGRect.null
+        layout.enumerateTextLayoutFragments(from: layout.documentRange.location, options: []) { fragment in
+            let origin = MarkedLayoutFragment.drawnOrigin(of: fragment, scale: scale)
+            union = union.union(fragment.renderingSurfaceBounds.offsetBy(dx: origin.x, dy: origin.y))
+            return true
+        }
+        guard !union.isNull, !union.isEmpty else { return .zero }
+        let down = { (value: CGFloat) in (value * scale).rounded(.down) / scale }
+        let up = { (value: CGFloat) in (value * scale).rounded(.up) / scale }
+        return CGRect(x: down(union.minX), y: down(union.minY), width: up(union.maxX) - down(union.minX),
+                      height: up(union.maxY) - down(union.minY))
     }
 
     /// The link under `point` (in this view's coordinates), if any.
@@ -98,11 +115,9 @@ private final class PlainLinksLayout: NSTextLayoutManager {
     }
 }
 
-/// Where a text's fragments are drawn: each where UIKit's text view draws it (`MarkedLayoutFragment.drawnOrigin`), on
-/// a surface `margin` larger than the text on every side, so nothing that reaches past the text's edges is cut.
+/// Where a text's fragments are drawn: each where UIKit's text view draws it (`MarkedLayoutFragment.drawnOrigin`), on a
+/// surface that holds their rendering surfaces (`TextDrawing.surface`), in the drawing's coordinates.
 private final class TextCanvas: UIView {
-    /// Whole pixels at any scale, so the surface stands on the pixel grid as the text does.
-    static let margin: CGFloat = 8
     weak var layout: NSTextLayoutManager?
 
     override init(frame: CGRect) {
@@ -122,7 +137,7 @@ private final class TextCanvas: UIView {
         let start = layout.documentRange.location
         layout.enumerateTextLayoutFragments(from: start, options: [.ensuresLayout]) { fragment in
             let origin = MarkedLayoutFragment.drawnOrigin(of: fragment, scale: scale)
-            fragment.draw(at: CGPoint(x: origin.x + Self.margin, y: origin.y + Self.margin), in: context)
+            fragment.draw(at: CGPoint(x: origin.x - self.frame.minX, y: origin.y - self.frame.minY), in: context)
             return true
         }
     }

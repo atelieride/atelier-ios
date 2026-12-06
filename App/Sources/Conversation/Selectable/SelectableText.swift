@@ -490,15 +490,31 @@ final class SelectableTextView: UITextView {
         }
     }
 
-    /// Takes the focus and selects the word at `point` (in this view's coordinates), as its own hold does: what a hold
-    /// on a text drawn until then does once this view takes its place (`SelectableTextBox`).
+    /// Selects the word at `point` (in this view's coordinates), taking the focus, as its own hold does: what a hold
+    /// on a text drawn until then does once this view takes its place (`SelectableTextBox`). Where no word is (a dash,
+    /// a symbol), the character under the finger, as a whole (an emoji with its modifiers). Over nothing to select
+    /// (spaces) it leaves the focus where it is: taking it would close the keyboard and hold the list for nothing.
     func selectWord(at point: CGPoint) {
-        guard becomeFirstResponder(), let position = closestPosition(to: point) else { return }
-        let word = tokenizer.rangeEnclosingPosition(position, with: .word, inDirection: .storage(.forward))
-            ?? tokenizer.rangeEnclosingPosition(position, with: .word, inDirection: .storage(.backward))
-        guard let word else { return }
-        selectedTextRange = word
+        guard let range = heldRange(at: point), becomeFirstResponder() else { return }
+        selectedTextRange = range
         selectionDidChange()
+    }
+
+    /// What a hold at `point` selects: the word there, or else the character under the finger; nil over spaces.
+    private func heldRange(at point: CGPoint) -> UITextRange? {
+        guard let near = closestPosition(to: point) else { return nil }
+        if let word = tokenizer.rangeEnclosingPosition(near, with: .word, inDirection: .storage(.forward))
+            ?? tokenizer.rangeEnclosingPosition(near, with: .word, inDirection: .storage(.backward)) {
+            return word
+        }
+        let text = attributedText.string as NSString
+        guard let under = characterRange(at: point), text.length > 0 else { return nil }
+        let at = min(max(offset(from: beginningOfDocument, to: under.start), 0), text.length - 1)
+        let character = text.rangeOfComposedCharacterSequence(at: at)
+        guard !text.substring(with: character).allSatisfy(\.isWhitespace),
+              let start = position(from: beginningOfDocument, offset: character.location),
+              let end = position(from: start, offset: character.length) else { return nil }
+        return textRange(from: start, to: end)
     }
 
     /// The text as measured for this width, its paragraphs where the measure put them.
