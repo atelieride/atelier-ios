@@ -929,6 +929,12 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         guard positioned, !selecting, TextSelection.shared.active == nil,
               let pressed = Self.textPressedToSelect(in: collectionView) else { return }
         TextSelection.shared.began(pressed)
+        // A hold's text takes the focus in the same turn. A press that never takes it (a link's menu, a pointer)
+        // selects nothing: the list holds for it no longer than that.
+        Task { @MainActor [weak pressed] in
+            guard let pressed, TextSelection.shared.active === pressed, !pressed.isFirstResponder else { return }
+            TextSelection.shared.ended(pressed)
+        }
     }
 
     /// The selectable text in `view` being pressed to select, if any.

@@ -334,6 +334,13 @@ final class SelectableTextView: UITextView {
         return resigned
     }
 
+    /// Gone from the window (its row rebuilt): the selection it held ends, the focus or not. `TextSelection` holds it
+    /// weakly and would otherwise lose it without a word, leaving the list around held.
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil { TextSelection.shared.ended(self) }
+    }
+
     /// Its gestures under way or just recognised.
     private var gesturesUnderWay: [UIGestureRecognizer] {
         (gestureRecognizers ?? []).filter { [.began, .changed, .ended].contains($0.state) }
@@ -374,9 +381,11 @@ final class SelectableTextView: UITextView {
     /// The fingers on the text, followed without ever taking a gesture from UIKit's.
     private let touches = TouchWatch()
 
-    /// Tells `TextSelection` whether this view holds a selection now.
+    /// Tells `TextSelection` whether this view holds a selection now: words selected with the focus, as the reader
+    /// selects them. Words UIKit marks without it (a link's, under its menu) aren't one: the marking goes later
+    /// without a word, and the list would stay held for nothing.
     func selectionDidChange() {
-        if selectedRange.length > 0 {
+        if selectedRange.length > 0, isFirstResponder {
             TextSelection.shared.began(self)
         } else {
             TextSelection.shared.ended(self)

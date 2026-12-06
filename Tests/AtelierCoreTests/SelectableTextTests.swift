@@ -62,19 +62,26 @@ struct SelectableTextTests {
     }
 
     @Test("the selection is one view's at a time: it begins with words selected, moves to the next view, ends when emptied or resigned, and clears")
-    func oneSelectionAtATime() {
+    func oneSelectionAtATime() throws {
         let selection = TextSelection.shared
         // The selection is the app's: another test may have left one.
         selection.clear()
         var changes: [Bool] = []
         selection.onChange = { changes.append($0) }
         defer { selection.onChange = nil }
+        let window = try window()
+        defer { window.isHidden = true }
         let first = view("first words")
         let second = view("second words")
+        window.rootViewController?.view.addSubview(first)
+        window.rootViewController?.view.addSubview(second)
 
+        // Words are selected with the focus, as a hold takes it.
+        _ = first.becomeFirstResponder()
         first.selectedRange = NSRange(location: 0, length: 5)
         first.selectionDidChange()
         #expect(selection.active === first)
+        _ = second.becomeFirstResponder()
         second.selectedRange = NSRange(location: 0, length: 6)
         second.selectionDidChange()
         #expect(selection.active === second)
@@ -88,12 +95,34 @@ struct SelectableTextTests {
         #expect(selection.active == nil)
         #expect(changes == [true, false])
 
+        _ = first.becomeFirstResponder()
         first.selectedRange = NSRange(location: 0, length: 5)
         first.selectionDidChange()
         selection.clear()
         #expect(first.selectedRange.length == 0)
         #expect(selection.active == nil)
         #expect(changes == [true, false, true, false])
+    }
+
+    @Test("words UIKit marks in a text view without the focus (a link's, under its menu) aren't the reader's selection: nothing begins, and none is left once they go")
+    func wordsMarkedWithoutTheFocusSelectNothing() throws {
+        let selection = TextSelection.shared
+        selection.clear()
+        var changes: [Bool] = []
+        selection.onChange = { changes.append($0) }
+        defer { selection.onChange = nil }
+        let window = try window()
+        defer { window.isHidden = true }
+        let text = view("a link in words")
+        window.rootViewController?.view.addSubview(text)
+
+        text.selectedRange = NSRange(location: 2, length: 4)
+        text.selectionDidChange()
+        #expect(selection.active == nil, "words marked without the focus began a selection")
+        #expect(changes.isEmpty)
+        // The menu closes and the marking goes, without a word to the text view's delegate.
+        text.selectedRange = NSRange(location: 0, length: 0)
+        #expect(selection.active == nil)
     }
 
     /// A shown window of its own, `height` tall, holding `controller`'s view (a plain one when nil). It stands clear of
@@ -416,6 +445,18 @@ struct SelectableTextTests {
         }
     }
 
+    /// The newest reply's text in `list`, pressed: a hold of its own under way (`hold`, began), the focus not taken.
+    private func pressNewestReply(in list: UICollectionView) throws -> (text: SelectableTextView,
+                                                                         hold: UILongPressGestureRecognizer) {
+        let text = try #require(selectableTexts(in: list).max {
+            $0.convert($0.bounds, to: list).maxY < $1.convert($1.bounds, to: list).maxY
+        })
+        let hold = UILongPressGestureRecognizer()
+        text.addGestureRecognizer(hold)
+        hold.state = .began
+        return (text, hold)
+    }
+
     @Test("a hold on the list's text sends the keyboard away before the text takes the focus (UIKit hides it first, its notice before or after the list grows): the selection begins as the list grows taller, and the words pressed stay where they were")
     func aHoldThatSendsTheKeyboardAwayHoldsTheList() async throws {
         let selection = TextSelection.shared
@@ -426,25 +467,61 @@ struct SelectableTextTests {
         replies.show(30)
         let list = replies.list
         #expect(await replies.placed(), "not placed at its bottom: \(list.contentOffset.y), \(replies.bottom)")
-        // The newest reply's text, pressed to select: its own hold under way, the focus not taken yet.
-        let pressed = try #require(selectableTexts(in: list).max {
-            $0.convert($0.bounds, to: list).maxY < $1.convert($1.bounds, to: list).maxY
-        })
-        let hold = UILongPressGestureRecognizer()
-        pressed.addGestureRecognizer(hold)
+        let (pressed, hold) = try pressNewestReply(in: list)
         defer { pressed.removeGestureRecognizer(hold) }
-        hold.state = .began
         let offset = list.contentOffset.y
 
         // The keyboard goes and the list grows taller, before the text takes the focus and before any notice of the
-        // keyboard's going (UIKit posts it before or after the list grows).
+        // keyboard's going (UIKit posts it before or after the list grows); then, in the same turn, the text takes it.
         window.frame.size.height = 700
         window.layoutIfNeeded()
+        #expect(pressed.becomeFirstResponder())
         try await Task.sleep(for: .milliseconds(300))
         #expect(selection.active === pressed, "no selection began as the list grew")
         #expect(abs(list.contentOffset.y - offset) < 0.5, "the words pressed moved as the keyboard went")
         hold.state = .cancelled
-        selection.ended(pressed)
+        _ = pressed.resignFirstResponder()
+    }
+
+    @Test("a press on the list's text that never takes the focus (a link's menu, a pointer) selects nothing: the list holds for it a turn at most, then follows its bottom again")
+    func aPressThatNeverTakesTheFocusLetsTheListGo() async throws {
+        let selection = TextSelection.shared
+        selection.clear()
+        let replies = Replies()
+        let window = try window(height: 400, replies.controller)
+        defer { window.isHidden = true }
+        replies.show(30)
+        let list = replies.list
+        #expect(await replies.placed(), "not placed at its bottom: \(list.contentOffset.y), \(replies.bottom)")
+        let (pressed, hold) = try pressNewestReply(in: list)
+        defer { pressed.removeGestureRecognizer(hold) }
+
+        // The keyboard goes as the press is under way, and the text never takes the focus.
+        window.frame.size.height = 700
+        window.layoutIfNeeded()
+        #expect(await eventually { selection.active == nil }, "the press left a selection up")
+        // Claude goes on: the list follows its bottom.
+        replies.show(32)
+        #expect(await eventually { abs(list.contentOffset.y - replies.bottom) < 0.5 }, "the list stayed held")
+        hold.state = .cancelled
+    }
+
+    @Test("a text view that leaves the window (its row rebuilt) ends the selection it held, even without the focus")
+    func aTextGoneFromTheWindowEndsItsSelection() throws {
+        let selection = TextSelection.shared
+        selection.clear()
+        var changes: [Bool] = []
+        selection.onChange = { changes.append($0) }
+        defer { selection.onChange = nil }
+        let window = try window()
+        defer { window.isHidden = true }
+        let text = view("held words")
+        window.rootViewController?.view.addSubview(text)
+        selection.began(text)
+        #expect(changes == [true])
+        text.removeFromSuperview()
+        #expect(selection.active == nil, "the selection outlived its text view")
+        #expect(changes == [true, false])
     }
 
     /// The red, green and blue at `point` of `image`, 0–255.
