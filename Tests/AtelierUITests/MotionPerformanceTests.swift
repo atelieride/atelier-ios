@@ -162,16 +162,23 @@ final class MotionPerformanceTests: XCTestCase {
     }
 
     /// s-refactor's conversation scrolled at rest, dragged then gliding, from its start (the overview's table, the
-    /// rich reply where the fake host has it, the plan, the diff) toward newer entries and back, each run from the
-    /// start: what the conversation's rows cost. The app's CPU use is recorded too, the one cost a simulator reports.
-    func testConversationScrollHitches() {
+    /// rich reply, the plan, the diff) toward newer entries and back, each run from the start: what the conversation's
+    /// rows cost. The app's CPU use is recorded too, the one cost a simulator reports. Skipped in a build whose fake
+    /// host has no conversation for s-refactor or no rich reply in it: both sides of a comparison scroll the same
+    /// entries, or neither is measured.
+    func testConversationScrollHitches() throws {
         launch(oldAtelier: false, extra: ["-FakeHostRichReply", "YES", "-SteadyCaret", "YES"])
         waitFor(element("session-s-polish"))
         scrollTo("session-s-refactor").tap()
         let list = app.collectionViews["conversation-list"]
-        waitFor(list)
-        waitFor(element("entry-160"))
+        guard list.waitForExistence(timeout: 10), element("entry-160").waitForExistence(timeout: 10) else {
+            throw XCTSkip("No conversation for s-refactor in this build: its fake host is older than conversations.")
+        }
         toTheConversationsStart()
+        // The rich reply follows the overview (entry 4) as entry 5; without it, entry 5 is Claude's question.
+        guard element("entry-5").label.hasPrefix("Claude: Selection sample") else {
+            throw XCTSkip("No rich reply in this build's fake host (-FakeHostRichReply): s-refactor's start differs.")
+        }
         measure(metrics: [XCTOSSignpostMetric.scrollDraggingMetric, XCTOSSignpostMetric.scrollDecelerationMetric,
                           XCTCPUMetric(application: app)],
                 options: fiveRuns) {

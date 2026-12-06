@@ -22,7 +22,9 @@
 #                                    system's navigation transition (the push), and the list's scroll through the
 #                                    system's scroll signposts, which every build has. The bar's second half: no more
 #                                    than 1 ms/s above the ref ("worse"); the table names the moments it couldn't
-#                                    compare
+#                                    compare. The conversation's rows need a ref whose fake host has the rich reply
+#                                    (-FakeHostRichReply): elsewhere its test skips and they show as missing on that
+#                                    side. Once the selectable conversation text is in main, --baseline main has it
 #   scripts/motion-perf.sh --simulator [--baseline <ref>]
 #                                    a free shared test simulator instead (claimed through scripts/simulators.sh): it
 #                                    checks the script and the tests, its numbers aren't the bar
