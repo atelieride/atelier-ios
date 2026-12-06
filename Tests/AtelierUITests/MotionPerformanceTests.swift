@@ -179,13 +179,16 @@ final class MotionPerformanceTests: XCTestCase {
         guard element("entry-5").label.hasPrefix("Claude: Selection sample") else {
             throw XCTSkip("No rich reply in this build's fake host (-FakeHostRichReply): s-refactor's start differs.")
         }
+        // Where the flicks go, read before measuring: a query made while measuring (the list, to place a flick on it)
+        // has the app answer XCTest's snapshot of every row's accessibility, which would count as the scroll's cost.
+        let frame = list.frame
         measure(metrics: [XCTOSSignpostMetric.scrollDraggingMetric, XCTOSSignpostMetric.scrollDecelerationMetric,
                           XCTCPUMetric(application: app)],
                 options: fiveRuns) {
             startMeasuring()
-            flick(list, older: false)
+            flick(frame, older: false)
             RunLoop.current.run(until: Date().addingTimeInterval(2))
-            flick(list, older: true)
+            flick(frame, older: true)
             RunLoop.current.run(until: Date().addingTimeInterval(2))
             stopMeasuring()
             // Back to the start, unmeasured: the two flicks needn't cancel out.
@@ -286,13 +289,14 @@ final class MotionPerformanceTests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(1.5))
     }
 
-    /// A fast flick on the conversation, from below the navigation bar it runs under (a swipe can start on the bar,
-    /// which takes the touch): `older`, toward its start.
-    private func flick(_ list: XCUIElement, older: Bool) {
+    /// A fast flick on the conversation whose list stands at `frame` (in the app's coordinates), from below the
+    /// navigation bar it runs under (a swipe can start on the bar, which takes the touch): `older`, toward its start.
+    /// Placed from the app's corner, so no query of the list is made.
+    private func flick(_ frame: CGRect, older: Bool) {
         let (from, to): (CGFloat, CGFloat) = older ? (0.35, 0.9) : (0.9, 0.35)
-        list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: from))
-            .press(forDuration: 0.01, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: to)),
-                   withVelocity: .fast, thenHoldForDuration: 0)
+        let corner = app.coordinate(withNormalizedOffset: .zero)
+        let at = { (y: CGFloat) in corner.withOffset(CGVector(dx: frame.midX, dy: frame.minY + frame.height * y)) }
+        at(from).press(forDuration: 0.01, thenDragTo: at(to), withVelocity: .fast, thenHoldForDuration: 0)
     }
 
     /// The list, with the fake host's state script on.
