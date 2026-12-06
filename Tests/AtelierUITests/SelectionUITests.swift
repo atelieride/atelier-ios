@@ -378,6 +378,51 @@ final class SelectionUITests: AtelierUITestCase {
         waitUntil({ self.copied == "paragraph" }, "Copy put \"\(copied)\"")
     }
 
+    /// A tap on a task's box selects nothing, as a tap on words doesn't, in both styles: no menu, and the composer
+    /// keeps the keyboard.
+    func testATapOnATaskBoxSelectsNothing() {
+        for style in Self.styles {
+            openRichConversation(style: style, size: nil)
+            // s-refactor waits on a permission: its card's "No, and tell Claude…" opens the composer.
+            let amend = element("dialog-amend")
+            waitFor(amend, timeout: 10)
+            for _ in 0..<10 where !amend.isHittable { drag(older: false) }
+            amend.tap()
+            waitFor(element("composer-field"))
+            waitUntil({ self.app.keyboards.count > 0 }, "the keyboard didn't come")
+            goToTheStart()
+            bring("entry-5")
+            let box = rich.images["Checked"]
+            waitFor(box)
+            XCTAssertEqual(app.keyboards.count, 1, "the keyboard went before the tap")
+            box.tap()
+            RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+            XCTAssertFalse(menuItem("Copy").exists, "a tap on the box showed the edit menu")
+            XCTAssertFalse(menuItem("Copy Message").exists, "a tap on the box showed the edit menu")
+            XCTAssertEqual(app.keyboards.count, 1, "the tap on the box took the keyboard away from the composer")
+            app.terminate()
+        }
+    }
+
+    /// A drag of the list that starts on a task's box scrolls the list and selects nothing, in both styles.
+    func testADragFromATaskBoxSelectsNothing() {
+        for style in Self.styles {
+            openTheRichReply(style: style)
+            let box = rich.images["Checked"]
+            waitFor(box)
+            let before = box.frame
+            let start = box.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            // Toward the newest entries, held before letting go so the list doesn't glide on.
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -160)), withVelocity: .slow,
+                        thenHoldForDuration: 0.2)
+            RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+            XCTAssertFalse(box.exists && abs(box.frame.minY - before.minY) < 40, "the drag didn't move the list")
+            XCTAssertFalse(menuItem("Copy").exists, "a drag from the box selected it")
+            XCTAssertFalse(menuItem("Copy Message").exists, "a drag from the box selected it")
+            app.terminate()
+        }
+    }
+
     // MARK: Code, tables and quotes
 
     /// The rich reply's Swift line, on its own in its code block.
