@@ -33,6 +33,23 @@ struct PasteboardTests {
         #expect(Pasteboard.copied == "x")
     }
 
+    @Test("a copy that would put nothing (a prompt's photo alone) leaves the pasteboard as it was")
+    func anEmptyCopyLeavesThePasteboard() {
+        Pasteboard.fake = true
+        defer { Pasteboard.fake = false }
+        Pasteboard.copy("what was copied before")
+        let view = SelectableTextView()
+        view.frame = CGRect(x: 0, y: 0, width: 320, height: 100)
+        view.show(StyledText.typed("Compare [Image #1] with it", font: .systemFont(ofSize: 15), color: .white,
+                                   lineSpacing: 3, markerColor: .red, scale: 3))
+        view.selectedRange = (view.attributedText.string as NSString).range(of: "\u{FFFC}")
+        #expect(view.selectedRange.length == 1)
+        view.copy(nil)
+        #expect(Pasteboard.copied == "what was copied before")
+        Pasteboard.copy("")
+        #expect(Pasteboard.copied == "what was copied before")
+    }
+
     @Test("a selection that ends inside inline code copies the code's words it covers, never its padding")
     func partOfInlineCode() {
         let text = prose("Run `npm test` now")

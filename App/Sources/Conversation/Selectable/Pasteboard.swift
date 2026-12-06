@@ -16,7 +16,10 @@ enum Pasteboard {
     private static let standIn = StandInPasteboard()
     #endif
 
+    /// Puts `text` where copies go. Nothing to put (a selection of a prompt's photo alone, which copies as nothing)
+    /// leaves there what was copied before, rather than wiping it.
     static func copy(_ text: String) {
+        guard !text.isEmpty else { return }
         #if DEBUG
         if fake {
             standIn.text = text
