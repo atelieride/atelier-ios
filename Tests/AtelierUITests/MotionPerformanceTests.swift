@@ -171,17 +171,26 @@ final class MotionPerformanceTests: XCTestCase {
         waitFor(element("session-s-polish"))
         scrollTo("session-s-refactor").tap()
         let list = app.collectionViews["conversation-list"]
-        guard list.waitForExistence(timeout: 10), element("entry-160").waitForExistence(timeout: 10) else {
-            throw XCTSkip("No conversation for s-refactor in this build: its fake host is older than conversations.")
+        // A build older than conversations opens s-refactor's terminal: no list comes, however long it is waited for.
+        guard list.waitForExistence(timeout: 20) else {
+            throw XCTSkip("No conversation: this build's fake host opens s-refactor as a terminal (older than "
+                          + "conversations).")
         }
+        // A conversation that comes must load: a slow one fails here rather than skipping for a wrong reason.
+        waitFor(element("entry-160"), timeout: 20)
         toTheConversationsStart()
-        // The rich reply follows the overview (entry 4) as entry 5; without it, entry 5 is Claude's question.
-        guard element("entry-5").label.hasPrefix("Claude: Selection sample") else {
-            throw XCTSkip("No rich reply in this build's fake host (-FakeHostRichReply): s-refactor's start differs.")
-        }
         // Where the flicks go, read before measuring: a query made while measuring (the list, to place a flick on it)
         // has the app answer XCTest's snapshot of every row's accessibility, which would count as the scroll's cost.
         let frame = list.frame
+        // The rich reply follows the overview (entry 4) as entry 5; without it, entry 5 is Claude's question. Entry 5
+        // can stand past the screen's edge under a tall overview, where it isn't laid out: it is brought on screen
+        // first, then the conversation goes back to its start.
+        let fifth = bringOnScreen("entry-5", in: frame)
+        guard fifth.label.hasPrefix("Claude: Selection sample") else {
+            throw XCTSkip("No rich reply: this build's fake host has no -FakeHostRichReply, so entry 5 is "
+                          + "\"\(fifth.label.prefix(40))\", and s-refactor's start differs from a build's that has it.")
+        }
+        toTheConversationsStart()
         measure(metrics: [XCTOSSignpostMetric.scrollDraggingMetric, XCTOSSignpostMetric.scrollDecelerationMetric,
                           XCTCPUMetric(application: app)],
                 options: fiveRuns) {
@@ -287,6 +296,19 @@ final class MotionPerformanceTests: XCTestCase {
         waitFor(first)
         tapStatusBar()
         RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+    }
+
+    /// The entry `id` near the conversation's start, laid out: the conversation dragged toward newer entries (held,
+    /// so it doesn't glide past) until it is. Fails the test if it never comes.
+    private func bringOnScreen(_ id: String, in frame: CGRect) -> XCUIElement {
+        let entry = element(id)
+        let corner = app.coordinate(withNormalizedOffset: .zero)
+        let at = { (y: CGFloat) in corner.withOffset(CGVector(dx: frame.midX, dy: frame.minY + frame.height * y)) }
+        for _ in 0..<6 where !entry.waitForExistence(timeout: 2) {
+            at(0.8).press(forDuration: 0.05, thenDragTo: at(0.45), withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        waitFor(entry)
+        return entry
     }
 
     /// A fast flick on the conversation whose list stands at `frame` (in the app's coordinates), from below the
