@@ -8,6 +8,13 @@ commit count of HEAD).
 Each change is a bullet, `**what**` first. A change whose computer side isn't in an Atelier release yet starts with
 `[Atelier > <the last release without it>]`: the app marks it until the computer runs a newer Atelier.
 
+## 308
+
+- **Select text in the conversation**: press and hold a word to select it, then drag the handles to take more, across
+  paragraphs too. Copy takes the words as plain text, so a command pastes cleanly into a terminal; Copy Message takes
+  the whole message as Claude wrote it. Replies, code, tables, changes, your prompts and Claude's questions all
+  select, in both styles. A tap still opens a link, and scrolling never selects.
+
 ## 274
 
 - **The "+" of an activity opens New session**: tap the "+" of a window, workspace or activity and New session opens
