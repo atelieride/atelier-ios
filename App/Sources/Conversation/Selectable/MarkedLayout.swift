@@ -148,8 +148,14 @@ final class MarkedLayoutFragment: NSTextLayoutFragment {
     /// at or before where its rendering surface falls, and draws the fragment there without the remainder, so the
     /// text can stand up to a pixel before `layoutFragmentFrame`'s origin.
     private func drawnOrigin(scale: CGFloat) -> CGPoint {
-        let surface = renderingSurfaceBounds.origin
-        let frame = layoutFragmentFrame.origin
+        Self.drawnOrigin(of: self, scale: scale)
+    }
+
+    /// Where UIKit's text view draws `fragment` (any fragment, marked or not), in the text container's coordinates:
+    /// see `drawnOrigin(scale:)`. `TextDrawing` draws a text's fragments there too.
+    static func drawnOrigin(of fragment: NSTextLayoutFragment, scale: CGFloat) -> CGPoint {
+        let surface = fragment.renderingSurfaceBounds.origin
+        let frame = fragment.layoutFragmentFrame.origin
         // A thousandth of a pixel of slack: a pixel's position can come out a hair under it in floating point.
         func floored(_ value: CGFloat) -> CGFloat { (value * scale + 0.001).rounded(.down) / scale }
         return CGPoint(x: floored(frame.x + surface.x) - surface.x, y: floored(frame.y + surface.y) - surface.y)

@@ -916,8 +916,9 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         guard let selected = TextSelection.shared.active else { return }
         // On the selected text (or its handles) the tap is the text view's own: it moves or hides the selection. Where
         // the finger landed decides, wherever the text is when it lifts: a hold that selects a word can last while the
-        // keyboard goes.
+        // keyboard goes. A hold on a text drawn until then landed on its box, before the text view it turned into.
         if tapLandedOn?.isDescendant(of: selected) == true { return }
+        if let box = tapLandedOn as? SelectableTextBox, box.textView === selected { return }
         TextSelection.shared.clear()
     }
 

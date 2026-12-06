@@ -638,13 +638,14 @@ struct MarkdownTable: View {
     }
 
     /// A cell: its text as wide as its words, up to 240 pt, wrapped below that. A cell with links reads to VoiceOver as
-    /// the SwiftUI text it was drawn with before, its links reachable.
+    /// the SwiftUI text it was drawn with before, its links reachable. Its text is drawn until a hold begins on it (a
+    /// table has many cells, and a text view in each made the table many times slower to show).
     private func cell(_ text: String, column: Int, header: Bool) -> some View {
         let traits = StyledText.traits(dynamicTypeSize, scale: displayScale, direction: layoutDirection)
         let styled = StyledText.inline(text, look: look, font: header ? look.strongFont(traits) : look.bodyFont(traits),
                                        color: UIColor(header ? Aurora.text : Aurora.text2), traits: traits,
                                        alignment: paragraphAlignment(column, traits: traits))
-        let selectable = SelectableText(styled, hugs: true, label: StyledText.label(of: styled))
+        let selectable = SelectableText(styled, hugs: true, drawnUntilHeld: true, label: StyledText.label(of: styled))
         return Group {
             if StyledText.hasLinks(styled) {
                 selectable.accessibilityRepresentation {

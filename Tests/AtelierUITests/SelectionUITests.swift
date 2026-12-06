@@ -519,7 +519,8 @@ final class SelectionUITests: AtelierUITestCase {
     }
 
     /// A table's cell selects on its own: holding a file's name in the overview's table selects it (the word up to
-    /// its dot), and Select All takes the whole cell and nothing of the cells around it.
+    /// its dot) with the edit menu a text's hold shows, Copy Message in it, and Select All takes the whole cell and
+    /// nothing of the cells around it. A cell is drawn until the hold: the hold turns it into its text view.
     func testATableCellIsSelectable() {
         openRichConversation(style: nil, size: nil)
         waitFor(element("pasteboard-probe"))
@@ -530,6 +531,8 @@ final class SelectionUITests: AtelierUITestCase {
         waitFor(cell)
         cell.press(forDuration: 0.8)
         waitUntil({ self.menuItem("Copy").exists }, "holding a cell's word shows no edit menu")
+        XCTAssertTrue(menuItem("Copy Message").exists, "the hold's edit menu has no Copy Message")
+        shot("selection-cell-held")
         menuItem("Select All").tap()
         waitUntil({ self.menuItem("Copy").exists }, "no edit menu over the whole cell")
         shot("selection-cell")

@@ -9,21 +9,30 @@ import UIKit.UIGestureRecognizerSubclass
 /// that ignores its children (a reply read as one) still answers for every point of it. Links open as SwiftUI's do,
 /// through the environment's `openURL`; the edit menu adds Copy Message when the environment has the message's text
 /// (`messageText`).
+///
+/// With `drawnUntilHeld`, a text that wraps is drawn by a light view (`TextDrawing`) and becomes a text view only when
+/// a hold begins on it, the word under the finger selected and the edit menu up; a tap on a link opens it. A text view
+/// costs much more to make and lay out, and every one alive slows the others' layout: this is for texts that come many
+/// at once, a table's cells. The drag that extends a selection while the first finger is still down is the one thing
+/// such a text doesn't do.
 struct SelectableText: View {
     let text: NSAttributedString
     let wraps: Bool
     let hugs: Bool
+    let drawnUntilHeld: Bool
     let label: String
 
-    init(_ text: NSAttributedString, wraps: Bool = true, hugs: Bool = false, label: String) {
+    init(_ text: NSAttributedString, wraps: Bool = true, hugs: Bool = false, drawnUntilHeld: Bool = false,
+         label: String) {
         self.text = text
         self.wraps = wraps
         self.hugs = hugs
+        self.drawnUntilHeld = drawnUntilHeld && wraps
         self.label = label
     }
 
     var body: some View {
-        SelectableTextHost(text: text, wraps: wraps, hugs: hugs)
+        SelectableTextHost(text: text, wraps: wraps, hugs: hugs, drawnUntilHeld: drawnUntilHeld)
             .accessibilityElement()
             .accessibilityLabel(Text(verbatim: label))
             .accessibilityAddTraits(.isStaticText)
@@ -47,13 +56,12 @@ struct SelectableTextHost: UIViewRepresentable {
     let text: NSAttributedString
     let wraps: Bool
     let hugs: Bool
+    var drawnUntilHeld = false
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> SelectableTextBox {
-        let box = SelectableTextBox()
-        box.textView.delegate = context.coordinator
-        return box
+        SelectableTextBox(delegate: context.coordinator, drawnUntilHeld: drawnUntilHeld)
     }
 
     func updateUIView(_ box: SelectableTextBox, context: Context) {
@@ -64,9 +72,7 @@ struct SelectableTextHost: UIViewRepresentable {
         context.coordinator.openURL = context.environment.openURL
         #endif
         context.coordinator.messageText = context.environment.messageText
-        box.textView.wraps = wraps
-        box.textView.show(text)
-        box.textView.tintColor = UIColor(Aurora.brand)
+        box.show(text, wraps: wraps, tint: UIColor(Aurora.brand))
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: SelectableTextBox, context: Context) -> CGSize? {
@@ -83,6 +89,11 @@ struct SelectableTextHost: UIViewRepresentable {
     final class Coordinator: NSObject, UITextViewDelegate, @preconcurrency UIEditMenuInteractionDelegate {
         var openURL: OpenURLAction?
         var messageText: String?
+
+        /// A link tapped in a text drawn until held: opened as a text view's is.
+        func open(_ url: URL) {
+            openURL?(url)
+        }
 
         /// A tap on a link opens it as SwiftUI text does. An image in the text (a task's box, a prompt's photo
         /// marker) is words, not a picture to act on: a tap on it does nothing. Any other item keeps UIKit's action.
@@ -175,23 +186,108 @@ private struct FirstBaseline: ViewModifier {
     }
 }
 
-/// The view around a selectable text view, hidden from accessibility with it: `SelectableText` is the element.
+/// The view around a selectable text view, hidden from accessibility with it: `SelectableText` is the element. A text
+/// drawn until held has a `TextDrawing` here instead, and gets its text view when a hold begins on it.
 final class SelectableTextBox: UIView {
-    let textView = SelectableTextView()
+    /// The text view: from the start, or once a hold began on the text drawn until then.
+    private(set) var textView: SelectableTextView?
+    /// The text drawn until a hold begins on it; gone once the text view takes its place.
+    private(set) var drawing: TextDrawing?
+    /// The text view's delegate, kept for a text view made later.
+    private weak var delegate: SelectableTextHost.Coordinator?
+    private var text: NSAttributedString?
+    private var wraps = true
+    private var tint: UIColor?
 
-    init() {
+    init(delegate: SelectableTextHost.Coordinator?, drawnUntilHeld: Bool = false) {
+        self.delegate = delegate
         super.init(frame: .zero)
-        addSubview(textView)
         isAccessibilityElement = false
         accessibilityElementsHidden = true
+        if drawnUntilHeld {
+            let drawing = TextDrawing()
+            addSubview(drawing)
+            self.drawing = drawing
+            addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(held(_:))))
+            addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
+        } else {
+            let textView = SelectableTextView()
+            textView.delegate = delegate
+            addSubview(textView)
+            self.textView = textView
+        }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
+    /// Shows `text`, its lines wrapping at the box's width or not, the selection tinted `tint`.
+    func show(_ text: NSAttributedString, wraps: Bool, tint: UIColor) {
+        self.text = text
+        self.wraps = wraps
+        self.tint = tint
+        if let textView {
+            textView.wraps = wraps
+            textView.show(text)
+            textView.tintColor = tint
+        }
+        drawing?.show(text)
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
+        textView?.frame = bounds
+        drawing?.frame = bounds
+    }
+
+    /// A hold on the drawn text: a text view takes its place with the word under the finger selected, and the edit
+    /// menu comes up as the finger lifts, as a text view's own hold does. The box's gestures go once the hold is over.
+    @objc private func held(_ hold: UILongPressGestureRecognizer) {
+        switch hold.state {
+        case .began:
+            let textView = textView ?? takeOver(keepingGestures: true)
+            textView.selectWord(at: hold.location(in: textView))
+        case .ended:
+            if let textView, textView.selectedRange.length > 0 { textView.showHeldMenu(textView.selectedRange) }
+            dropGestures()
+        case .cancelled, .failed:
+            if textView != nil { dropGestures() }
+        default:
+            break
+        }
+    }
+
+    /// A tap on the drawn text opens the link under it, as a text view's tap does; anywhere else it does nothing.
+    @objc private func tapped(_ tap: UITapGestureRecognizer) {
+        guard let drawing, let url = drawing.link(at: tap.location(in: drawing)) else { return }
+        delegate?.open(url)
+    }
+
+    /// A text view in the drawing's place, showing the same text, laid out at once. The box's own gestures go: from
+    /// now on the text view's take every touch, as in a text that was never drawn. A hold that brings the text view
+    /// keeps them until it ends: removing its own recognizer would cut it short, and the menu with it.
+    @discardableResult
+    func takeOver(keepingGestures: Bool = false) -> SelectableTextView {
+        if let textView { return textView }
+        let textView = SelectableTextView()
+        textView.delegate = delegate
         textView.frame = bounds
+        if let text {
+            textView.wraps = wraps
+            textView.show(text)
+        }
+        textView.tintColor = tint
+        addSubview(textView)
+        textView.layoutIfNeeded()
+        self.textView = textView
+        drawing?.removeFromSuperview()
+        drawing = nil
+        if !keepingGestures { dropGestures() }
+        return textView
+    }
+
+    private func dropGestures() {
+        gestureRecognizers?.forEach(removeGestureRecognizer)
     }
 }
 
@@ -362,8 +458,10 @@ final class SelectableTextView: UITextView {
     }
 
     /// The edit menu over `range`, when it is still the selection: the text's actions, from a menu interaction of
-    /// this view's whose delegate is the text's (UIKit shows the text view's own only after its own gestures).
-    private func showHeldMenu(_ range: NSRange) {
+    /// this view's whose delegate is the text's (UIKit shows the text view's own only after its own gestures). Also
+    /// what a hold on a text drawn until then shows as the finger lifts (`SelectableTextBox`): that hold was the
+    /// drawing's, not this view's.
+    func showHeldMenu(_ range: NSRange) {
         guard isFirstResponder, selectedRange == range, let selected = selectedTextRange else { return }
         let rect = firstRect(for: selected)
         let menu = heldMenu ?? {
@@ -376,7 +474,7 @@ final class SelectableTextView: UITextView {
                                                            sourcePoint: CGPoint(x: rect.midX, y: rect.minY)))
     }
 
-    /// The menu a held image's selection shows (`showHeldMenu`), made on first use.
+    /// The menu a held image's or a drawn text's selection shows (`showHeldMenu`), made on first use.
     private var heldMenu: UIEditMenuInteraction?
     /// The fingers on the text, followed without ever taking a gesture from UIKit's.
     private let touches = TouchWatch()
@@ -390,6 +488,17 @@ final class SelectableTextView: UITextView {
         } else {
             TextSelection.shared.ended(self)
         }
+    }
+
+    /// Takes the focus and selects the word at `point` (in this view's coordinates), as its own hold does: what a hold
+    /// on a text drawn until then does once this view takes its place (`SelectableTextBox`).
+    func selectWord(at point: CGPoint) {
+        guard becomeFirstResponder(), let position = closestPosition(to: point) else { return }
+        let word = tokenizer.rangeEnclosingPosition(position, with: .word, inDirection: .storage(.forward))
+            ?? tokenizer.rangeEnclosingPosition(position, with: .word, inDirection: .storage(.backward))
+        guard let word else { return }
+        selectedTextRange = word
+        selectionDidChange()
     }
 
     /// The text as measured for this width, its paragraphs where the measure put them.
