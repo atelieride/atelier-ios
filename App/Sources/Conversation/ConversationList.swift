@@ -191,6 +191,7 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         collectionView.onLayout = { [weak self] in self?.listDidLayout() }
         collectionView.onAdjustment = { [weak self] in self?.adjusting() }
         collectionView.onResize = { [weak self] old in self?.resized(from: old) }
+        collectionView.onWillGrow = { [weak self] in self?.holdForAPress() }
         // The tap still reaches what it landed on (a tool row unfolds, a link opens).
         tapOutside = UITapGestureRecognizer(target: self, action: #selector(tappedOutsideSelection))
         tapOutside.cancelsTouchesInView = false
@@ -919,6 +920,28 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         if tapLandedOn?.isDescendant(of: selected) == true { return }
         TextSelection.shared.clear()
     }
+
+    /// The list is about to grow taller. A hold on its text can be why: UIKit sends the keyboard away as the hold
+    /// begins, before it gives the text the focus (and before or after its notice that the keyboard goes), and setting
+    /// the taller height pulls a list at its bottom down with the keyboard. The selection begins now, so the list
+    /// already holds still as it grows.
+    private func holdForAPress() {
+        guard positioned, !selecting, TextSelection.shared.active == nil,
+              let pressed = Self.textPressedToSelect(in: collectionView) else { return }
+        TextSelection.shared.began(pressed)
+    }
+
+    /// The selectable text in `view` being pressed to select, if any.
+    private static func textPressedToSelect(in view: UIView) -> SelectableTextView? {
+        for subview in view.subviews {
+            if let text = subview as? SelectableTextView {
+                if text.isPressedToSelect { return text }
+            } else if let text = textPressedToSelect(in: subview) {
+                return text
+            }
+        }
+        return nil
+    }
 }
 
 extension ConversationListController: UIGestureRecognizerDelegate {
@@ -947,6 +970,9 @@ private final class ListView: UICollectionView {
     var onAdjustment: (() -> Void)?
     /// The height changed, with the one before: told before UIKit lays the list out at the new one.
     var onResize: ((CGFloat) -> Void)?
+    /// The height is about to grow: told first, before the room the offset needs is worked out and before UIKit,
+    /// setting the new height, pulls an offset left past the content's end back in.
+    var onWillGrow: (() -> Void)?
     /// The controller has placed the list at the bottom: until then it is hidden, and nothing scrolls it animated.
     var placed = false
     private var sizing = false
@@ -959,13 +985,19 @@ private final class ListView: UICollectionView {
     private var releasing = false
 
     override var frame: CGRect {
-        willSet { if newValue.height > frame.height { keepReachable(height: newValue.height) } }
+        willSet { if newValue.height > frame.height { heightWillGrow(to: newValue.height) } }
         didSet { if frame.height != oldValue.height { heightChanged(from: oldValue.height) } }
     }
 
     override var bounds: CGRect {
-        willSet { if newValue.height > bounds.height { keepReachable(height: newValue.height) } }
+        willSet { if newValue.height > bounds.height { heightWillGrow(to: newValue.height) } }
         didSet { if bounds.height != oldValue.height { heightChanged(from: oldValue.height) } }
+    }
+
+    /// Taller (the keyboard going): the controller hears of it first, then a held offset gets the room it needs.
+    private func heightWillGrow(to height: CGFloat) {
+        onWillGrow?()
+        keepReachable(height: height)
     }
 
     /// Shorter (the keyboard coming up), the list reaches further down by itself: the room shrinks to what it still

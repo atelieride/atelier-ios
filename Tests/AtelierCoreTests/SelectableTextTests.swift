@@ -2,6 +2,7 @@ import AtelierCore
 import SwiftUI
 import Testing
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 @testable import Atelier
 
 /// The text view a selectable text is drawn in. One test at a time: they share the app's selection and show windows.
@@ -406,6 +407,44 @@ struct SelectableTextTests {
             #expect(replies.bottom - list.contentOffset.y > 200, "back at its bottom (keyboard went: \(keyboardWent))")
             withExtendedLifetime(held) {}
         }
+    }
+
+    /// The selectable texts drawn in `view`, at any depth.
+    private func selectableTexts(in view: UIView) -> [SelectableTextView] {
+        view.subviews.flatMap { subview in
+            (subview as? SelectableTextView).map { [$0] } ?? selectableTexts(in: subview)
+        }
+    }
+
+    @Test("a hold on the list's text sends the keyboard away before the text takes the focus (UIKit hides it first, its notice before or after the list grows): the selection begins as the list grows taller, and the words pressed stay where they were")
+    func aHoldThatSendsTheKeyboardAwayHoldsTheList() async throws {
+        let selection = TextSelection.shared
+        selection.clear()
+        let replies = Replies()
+        let window = try window(height: 400, replies.controller)
+        defer { window.isHidden = true }
+        replies.show(30)
+        let list = replies.list
+        #expect(await replies.placed(), "not placed at its bottom: \(list.contentOffset.y), \(replies.bottom)")
+        // The newest reply's text, pressed to select: its own hold under way, the focus not taken yet.
+        let pressed = try #require(selectableTexts(in: list).max {
+            $0.convert($0.bounds, to: list).maxY < $1.convert($1.bounds, to: list).maxY
+        })
+        let hold = UILongPressGestureRecognizer()
+        pressed.addGestureRecognizer(hold)
+        defer { pressed.removeGestureRecognizer(hold) }
+        hold.state = .began
+        let offset = list.contentOffset.y
+
+        // The keyboard goes and the list grows taller, before the text takes the focus and before any notice of the
+        // keyboard's going (UIKit posts it before or after the list grows).
+        window.frame.size.height = 700
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(selection.active === pressed, "no selection began as the list grew")
+        #expect(abs(list.contentOffset.y - offset) < 0.5, "the words pressed moved as the keyboard went")
+        hold.state = .cancelled
+        selection.ended(pressed)
     }
 
     /// The red, green and blue at `point` of `image`, 0–255.

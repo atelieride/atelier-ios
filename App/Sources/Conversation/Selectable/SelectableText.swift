@@ -292,9 +292,10 @@ final class SelectableTextView: UITextView {
     }
 
     /// A plain tap on the text doesn't take the focus: the keyboard stays with the composer. Anything else does, and
-    /// taking it begins a selection: `TextSelection` hears of it before the focus moves, so the list around holds still
-    /// before the composer lets the keyboard go, and a selection taken over from another text view is never without
-    /// one. Refused the focus, the view that kept it keeps its selection.
+    /// taking it begins a selection: `TextSelection` hears of it before the focus moves, so a selection taken over from
+    /// another text view is never without one. (A hold sends the keyboard away earlier still, before UIKit gives the
+    /// text the focus: the list around begins the selection then, from `isPressedToSelect`.) Refused the focus, the
+    /// view that kept it keeps its selection.
     override func becomeFirstResponder() -> Bool {
         if isFirstResponder { return super.becomeFirstResponder() }
         guard Self.takesFocus(gesturesUnderWay: gesturesUnderWay) else { return false }
@@ -313,6 +314,13 @@ final class SelectableTextView: UITextView {
     /// at all takes it, so selecting never stops working; at worst a tap closes the keyboard.
     static func takesFocus(gesturesUnderWay gestures: [UIGestureRecognizer]) -> Bool {
         gestures.isEmpty || !gestures.allSatisfy { ($0 as? UITapGestureRecognizer)?.numberOfTapsRequired == 1 }
+    }
+
+    /// Pressed to select: a gesture of its own under way that takes the focus (a hold, a double tap), the focus not
+    /// taken yet.
+    var isPressedToSelect: Bool {
+        let gestures = gesturesUnderWay
+        return !isFirstResponder && !gestures.isEmpty && Self.takesFocus(gesturesUnderWay: gestures)
     }
 
     override func resignFirstResponder() -> Bool {
