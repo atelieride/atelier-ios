@@ -46,6 +46,11 @@ final class VoiceAudioHost {
     private var voiceProcessing = false
     /// The input refused voice processing during this capture: it runs without it, and later rebuilds don't ask again.
     private var voiceProcessingRefused = false
+    /// An engine with voice processing could not be built while the route was still changing: the microphone runs
+    /// without it for a moment, until `reask` asks for it again.
+    private var voiceProcessingWaiting = false
+    private var asks = VoiceProcessingAsks()
+    private var reask: Task<Void, Never>?
     private var built: Built?
     /// Counts the engines built: a configuration change is about the engine it was posted for, and one about an engine
     /// replaced since is ignored.
@@ -68,6 +73,10 @@ final class VoiceAudioHost {
         wantInput = true
         self.voiceProcessing = voiceProcessing
         voiceProcessingRefused = false
+        voiceProcessingWaiting = false
+        asks = VoiceProcessingAsks()
+        reask?.cancel()
+        reask = nil
         do {
             try apply()
         } catch {
@@ -77,8 +86,9 @@ final class VoiceAudioHost {
         return (Self.inputName, inputRate)
     }
 
-    /// Whether the microphone's audio goes through the echo canceller whenever it is open: asked for, and not refused.
-    var voiceProcessingOn: Bool { voiceProcessing && !voiceProcessingRefused }
+    /// Whether the microphone's audio goes through the echo canceller whenever it is open: asked for, not refused, and
+    /// not waiting to be asked for again.
+    var voiceProcessingOn: Bool { voiceProcessing && !voiceProcessingRefused && !voiceProcessingWaiting }
 
     /// The microphone the engine takes now and the input's sample rate; nil while it takes none.
     var currentInput: (device: String, rate: Double)? {
@@ -172,6 +182,8 @@ final class VoiceAudioHost {
         wantInput = false
         wantOutput = false
         feed = nil
+        reask?.cancel()
+        reask = nil
         teardown()
     }
 
@@ -187,13 +199,22 @@ final class VoiceAudioHost {
         try prepareSession?()
         do {
             try build(target)
+            if target.voiceProcessing { asks.built() }
         } catch {
             teardown()
-            // An input that refuses voice processing still listens: in half duplex.
+            // Without voice processing the microphone still listens, in half duplex: for good when the input refused
+            // it, for a moment when the route was still changing under the engine.
             guard target.voiceProcessing else { throw error }
             let why = String(describing: error)
-            voiceLog.error("voice processing refused, the microphone opens without it: \(why, privacy: .public)")
-            voiceProcessingRefused = true
+            switch asks.failed(refusedByInput: error is VoiceProcessingRefusal) {
+            case .refused:
+                voiceLog.error("voice processing refused, the microphone opens without it: \(why, privacy: .public)")
+                voiceProcessingRefused = true
+            case .askAgain(let pause):
+                voiceLog.error("voice processing not ready, asked again soon: \(why, privacy: .public)")
+                voiceProcessingWaiting = true
+                askAgain(after: pause)
+            }
             var plain = target
             plain.voiceProcessing = false
             do {
@@ -217,7 +238,11 @@ final class VoiceAudioHost {
         if target.input, let feed {
             let input = engine.inputNode
             if target.voiceProcessing {
-                try input.setVoiceProcessingEnabled(true)
+                do {
+                    try input.setVoiceProcessingEnabled(true)
+                } catch {
+                    throw VoiceProcessingRefusal(error: error)
+                }
                 // As little ducking of other audio playing meanwhile as the system allows.
                 input.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: false,
                                                                              duckingLevel: .min)
@@ -286,12 +311,15 @@ final class VoiceAudioHost {
     private func reconfigure(build: Int) {
         guard build == builds, let engine, let built else { return }
         let recently = changeRebuilt.map { ContinuousClock.now - $0 < .seconds(2) } ?? false
-        let askAgain = built.input && voiceProcessing && voiceProcessingRefused
-        let rebuild = (built.voiceProcessing || askAgain) && !recently
+        let askRefused = built.input && voiceProcessing && voiceProcessingRefused
+        let rebuild = (built.voiceProcessing || askRefused) && !recently
         voiceLog.info("audio route changed: the engine is \(rebuild ? "built again" : "restarted", privacy: .public)")
         if rebuild {
             changeRebuilt = ContinuousClock.now
-            if askAgain { voiceProcessingRefused = false }
+            if askRefused {
+                voiceProcessingRefused = false
+                asks = VoiceProcessingAsks()
+            }
             do {
                 teardown()
                 try apply()
@@ -313,5 +341,67 @@ final class VoiceAudioHost {
             teardown()
             lost?(built.input ? "the microphone stopped: \(error)" : "the audio output stopped: \(error)")
         }
+    }
+
+    /// Asks for voice processing again after `pause`, with an engine built afresh, once the route has had time to
+    /// settle. A mute or a call meanwhile leaves it to the engine that opens the microphone next.
+    private func askAgain(after pause: Duration) {
+        reask?.cancel()
+        reask = Task { [weak self] in
+            try? await Task.sleep(for: pause)
+            guard !Task.isCancelled else { return }
+            self?.reaskVoiceProcessing()
+        }
+    }
+
+    private func reaskVoiceProcessing() {
+        reask = nil
+        guard voiceProcessingWaiting else { return }
+        voiceProcessingWaiting = false
+        guard wantInput, engine != nil, !interrupted else { return }
+        voiceLog.info("voice processing asked for again")
+        do {
+            teardown()
+            try apply()
+        } catch {
+            teardown()
+            lost?("the microphone stopped: \(error)")
+        }
+    }
+}
+
+/// Enabling voice processing on the input threw: the input refuses it.
+struct VoiceProcessingRefusal: Error, CustomStringConvertible {
+    let error: any Error
+    var description: String { "voice processing refused: \(error.localizedDescription)" }
+}
+
+/// What becomes of voice processing for a capture when an engine that asked for it could not be built. An input that
+/// refuses it (enabling it throws) refuses it for the rest of the capture. Any other failure comes from the route still
+/// changing under the engine: right after a start the system reconfigures the audio once more, and an engine built
+/// meanwhile can find an input with no format yet. Then the capture goes on without it for a moment and asks again, a
+/// few times, before it does without.
+struct VoiceProcessingAsks {
+    enum Verdict: Equatable {
+        case askAgain(after: Duration)
+        case refused
+    }
+
+    /// How long the route is given to settle before voice processing is asked for again.
+    static let pause: Duration = .milliseconds(500)
+    /// How many times in a row it is asked for again.
+    static let times = 3
+
+    private var failures = 0
+
+    mutating func failed(refusedByInput: Bool) -> Verdict {
+        if refusedByInput { return .refused }
+        failures += 1
+        return failures > Self.times ? .refused : .askAgain(after: Self.pause)
+    }
+
+    /// An engine with voice processing was built: a later failure starts the count over.
+    mutating func built() {
+        failures = 0
     }
 }

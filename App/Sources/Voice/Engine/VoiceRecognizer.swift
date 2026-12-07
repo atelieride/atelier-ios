@@ -54,7 +54,7 @@ final class VoiceRecognizer {
     /// The microphone was closed by a call or Siri, not by the person: the interruption's end opens it again.
     private var mutedByInterruption = false
     /// The system's mute as this capture knows it: the state the app last set on it, or the person's gesture taken
-    /// since. A report that says the same changes nothing. nil until the first report or state set.
+    /// since; off as a capture starts (`systemMuteAtStart`). A report that says the same changes nothing.
     private var systemState: Bool?
     /// Until when a report against `systemState` is a late one, not the person's gesture. The system reports the app's
     /// own states back as changes, late, and with AirPods also as the microphone opens, still the mute the app is about
@@ -74,10 +74,10 @@ final class VoiceRecognizer {
         /// A drop asked while an utterance was being closed: the words heard up to then go once it is out.
         var dropThrough: CMTime?
         var muted = false
-        /// What `mic` said: the device, its rate, and whether the echo canceller runs.
-        var device = ""
-        var rate = 0.0
+        /// Whether the echo canceller runs, as the capture last found it.
         var voiceProcessing = false
+        /// What the computer is told of the microphone.
+        var mic: MicReport?
         init(endpoint: Endpoint) { self.endpoint = endpoint }
     }
 
@@ -474,18 +474,17 @@ final class VoiceRecognizer {
             capturing = true
             voice = started
             mutedByInterruption = false
-            started.device = device
-            started.rate = rate
-            started.voiceProcessing = source.voiceProcessing
-            systemState = nil
-            lateUntil = nil
             // Without the echo canceller, voice mode listens in half duplex.
-            let echoCancelled = source.voiceProcessing
+            started.voiceProcessing = source.voiceProcessing
+            let mic = MicReport(device: device, rate: rate, voiceProcessing: source.voiceProcessing)
+            started.mic = mic
+            systemState = Self.systemMuteAtStart
+            lateUntil = nil
             // The start cue plays as the microphone is announced: that waits for the microphone's sound, so a headset
             // still switching profile doesn't swallow the cue. A microphone that gives no audio at all is announced
             // anyway after a while.
             let number = feed.announceOnSound {
-                outlet.send(.mic(device: device, rate: rate, voiceProcessing: echoCancelled))
+                outlet.send(mic.announce())
                 outlet.send(.listening)
             }
             Task { [feed] in
@@ -747,14 +746,40 @@ final class VoiceRecognizer {
     /// the app's state while reports are late ones. A late one is answered by setting the app's state on the system
     /// again, so the system and its headset show what the app does.
     private func systemMuted(_ muted: Bool) async {
-        if muted == systemState { return }
-        if let known = systemState, let until = lateUntil, ContinuousClock.now <= until,
-           voice.map({ !$0.muted }) ?? false {
-            systemMute?.set(known)
+        let open = voice.map { !$0.muted } ?? false
+        switch Self.judge(muted, known: systemState, lateUntil: lateUntil, at: .now, open: open) {
+        case .known:
             return
+        case .late:
+            if let known = systemState { systemMute?.set(known) }
+        case .gesture:
+            systemState = muted
+            await mute(muted, by: .system)
         }
-        systemState = muted
-        await mute(muted, by: .system)
+    }
+
+    /// The system's mute as a capture knows it when it starts: off. A capture starts with the microphone open, and the
+    /// app's mute on the system is lifted whenever one ends, so the report the system makes as a capture starts
+    /// watching it, that its mute is off, says nothing new.
+    static let systemMuteAtStart: Bool? = false
+
+    /// What a report of the system's mute is to a capture.
+    enum SystemMuteReport: Equatable {
+        /// It says the state the capture already knows.
+        case known
+        /// It comes against the state the app set a moment ago, with the microphone open: the system catching up.
+        case late
+        /// The person's own gesture (an AirPods stem press).
+        case gesture
+    }
+
+    /// What a report that the system's mute is `muted` is, given the state the capture knows (`known`), until when
+    /// reports against it are late ones, and whether the microphone is open.
+    nonisolated static func judge(_ muted: Bool, known: Bool?, lateUntil: ContinuousClock.Instant?,
+                                  at now: ContinuousClock.Instant, open: Bool) -> SystemMuteReport {
+        if muted == known { return .known }
+        if known != nil, let lateUntil, now <= lateUntil, open { return .late }
+        return .gesture
     }
 
     /// Drops the words of the utterance in progress: what the recognizer heard up to now, and what it has yet to say
@@ -804,19 +829,17 @@ final class VoiceRecognizer {
     }
 
     /// The engine was built again and the echo canceller came or went with it (a headset that refuses it connected, or
-    /// gone): the computer is told with a new `mic`, naming the device in use now, and the capture's ears follow the
-    /// voice that plays now, as half duplex wants. A reply already playing is not heard from now on, and the words in
-    /// progress are dropped, as when one starts.
+    /// gone; the route still changing under an engine built right after a start): the computer is told with a new
+    /// `mic`, naming the device in use now (before the start's announcement, that one says it), and the capture's ears
+    /// follow the voice that plays now, as half duplex wants. A reply already playing is not heard from now on, and the
+    /// words in progress are dropped, as when one starts.
     private func voiceProcessingChanged() {
         guard capturing, let v = voice, let feed, let source else { return }
         let on = source.voiceProcessing
         guard on != v.voiceProcessing else { return }
         v.voiceProcessing = on
-        if let now = source.current {
-            v.device = now.device
-            v.rate = now.rate
-        }
-        outlet.send(.mic(device: v.device, rate: v.rate, voiceProcessing: on))
+        let now = source.current
+        if let event = v.mic?.changed(device: now?.device, rate: now?.rate, voiceProcessing: on) { outlet.send(event) }
         let deaf = !on && playback.voicePlaying
         feed.gate(deaf)
         if deaf, !v.muted { Task { await self.dropUtterance(v) } }
@@ -1053,5 +1076,44 @@ final class VoiceAppInputMute: VoiceSystemMute {
 
     func set(_ muted: Bool) {
         try? AVAudioApplication.shared.setInputMuted(muted)
+    }
+}
+
+/// What a capture tells the computer of its microphone in `mic`: the start announces it once it gives sound, and the
+/// echo canceller coming or going later announces it again. The system reconfigures the audio once more right after a
+/// start, and the engine built again then may differ from the one the start opened: a change before the announcement
+/// only changes what that announcement says, so the computer never hears a state already gone. The announcement goes
+/// out from an audio thread and changes come from the main actor, so the state is behind a lock.
+final class MicReport: @unchecked Sendable {
+    private let lock = NSLock()
+    private var device: String
+    private var rate: Double
+    private var voiceProcessing: Bool
+    private var announced = false
+
+    init(device: String, rate: Double, voiceProcessing: Bool) {
+        self.device = device
+        self.rate = rate
+        self.voiceProcessing = voiceProcessing
+    }
+
+    /// The start's announcement: the microphone as it is now.
+    func announce() -> SpeechEvent {
+        lock.withLock {
+            announced = true
+            return .mic(device: device, rate: rate, voiceProcessing: voiceProcessing)
+        }
+    }
+
+    /// The engine was built again: the `mic` to send now, once the start has announced the microphone and only when the
+    /// echo canceller came or went. `device` and `rate` are the ones in use now, nil when the source can't tell.
+    func changed(device: String?, rate: Double?, voiceProcessing: Bool) -> SpeechEvent? {
+        lock.withLock {
+            if let device { self.device = device }
+            if let rate { self.rate = rate }
+            guard voiceProcessing != self.voiceProcessing else { return nil }
+            self.voiceProcessing = voiceProcessing
+            return announced ? .mic(device: self.device, rate: self.rate, voiceProcessing: voiceProcessing) : nil
+        }
     }
 }

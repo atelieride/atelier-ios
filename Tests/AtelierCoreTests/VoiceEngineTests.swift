@@ -170,4 +170,55 @@ struct VoiceEngineTests {
         #expect(Set(list.map(\.id)).count == list.count)
         engine.shutDown()
     }
+
+    @Test("the microphone is announced as it is when that goes out, then again when the echo canceller comes or goes")
+    func micAnnouncedAsItIs() {
+        let mic = MicReport(device: "iPhone Microphone", rate: 48_000, voiceProcessing: true)
+        // The engine was built again before the microphone gave sound, without the echo canceller: nothing yet.
+        #expect(mic.changed(device: "iPhone Microphone", rate: 48_000, voiceProcessing: false) == nil)
+        #expect(mic.announce() == .mic(device: "iPhone Microphone", rate: 48_000, voiceProcessing: false))
+        // Once announced, the echo canceller coming back goes out at once, naming the device in use now.
+        #expect(mic.changed(device: "AirPods Pro", rate: 24_000, voiceProcessing: true)
+            == .mic(device: "AirPods Pro", rate: 24_000, voiceProcessing: true))
+        // An engine built again with the echo canceller as it was says nothing; a source that can't tell its device
+        // keeps the name it had.
+        #expect(mic.changed(device: nil, rate: nil, voiceProcessing: true) == nil)
+        #expect(mic.changed(device: nil, rate: nil, voiceProcessing: false)
+            == .mic(device: "AirPods Pro", rate: 24_000, voiceProcessing: false))
+    }
+
+    @Test("voice processing lost to a route still changing is asked for again, a few times; one refused is not")
+    func voiceProcessingAskedAgain() {
+        let again = VoiceProcessingAsks.Verdict.askAgain(after: .milliseconds(500))
+        var asks = VoiceProcessingAsks()
+        #expect(asks.failed(refusedByInput: false) == again)
+        #expect(asks.failed(refusedByInput: false) == again)
+        #expect(asks.failed(refusedByInput: false) == again)
+        #expect(asks.failed(refusedByInput: false) == .refused)
+        // An engine that ran with it starts the count over.
+        var built = VoiceProcessingAsks()
+        _ = built.failed(refusedByInput: false)
+        _ = built.failed(refusedByInput: false)
+        built.built()
+        #expect(built.failed(refusedByInput: false) == again)
+        #expect(built.failed(refusedByInput: false) == again)
+        #expect(built.failed(refusedByInput: false) == again)
+        var refused = VoiceProcessingAsks()
+        #expect(refused.failed(refusedByInput: true) == .refused)
+    }
+
+    @Test("a capture starts knowing the system's mute is off: the report saying so as it starts watching is no gesture")
+    @available(iOS 26, *)
+    func systemMuteAtStart() {
+        let start = VoiceRecognizer.systemMuteAtStart
+        #expect(VoiceRecognizer.judge(false, known: start, lateUntil: nil, at: .now, open: true) == .known)
+        #expect(VoiceRecognizer.judge(true, known: start, lateUntil: nil, at: .now, open: true) == .gesture)
+        // A report against the state the app just set is a late one while the microphone is open; with it closed, the
+        // person's gesture; once the moment has passed, a gesture too.
+        let soon = ContinuousClock.now + .seconds(1)
+        #expect(VoiceRecognizer.judge(true, known: false, lateUntil: soon, at: .now, open: true) == .late)
+        #expect(VoiceRecognizer.judge(false, known: true, lateUntil: soon, at: .now, open: false) == .gesture)
+        let gone = ContinuousClock.now - .seconds(1)
+        #expect(VoiceRecognizer.judge(true, known: false, lateUntil: gone, at: .now, open: true) == .gesture)
+    }
 }
