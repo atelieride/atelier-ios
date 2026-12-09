@@ -8,6 +8,11 @@ commit count of HEAD).
 Each change is a bullet, `**what**` first. A change whose computer side isn't in an Atelier release yet starts with
 `[Atelier > <the last release without it>]`: the app marks it until the computer runs a newer Atelier.
 
+## 313
+
+- **Ready for the App Store**: the app now also comes as "Atelier", the App Store app, with the plain icon and its own
+  pairing, beside the TestFlight app. Nothing else changes.
+
 ## 308
 
 - **Select text in the conversation**: press and hold a word to select it, then drag the handles to take more, across
