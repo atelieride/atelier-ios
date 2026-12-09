@@ -431,3 +431,9 @@ App Store profiles; `motion-perf.sh` needs them for the UI test runner's own App
   file screen) goes in a bottom pill (`safeAreaInset`), not the bar.
 - The computer allows 20 `changes` reads a minute per phone: automatic re-reads are spaced (`ChangesModel.follow`,
   3 s) and always read the last change; never re-read on every count change.
+- A new App Group needs an Apple Account in Xcode (Xcode › Settings › Accounts) or the developer portal: the App Store
+  Connect API has no App Groups, and `xcodebuild` with the team API key stops with "Authentication failed" when
+  automatic signing must make one (the Store build's `group.dev.useatelier.app`). App IDs, capabilities, profiles and
+  uploads work with the key.
+- A parent's `safeAreaInset(edge: .top)` doesn't move a `NavigationStack`'s bar down: the bar keeps to the window's
+  safe area, under the inset. Stack the view above the app instead, as `DemoBar` sits in a `VStack` over `RootView`.
