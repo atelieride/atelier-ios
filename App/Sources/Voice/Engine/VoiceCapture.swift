@@ -92,6 +92,14 @@ final class VoiceFeed: @unchecked Sendable {
 
     /// `keeping`: the audio given is kept for `retarget`. The audio starts afresh: the converter lets go of what it
     /// still holds from before the last close (the end of a muted word, of the capture before).
+    /// The system's media services restarted: the converter from before is dead, and the next buffer makes a new one.
+    func renew() {
+        lock.withLock {
+            converter = nil
+            converterFormat = nil
+        }
+    }
+
     func open(keeping: Bool = false) {
         lock.withLock {
             isOpen = true

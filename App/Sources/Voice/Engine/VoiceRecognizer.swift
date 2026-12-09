@@ -663,8 +663,9 @@ final class VoiceRecognizer {
         }
         guard capturing, voice === v, let feed, let source else { return outlet.send(.muted(on, by: who)) }
         // While a call or Siri has the audio the microphone can't open: the system keeps it closed, and the
-        // interruption's end opens it.
-        if !on, v.muted, host.interrupted {
+        // interruption's end opens it. An interruption may end with no word: the person's unmute takes the audio back
+        // when it can.
+        if !on, v.muted, host.interrupted, !(who == .app && (try? host.endInterruption()) != nil) {
             mutedByInterruption = true
             return outlet.send(.muted(true, by: .system))
         }
@@ -712,7 +713,14 @@ final class VoiceRecognizer {
     /// The call or Siri gave the audio back. With `resume` a microphone the interruption closed opens again; without,
     /// it stays closed until the person unmutes. The engine comes back either way for what plays.
     func interruptionEnded(resume: Bool) async {
-        host.endInterruption()
+        do {
+            try host.endInterruption()
+        } catch {
+            // Still another app's: the person's unmute, or the app back in front, tries again.
+            let why = String(describing: error)
+            voiceLog.error("the audio is not back after an interruption: \(why, privacy: .public)")
+            return
+        }
         if resume, mutedByInterruption, capturing, let v = voice, v.muted {
             mutedByInterruption = false
             await mute(false, by: .system)

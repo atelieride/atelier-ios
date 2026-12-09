@@ -6,6 +6,7 @@ import AVFAudio
 import Foundation
 import Observation
 import Speech
+import UIKit
 
 /// The real `SpeechEngine`. Recognition commands (`prepare`, `start`, `context`, `stop`, `cancel`, `mute`, `unmute`)
 /// are handled one at a time, in order, as the computer's speech helper handles them: each may wait for words to
@@ -31,6 +32,9 @@ final class VoiceEngine: SpeechEngine {
     private enum Job {
         case command(SpeechCommand)
         case suspend
+        /// A call or Siri took the audio (`began`) or gave it back: in line with the commands, so the end never
+        /// overtakes a beginning still closing the microphone.
+        case interruption(began: Bool, resume: Bool)
     }
 
     @ObservationIgnored private let outlet: SpeechOutlet
@@ -43,6 +47,12 @@ final class VoiceEngine: SpeechEngine {
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
     @ObservationIgnored private var sessionActive = false
     @ObservationIgnored private var over = false
+    /// Everything is closed: the microphone, the engine, the audio session (unless another voice holds it).
+    @ObservationIgnored private(set) var down = false
+    /// How long an ending voice waits for a cue that plays (the computer's stop cue) to be heard.
+    static let cueTail: Duration = .milliseconds(700)
+    /// The engines holding the audio session active: a voice can start while the one before still plays its stop cue.
+    static var holders = SessionHolders()
 
     /// `source`: where a capture's audio comes from, the microphone unless a test gives a file
     /// (`VoiceFileSource.maker`). `usesMicrophone`: captures need the microphone's permission and follow the system's
@@ -93,8 +103,9 @@ final class VoiceEngine: SpeechEngine {
         jobs.yield(.suspend)
     }
 
-    /// Voice mode is over on this phone: the commands still queued are dropped, the voice stops, the microphone and
-    /// the engine close, and the audio session goes, letting other apps' audio back.
+    /// Voice mode is over on this phone: the commands still queued are dropped and the voice stops; once a cue that
+    /// plays has been heard (at most `cueTail`), the microphone and the engine close, and the audio session goes,
+    /// letting other apps' audio back (`down`).
     func shutDown() {
         guard !over else { return }
         over = true
@@ -103,12 +114,19 @@ final class VoiceEngine: SpeechEngine {
         loop = nil
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
         observers = []
-        playback.stop()
-        recognizer.shutDown()
         level = nil
-        if sessionActive {
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-            sessionActive = false
+        // The reply stops at once; a cue that plays is heard to its end first, with what the microphone hears
+        // meanwhile going nowhere.
+        Task { [self] in
+            await playback.finish(within: Self.cueTail)
+            recognizer.shutDown()
+            if sessionActive {
+                sessionActive = false
+                if Self.holders.letGo() {
+                    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+                }
+            }
+            down = true
         }
     }
 
@@ -117,6 +135,8 @@ final class VoiceEngine: SpeechEngine {
         switch job {
         case .command(let command): await recognizer.handle(command)
         case .suspend: await recognizer.suspend()
+        case .interruption(let began, let resume):
+            if began { await recognizer.interruptionBegan() } else { await recognizer.interruptionEnded(resume: resume) }
         }
         floorChanged()
     }
@@ -132,6 +152,14 @@ final class VoiceEngine: SpeechEngine {
         try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetoothHFP, .defaultToSpeaker])
         try session.setActive(true)
         sessionActive = true
+        Self.holders.took()
+    }
+
+    /// The system took the audio session from this engine (a call, its media services restarting).
+    private func sessionTaken() {
+        guard sessionActive else { return }
+        sessionActive = false
+        _ = Self.holders.letGo()
     }
 
     private func observe() {
@@ -151,6 +179,17 @@ final class VoiceEngine: SpeechEngine {
                                             queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.mediaServicesReset() }
         })
+        // An interruption need not end with a word (another app's audio that stopped): back in front, the app takes
+        // the audio back if it can.
+        observers.append(center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil,
+                                            queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.backInFront() }
+        })
+    }
+
+    private func backInFront() {
+        guard !over, host.interrupted else { return }
+        jobs.yield(.interruption(began: false, resume: false))
     }
 
     /// A call or Siri took the audio (`began`), or gave it back: the voice stops and the microphone closes as the
@@ -158,22 +197,20 @@ final class VoiceEngine: SpeechEngine {
     private func interruption(began: Bool, resume: Bool) {
         guard !over else { return }
         if began {
-            sessionActive = false
+            sessionTaken()
             host.interrupt()
             playback.stop()
-            Task { await recognizer.interruptionBegan() }
-        } else {
-            Task { await recognizer.interruptionEnded(resume: resume) }
         }
+        jobs.yield(.interruption(began: began, resume: resume))
     }
 
     /// The system's media services restarted: every audio object from before is dead, so the session is set up again
     /// and the engine built anew for what is wanted; a microphone that can't come back is lost.
     private func mediaServicesReset() {
         guard !over else { return }
-        sessionActive = false
+        sessionTaken()
         do {
-            try host.rebuild()
+            try host.mediaReset()
         } catch {
             host.lost?("the audio system restarted and the microphone did not come back: \(error)")
         }
@@ -198,6 +235,20 @@ final class VoiceEngine: SpeechEngine {
 
     private func floorChanged() {
         if floor == nil, level != nil { level = nil }
+    }
+}
+
+/// How many engines hold the audio session active. Only the last to let go makes it inactive, which gives other apps'
+/// audio back: one ending while the next voice starts must not take the session from it.
+struct SessionHolders: Equatable {
+    private(set) var count = 0
+
+    mutating func took() { count += 1 }
+
+    /// One let go: true when none holds it any more.
+    mutating func letGo() -> Bool {
+        count = max(0, count - 1)
+        return count == 0
     }
 }
 

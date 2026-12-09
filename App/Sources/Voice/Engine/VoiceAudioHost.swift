@@ -24,9 +24,11 @@ final class VoiceAudioHost {
     nonisolated static let playRate = 48_000.0
     static let playFormat = AVAudioFormat(standardFormatWithSampleRate: playRate, channels: 1)!
 
-    let player = AVAudioPlayerNode()
+    private(set) var player = AVAudioPlayerNode()
     /// The cues' node, next to the voice's: a cue plays at once over a reply, and the echo canceller hears it too.
-    let cuePlayer = AVAudioPlayerNode()
+    private(set) var cuePlayer = AVAudioPlayerNode()
+    /// Called when the nodes were made again (`mediaReset`), before the engine is built with them.
+    var nodesRenewed: (@MainActor () -> Void)?
     /// Called when the engine could not be recovered.
     var lost: (@MainActor (String) -> Void)?
     /// Called each time an engine with the player nodes has started, so playback can resume on it.
@@ -38,7 +40,7 @@ final class VoiceAudioHost {
     /// A call or Siri has the audio: nothing is built until it gives it back.
     private(set) var interrupted = false
 
-    private var engine: AVAudioEngine?
+    private(set) var engine: AVAudioEngine?
     private var observer: (any NSObjectProtocol)?
     private var feed: VoiceFeed?
     private var wantInput = false
@@ -51,12 +53,14 @@ final class VoiceAudioHost {
     private var voiceProcessingWaiting = false
     private var asks = VoiceProcessingAsks()
     private var reask: Task<Void, Never>?
+    /// The engine built again once the route has had time to settle, after a change too soon after the last rebuild.
+    private var laterRebuild: Task<Void, Never>?
     private var built: Built?
     /// Counts the engines built: a configuration change is about the engine it was posted for, and one about an engine
     /// replaced since is ignored.
     private var builds = 0
     /// When a configuration change last rebuilt the engine: a new engine can move the route once more (a headset
-    /// changing profile as its microphone opens), and that change restarts the engine instead of rebuilding it again.
+    /// changing profile as its microphone opens), and that change builds it again only once the route has settled.
     private var changeRebuilt: ContinuousClock.Instant?
     private var inputRate = 0.0
 
@@ -166,12 +170,27 @@ final class VoiceAudioHost {
         teardown()
     }
 
-    func endInterruption() {
+    /// The audio session is this app's again, or this throws and the interruption goes on (another app's audio still
+    /// has it, or the system won't give it back yet).
+    func endInterruption() throws {
+        try prepareSession?()
         interrupted = false
     }
 
-    /// Builds again what is wanted, from nothing: after an interruption, or once the system's media services were reset
-    /// (every audio object from before is dead then).
+    /// The system's media services restarted: every audio object from before is dead, the player nodes and the
+    /// converters included, and an interruption under way ended with them. They are made again, then the engine is
+    /// built from nothing.
+    func mediaReset() throws {
+        teardown()
+        interrupted = false
+        player = AVAudioPlayerNode()
+        cuePlayer = AVAudioPlayerNode()
+        feed?.renew()
+        nodesRenewed?()
+        try apply()
+    }
+
+    /// Builds again what is wanted, from nothing: after an interruption.
     func rebuild() throws {
         teardown()
         try apply()
@@ -184,6 +203,8 @@ final class VoiceAudioHost {
         feed = nil
         reask?.cancel()
         reask = nil
+        laterRebuild?.cancel()
+        laterRebuild = nil
         teardown()
     }
 
@@ -304,15 +325,21 @@ final class VoiceAudioHost {
 
     /// The route changed under the engine (a headset connected or gone, AirPods switching profile and rate as their
     /// microphone opens) and the engine stopped. With voice processing on, input and output are one unit set up when
-    /// the engine is made, so the engine is built again on the new route, the way a start builds it (at most once in
-    /// 2 s); so is one whose input refused voice processing, which asks for it again (the device that refused it may be
-    /// gone). Otherwise the tap is installed again with the new format (the feed makes a new converter) and the engine
+    /// the engine is made, so the engine is built again on the new route, the way a start builds it (a change within
+    /// 2 s of the last rebuild waits for the route to settle first); so is one whose input refused voice processing,
+    /// which asks for it again (the device that refused it may be gone). Otherwise the tap is installed again with the new format (the feed makes a new converter) and the engine
     /// restarted. A change about an engine already replaced (by a mute, an unmute) is not about this one.
     private func reconfigure(build: Int) {
         guard build == builds, let engine, let built else { return }
-        let recently = changeRebuilt.map { ContinuousClock.now - $0 < .seconds(2) } ?? false
         let askRefused = built.input && voiceProcessing && voiceProcessingRefused
-        let rebuild = (built.voiceProcessing || askRefused) && !recently
+        let verdict = RouteChange.verdict(rebuilds: built.voiceProcessing || askRefused,
+                                          sinceRebuild: changeRebuilt.map { ContinuousClock.now - $0 })
+        if case .rebuildAfter(let wait) = verdict {
+            voiceLog.info("audio route changed again: the engine is built again once it settles")
+            rebuildLater(after: wait)
+            return
+        }
+        let rebuild = verdict == .rebuild
         voiceLog.info("audio route changed: the engine is \(rebuild ? "built again" : "restarted", privacy: .public)")
         if rebuild {
             changeRebuilt = ContinuousClock.now
@@ -343,6 +370,31 @@ final class VoiceAudioHost {
         }
     }
 
+    /// Builds the engine again after `wait`, for the route as it is then: one change after another (a headset switching
+    /// profile as the new engine opens its microphone) builds once every `RouteChange.spacing`.
+    private func rebuildLater(after wait: Duration) {
+        guard laterRebuild == nil else { return }
+        laterRebuild = Task { [weak self] in
+            try? await Task.sleep(for: wait)
+            guard !Task.isCancelled else { return }
+            self?.rebuildNow()
+        }
+    }
+
+    private func rebuildNow() {
+        laterRebuild = nil
+        guard let built, engine != nil, !interrupted else { return }
+        voiceLog.info("the engine is built again on the settled route")
+        changeRebuilt = ContinuousClock.now
+        do {
+            teardown()
+            try apply()
+        } catch {
+            teardown()
+            lost?(built.input ? "the microphone stopped: \(error)" : "the audio output stopped: \(error)")
+        }
+    }
+
     /// Asks for voice processing again after `pause`, with an engine built afresh, once the route has had time to
     /// settle. A mute or a call meanwhile leaves it to the engine that opens the microphone next.
     private func askAgain(after pause: Duration) {
@@ -367,6 +419,25 @@ final class VoiceAudioHost {
             teardown()
             lost?("the microphone stopped: \(error)")
         }
+    }
+}
+
+/// What a change of the audio route does to the engine. With voice processing on, input and output are one unit set
+/// up when the engine is made: such an engine is built again, never restarted in place (a restart can find an input
+/// with no format yet, right after the change). A change soon after the last rebuild waits for the route to settle.
+enum RouteChange {
+    enum Verdict: Equatable {
+        case rebuild
+        case rebuildAfter(Duration)
+        case restart
+    }
+
+    static let spacing: Duration = .seconds(2)
+
+    static func verdict(rebuilds: Bool, sinceRebuild: Duration?) -> Verdict {
+        guard rebuilds else { return .restart }
+        guard let since = sinceRebuild, since < spacing else { return .rebuild }
+        return .rebuildAfter(spacing - since)
     }
 }
 

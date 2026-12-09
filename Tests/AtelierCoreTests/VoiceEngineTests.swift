@@ -2,14 +2,16 @@ import AVFAudio
 import Foundation
 import Speech
 import Testing
+import UIKit
 @testable import Atelier
 @testable import AtelierCore
 
-/// The phone's real speech engine, in the parts that need no microphone and no speakers: when the microphone is
-/// announced, what reaches the analyzer and the end of utterance, how the computer's PCM and voices are read, and the
-/// order its commands are answered in before anything listens. Nothing here opens the microphone or plays a sound.
+/// The phone's real speech engine, in the parts that need no microphone: when the microphone is announced, what
+/// reaches the analyzer and the end of utterance, how the computer's PCM and voices are read, the order its commands
+/// are answered in before anything listens, and what the engine does when the system takes the audio or changes its
+/// route. Nothing here opens the microphone; what plays is silence.
 @MainActor
-@Suite("The phone's speech engine, without its audio")
+@Suite("The phone's speech engine, without its microphone")
 struct VoiceEngineTests {
     /// What a feed's callbacks said, in order, from whatever thread.
     final class Log: @unchecked Sendable {
@@ -169,6 +171,7 @@ struct VoiceEngineTests {
         }
         #expect(Set(list.map(\.id)).count == list.count)
         engine.shutDown()
+        #expect(await eventually { engine.down })
     }
 
     @Test("the microphone is announced as it is when that goes out, then again when the echo canceller comes or goes")
@@ -205,6 +208,209 @@ struct VoiceEngineTests {
         #expect(built.failed(refusedByInput: false) == again)
         var refused = VoiceProcessingAsks()
         #expect(refused.failed(refusedByInput: true) == .refused)
+    }
+
+    @Test("a chunk that comes while the system has stopped the engine waits for it, and plays once it runs again")
+    @available(iOS 26, *)
+    func waitsForTheEngine() async throws {
+        let (playback, host, events) = try Self.playback()
+        defer { host.shutdown() }
+        // As in voice mode, the engine stays up between replies.
+        playback.keepOutput = true
+        // A tenth of a second of silence at 24 kHz.
+        let silence = Data(count: 4800)
+        playback.handle(.play(id: "a", pcm: silence, rate: 24_000, cue: false), locale: nil)
+        playback.handle(.playEnd(id: "a"), locale: nil)
+        #expect(await eventually { events.all.contains(.played(id: "a")) })
+        playback.handle(.stopPlayback, locale: nil)
+        let engine = try #require(host.engine)
+        #expect(engine.isRunning)
+        // The route changes rate: the system stops the engine, and says so only after.
+        engine.stop()
+        playback.handle(.play(id: "b", pcm: silence, rate: 24_000, cue: false), locale: nil)
+        playback.handle(.playEnd(id: "b"), locale: nil)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(!events.all.contains(.played(id: "b")), "nothing plays on a stopped engine")
+        #expect(host.engine === engine, "the engine stopped is the one that starts again")
+        try engine.start()
+        host.outputStarted?()
+        #expect(await eventually { events.all.contains(.played(id: "b")) })
+    }
+
+    /// A playback on an engine of its own, with what it reports. Nothing here asks for the microphone: the host builds an
+    /// output-only engine, on the app's default audio session. iOS lets only an app in front start its audio: one sent
+    /// to the background during the run (another app opened on the iPhone) fails here, saying so.
+    @available(iOS 26, *)
+    static func playback() throws -> (VoicePlayback, VoiceAudioHost, Events) {
+        try #require(UIApplication.shared.applicationState != .background,
+                     "the test app is in the background: keep it in front on the iPhone for the whole run")
+        let host = VoiceAudioHost()
+        let outlet = SpeechOutlet()
+        let playback = VoicePlayback(host: host, outlet: outlet, levels: VoiceLevels())
+        let events = Events()
+        outlet.deliver = { events.all.append($0) }
+        return (playback, host, events)
+    }
+
+    /// `seconds` of silence as the computer sends it: 16-bit PCM at 24 kHz.
+    static func silence(seconds: Double) -> Data { Data(count: Int(seconds * 24_000) * 2) }
+
+    @Test("voice mode ending stops a reply at once and lets a cue that plays be heard to its end")
+    @available(iOS 26, *)
+    func endingHearsTheCue() async throws {
+        let (playback, host, events) = try Self.playback()
+        defer { host.shutdown() }
+        playback.handle(.play(id: "r1", pcm: Self.silence(seconds: 3), rate: 24_000, cue: false), locale: nil)
+        playback.handle(.play(id: "cue-stop", pcm: Self.silence(seconds: 0.4), rate: 24_000, cue: true), locale: nil)
+        playback.handle(.playEnd(id: "cue-stop"), locale: nil)
+        #expect(await eventually { events.all.contains(.playing(id: "cue-stop")) })
+        let ending = ContinuousClock.now
+        let finished = Task { await playback.finish(within: .seconds(2)) }
+        #expect(await eventually { events.all.contains(.played(id: "r1")) })
+        #expect(!events.all.contains(.played(id: "cue-stop")), "the reply stops at once, the cue goes on")
+        await finished.value
+        let took = ContinuousClock.now - ending
+        #expect(took >= .milliseconds(200) && took < .seconds(2), "\(took)")
+        #expect(events.all.filter { $0 == .played(id: "cue-stop") }.count == 1)
+        // With nothing playing, it ends at once.
+        let quiet = ContinuousClock.now
+        await playback.finish(within: .seconds(2))
+        #expect(ContinuousClock.now - quiet < .milliseconds(100))
+    }
+
+    @Test("an engine that ends lets the audio session go only when no other voice holds it")
+    func sessionHolders() {
+        var holders = SessionHolders()
+        holders.took()
+        holders.took()
+        let first = holders.letGo()
+        let last = holders.letGo()
+        let extra = holders.letGo()
+        #expect(!first, "the next voice still holds it")
+        #expect(last)
+        #expect(extra, "one never taken lets nothing be held")
+    }
+
+    @Test("a reply this phone cut is not played again when the computer goes on sending it: one playing, one played")
+    @available(iOS 26, *)
+    func cutReplyStaysCut() async throws {
+        let (playback, host, events) = try Self.playback()
+        defer { host.shutdown() }
+        playback.handle(.play(id: "r1", pcm: Self.silence(seconds: 1), rate: 24_000, cue: false), locale: nil)
+        #expect(await eventually { events.all.contains(.playing(id: "r1")) })
+        // A call takes the audio: the phone silences everything on its own.
+        playback.stop()
+        playback.handle(.play(id: "r1", pcm: Self.silence(seconds: 0.2), rate: 24_000, cue: false), locale: nil)
+        playback.handle(.playEnd(id: "r1"), locale: nil)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(events.all.filter { $0 == .playing(id: "r1") }.count == 1)
+        #expect(events.all.filter { $0 == .played(id: "r1") }.count == 1)
+        // A cue keeps its name from one time to the next: a new one plays.
+        playback.handle(.play(id: "cue-unmute", pcm: Self.silence(seconds: 0.1), rate: 24_000, cue: true), locale: nil)
+        playback.handle(.playEnd(id: "cue-unmute"), locale: nil)
+        #expect(await eventually { events.all.contains(.played(id: "cue-unmute")) })
+        playback.stop()
+        playback.handle(.play(id: "cue-unmute", pcm: Self.silence(seconds: 0.1), rate: 24_000, cue: true), locale: nil)
+        playback.handle(.playEnd(id: "cue-unmute"), locale: nil)
+        #expect(await eventually { events.all.filter { $0 == .played(id: "cue-unmute") }.count == 2 })
+    }
+
+    @Test("a reply's audio is played whole: what the rate converter holds at its end goes out with it")
+    @available(iOS 26, *)
+    func convertedWhole() async throws {
+        let (playback, host, events) = try Self.playback()
+        defer { host.shutdown() }
+        let frames = Frames()
+        playback.scheduled = { id, n in frames.by[id, default: 0] += Int(n) }
+        // A tenth of a second at 24 kHz, played at 48 kHz: 4800 frames.
+        playback.handle(.play(id: "r1", pcm: Self.silence(seconds: 0.1), rate: 24_000, cue: false), locale: nil)
+        playback.handle(.playEnd(id: "r1"), locale: nil)
+        #expect(await eventually { events.all.contains(.played(id: "r1")) })
+        #expect(abs((frames.by["r1"] ?? 0) - 4800) <= 4, "\(frames.by)")
+    }
+
+    final class Frames {
+        var by: [String: Int] = [:]
+    }
+
+    @Test("a buffer the system voice hands over is copied: the synthesizer may write into its own again")
+    func handoffCopies() throws {
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 22_050, channels: 1))
+        let given = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4))
+        given.frameLength = 4
+        for i in 0..<4 { given.floatChannelData![0][i] = Float(i) / 4 }
+        let handed = try #require(VoiceHandoff(copying: given))
+        given.floatChannelData![0][1] = 1
+        #expect(handed.buffer !== given)
+        #expect((0..<4).map { handed.buffer.floatChannelData![0][$0] } == [0, 0.25, 0.5, 0.75])
+    }
+
+    @Test("a system voice that stops rendering ends its reply there; the voices are listed once")
+    @available(iOS 26, *)
+    func sayHasALimit() async throws {
+        let (playback, host, events) = try Self.playback()
+        defer { host.shutdown() }
+        var listed = 0
+        playback.listVoices = {
+            listed += 1
+            return []
+        }
+        // Shorter than the synthesizer takes to give its first buffer: each say stalls at once, before a sound.
+        playback.sayStall = .milliseconds(1)
+        let long = String(repeating: "Questa frase è lunga e dura parecchi secondi. ", count: 6)
+        playback.handle(.say(id: "s1", text: long, voice: ""), locale: "it-IT")
+        #expect(await eventually(timeout: .seconds(2)) { events.all.contains(.played(id: "s1")) })
+        playback.handle(.say(id: "s2", text: long, voice: ""), locale: "it-IT")
+        #expect(await eventually(timeout: .seconds(2)) { events.all.contains(.played(id: "s2")) })
+        #expect(listed == 1)
+    }
+
+    @Test("after the system's media services restart, the nodes are new ones, an interruption is over, and audio plays")
+    @available(iOS 26, *)
+    func mediaServicesRestart() async throws {
+        let (playback, host, events) = try Self.playback()
+        defer { host.shutdown() }
+        let player = host.player
+        let cues = host.cuePlayer
+        host.interrupt()
+        try host.mediaReset()
+        #expect(host.player !== player && host.cuePlayer !== cues)
+        #expect(!host.interrupted)
+        playback.handle(.play(id: "r1", pcm: Self.silence(seconds: 0.1), rate: 24_000, cue: false), locale: nil)
+        playback.handle(.playEnd(id: "r1"), locale: nil)
+        playback.handle(.play(id: "cue", pcm: Self.silence(seconds: 0.1), rate: 24_000, cue: true), locale: nil)
+        playback.handle(.playEnd(id: "cue"), locale: nil)
+        #expect(await eventually { events.all.contains(.played(id: "r1")) && events.all.contains(.played(id: "cue")) })
+    }
+
+    @Test("an interruption ends only once the audio session is this app's again; until then it goes on")
+    @available(iOS 26, *)
+    func interruptionEndsWithTheSession() throws {
+        let host = VoiceAudioHost()
+        var activations = 0
+        var refused = true
+        host.prepareSession = {
+            activations += 1
+            if refused { throw VoiceCaptureError(description: "the session could not be activated") }
+        }
+        host.interrupt()
+        #expect(throws: VoiceCaptureError.self) { try host.endInterruption() }
+        #expect(host.interrupted, "another app's audio still has it")
+        refused = false
+        try host.endInterruption()
+        #expect(!host.interrupted)
+        #expect(activations == 2)
+    }
+
+    @Test("a route change builds a voice-processing engine again, never restarts it in place: soon after the last, later")
+    @available(iOS 26, *)
+    func routeChanges() {
+        #expect(RouteChange.verdict(rebuilds: true, sinceRebuild: nil) == .rebuild)
+        #expect(RouteChange.verdict(rebuilds: true, sinceRebuild: .seconds(3)) == .rebuild)
+        #expect(RouteChange.verdict(rebuilds: true, sinceRebuild: .milliseconds(500))
+            == .rebuildAfter(.milliseconds(1500)))
+        #expect(RouteChange.verdict(rebuilds: false, sinceRebuild: nil) == .restart)
+        #expect(RouteChange.verdict(rebuilds: false, sinceRebuild: .milliseconds(500)) == .restart)
     }
 
     @Test("a capture starts knowing the system's mute is off: the report saying so as it starts watching is no gesture")

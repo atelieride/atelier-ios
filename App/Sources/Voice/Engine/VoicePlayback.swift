@@ -44,9 +44,21 @@ final class VoicePlaybackMeter: @unchecked Sendable {
     }
 }
 
-/// A buffer from another thread, handed to the main actor.
-private struct VoiceHandoff: @unchecked Sendable {
+/// A buffer from another thread, handed to the main actor: a copy, since the thread that gave it may reuse it.
+struct VoiceHandoff: @unchecked Sendable {
     let buffer: AVAudioPCMBuffer
+
+    init?(copying given: AVAudioPCMBuffer) {
+        guard let copy = AVAudioPCMBuffer(pcmFormat: given.format, frameCapacity: given.frameLength) else { return nil }
+        copy.frameLength = given.frameLength
+        let source = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: given.audioBufferList))
+        let target = UnsafeMutableAudioBufferListPointer(copy.mutableAudioBufferList)
+        for (from, to) in zip(source, target) {
+            guard let data = from.mData, let into = to.mData else { continue }
+            memcpy(into, data, Int(min(from.mDataByteSize, to.mDataByteSize)))
+        }
+        buffer = copy
+    }
 }
 
 @available(iOS 26, *)
@@ -59,6 +71,8 @@ final class VoicePlayback {
         var ended = false
         /// Chunks scheduled and not yet heard.
         var outstanding = 0
+        /// What the lane's converters still held of it once it ended has been put on the node.
+        var drained = false
     }
 
     /// A chunk scheduled on a node, kept until it has been heard: an engine rebuilt under it (a mute, a route change)
@@ -77,7 +91,8 @@ final class VoicePlayback {
     @MainActor
     private final class Lane {
         let kind: LaneKind
-        let node: AVAudioPlayerNode
+        /// The host's node for this lane, new after the system's media services restarted.
+        var node: AVAudioPlayerNode
         var streams: [Stream] = []
         var pending: [Chunk] = []
         /// Chunks that came for a stream still waiting for the ones before it, at their own format (converted when they
@@ -108,6 +123,21 @@ final class VoicePlayback {
     /// The odd byte a chunk ended on, kept for the next chunk of the same id (a sample is two bytes).
     private var carry: [String: UInt8] = [:]
     private var synths: [String: AVSpeechSynthesizer] = [:]
+    /// Buffers each `say` under way has given so far: its watchdog ends one that gives none for `sayStall`.
+    private var saying: [String: Int] = [:]
+    /// Where each `say` under way hands its buffers over, finished when the say ends.
+    private var sinks: [String: AsyncStream<VoiceHandoff?>.Continuation] = [:]
+    /// Replies this phone silenced on its own (a call, the connection dropped) while the computer was still sending
+    /// them: what comes after for them is not played, and their `played` went out once.
+    private var cut: Set<String> = []
+    /// The system's voices as `pick` weighs them, read once: listing them takes tens of milliseconds.
+    private var candidates: [Candidate]?
+    /// A `say` whose next buffer doesn't come within this ends with what it gave: the replies after it go on.
+    var sayStall: Duration = .seconds(10)
+    /// Lists the system's voices (tests count the calls).
+    var listVoices: () -> [Candidate] = VoicePlayback.systemCandidates
+    /// Told the frames of each chunk put on a node, by stream (tests add up a reply's audio).
+    var scheduled: ((String, AVAudioFrameCount) -> Void)?
     private var tapped = false
     private var voiceBusy = false
     /// Voice mode keeps the engine up between replies: the microphone's echo canceller needs it running.
@@ -125,12 +155,22 @@ final class VoicePlayback {
         voice = Lane(.voice, node: host.player)
         cues = Lane(.cue, node: host.cuePlayer)
         host.outputStarted = { [weak self] in self?.engineStarted() }
+        host.nodesRenewed = { [weak self] in self?.nodesRenewed() }
     }
 
     /// Nothing is queued or playing.
     var isIdle: Bool { voice.streams.isEmpty && cues.streams.isEmpty }
     /// A reply is playing (cues aside): what a capture without the echo canceller must not hear.
     var voicePlaying: Bool { !voice.streams.isEmpty }
+
+    /// Voice mode ends: the reply stops at once, a cue that plays (the computer's stop cue) is heard to its end, for at
+    /// most `limit`, then everything stops.
+    func finish(within limit: Duration) async {
+        silence(voice)
+        let deadline = ContinuousClock.now + limit
+        while !cues.streams.isEmpty, ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(20)) }
+        stop()
+    }
 
     /// `locale`: the language voice mode was prepared for, whose voice a `say` with no voice of its own speaks in.
     func handle(_ command: SpeechCommand, locale: String?) {
@@ -171,9 +211,17 @@ final class VoicePlayback {
 
     /// The voice a `say` speaks with: the one named, when this phone has it; for a language (`it-IT`), that
     /// language's best voice; empty or unknown, the best voice of the language voice mode was prepared for.
-    static func voice(named name: String, prepared: String?) -> AVSpeechSynthesisVoice? {
+    static func voice(named name: String, prepared: String?, among all: [Candidate]) -> AVSpeechSynthesisVoice? {
         if !name.isEmpty, let named = AVSpeechSynthesisVoice(identifier: name) { return named }
-        let all = AVSpeechSynthesisVoice.speechVoices().compactMap { voice -> Candidate? in
+        if let id = pick(name, prepared: prepared, among: all), let voice = AVSpeechSynthesisVoice(identifier: id) {
+            return voice
+        }
+        return AVSpeechSynthesisVoice(language: prepared)
+    }
+
+    /// The system's voices that can be anyone's default.
+    nonisolated static func systemCandidates() -> [Candidate] {
+        AVSpeechSynthesisVoice.speechVoices().compactMap { voice -> Candidate? in
             // Novelty voices (bells, whispers) and the person's own voice are never anyone's default.
             if !voice.voiceTraits.isDisjoint(with: [.isNoveltyVoice, .isPersonalVoice]) { return nil }
             let rank = switch voice.quality {
@@ -183,10 +231,6 @@ final class VoicePlayback {
             }
             return Candidate(id: voice.identifier, language: voice.language, rank: rank)
         }
-        if let id = pick(name, prepared: prepared, among: all), let voice = AVSpeechSynthesisVoice(identifier: id) {
-            return voice
-        }
-        return AVSpeechSynthesisVoice(language: prepared)
     }
 
     /// The id of the voice for `name` (a language, or an id this phone lacks) or else for `prepared`, among `voices`:
@@ -226,6 +270,7 @@ final class VoicePlayback {
     }
 
     private func play(_ lane: Lane, id: String, pcm: Data, rate: Int) {
+        guard lane.kind == .cue || !cut.contains(id) else { return }
         ensureStream(lane, id)
         let (samples, odd) = Self.samples(pcm, after: carry.removeValue(forKey: id))
         if let odd { carry[id] = odd }
@@ -269,9 +314,14 @@ final class VoicePlayback {
         if host.isOutputOpen { lane.node.stop() }
         lane.pending.removeAll()
         lane.held.removeAll()
+        // What a converter held of the audio cut is not the next stream's start.
+        for converter in lane.converters.values { converter.reset() }
         let all = lane.streams
         lane.streams.removeAll()
         for s in all {
+            if lane.kind == .voice { cut.insert(s.id) }
+            saying.removeValue(forKey: s.id)
+            sinks.removeValue(forKey: s.id)?.finish()
             carry.removeValue(forKey: s.id)
             if !s.announced { outlet.send(.playing(id: s.id)) }
             outlet.send(.played(id: s.id))
@@ -283,25 +333,52 @@ final class VoicePlayback {
     /// Speaks `text` with the system voice into the voice's node: AVSpeechSynthesizer renders to buffers instead of the
     /// speakers, and they are played like any chunk.
     private func say(id: String, text: String, voice name: String, locale: String?) {
+        guard !cut.contains(id) else { return }
         ensureStream(voice, id)
         let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = Self.voice(named: name, prepared: locale)
+        if candidates == nil { candidates = listVoices() }
+        utterance.voice = Self.voice(named: name, prepared: locale, among: candidates ?? [])
         let synth = AVSpeechSynthesizer()
         synths[id] = synth
+        saying[id] = 0
         let (buffers, sink) = AsyncStream<VoiceHandoff?>.makeStream()
+        sinks[id] = sink
         synth.write(utterance, toBufferCallback: Self.speech(sink))
         let started = speechToken
         Task { [weak self] in
             for await item in buffers {
-                guard let self, self.speechToken == started else { return }
+                guard let self, self.speechToken == started, let given = self.saying[id] else { return }
                 if let item {
+                    self.saying[id] = given + 1
                     self.accept(self.voice, id: id, item.buffer)
                 } else {
-                    self.synths.removeValue(forKey: id)
-                    self.end(id)
+                    self.sayOver(id)
                 }
             }
         }
+        // A render that stops giving buffers would hold every reply after it.
+        let stall = sayStall
+        Task { [weak self] in
+            var seen = -1
+            while true {
+                try? await Task.sleep(for: stall)
+                guard let self, self.speechToken == started, let given = self.saying[id] else { return }
+                if given == seen {
+                    voiceLog.error("a system voice stopped rendering: its reply ends there")
+                    self.synths[id]?.stopSpeaking(at: .immediate)
+                    self.sayOver(id)
+                    return
+                }
+                seen = given
+            }
+        }
+    }
+
+    private func sayOver(_ id: String) {
+        saying.removeValue(forKey: id)
+        sinks.removeValue(forKey: id)?.finish()
+        synths.removeValue(forKey: id)
+        end(id)
     }
 
     // MARK: Queue
@@ -328,6 +405,10 @@ final class VoicePlayback {
                 for buffer in chunks { schedule(lane, id: stream.id, converted(lane, buffer)) }
             }
             if !stream.ended { return }
+            if !stream.drained, let i = lane.streams.firstIndex(where: { $0.id == stream.id }) {
+                lane.streams[i].drained = true
+                for tail in drained(lane) { schedule(lane, id: stream.id, tail) }
+            }
         }
     }
 
@@ -342,6 +423,7 @@ final class VoicePlayback {
             return
         }
         lane.streams[i].outstanding += 1
+        scheduled?(id, buffer.frameLength)
         seq += 1
         let chunk = Chunk(seq: seq, id: id, buffer: buffer)
         lane.pending.append(chunk)
@@ -368,12 +450,12 @@ final class VoicePlayback {
         { buffer, _ in meter.push(buffer) }
     }
 
-    private nonisolated static func speech(_ sink: AsyncStream<VoiceHandoff?>.Continuation)
+    nonisolated static func speech(_ sink: AsyncStream<VoiceHandoff?>.Continuation)
         -> @Sendable (AVAudioBuffer) -> Void {
         { buffer in
             // An empty buffer ends the speech.
             if let pcm = buffer as? AVAudioPCMBuffer, pcm.frameLength > 0 {
-                sink.yield(VoiceHandoff(buffer: pcm))
+                if let copy = VoiceHandoff(copying: pcm) { sink.yield(copy) }
             } else {
                 sink.yield(nil)
                 sink.finish()
@@ -429,6 +511,15 @@ final class VoicePlayback {
         if isIdle, !keepOutput { host.closeOutput() }
     }
 
+    /// The system's media services restarted and the host made its nodes again: the lanes play on the new ones, and
+    /// their converters start afresh.
+    private func nodesRenewed() {
+        voice.node = host.player
+        cues.node = host.cuePlayer
+        tapped = false
+        for lane in [voice, cues] { lane.converters.removeAll() }
+    }
+
     /// A new engine with the player nodes is running: the level tap goes in, and what had not been heard plays again.
     private func engineStarted() {
         if tapped { voice.node.removeTap(onBus: 0) }
@@ -467,5 +558,23 @@ final class VoicePlayback {
             return b
         }
         return status == .error ? nil : result
+    }
+
+    /// What the lane's converters still hold, behind their filter, once a stream has given all its audio: its last
+    /// milliseconds. Each converter then starts afresh for the next stream.
+    private func drained(_ lane: Lane) -> [AVAudioPCMBuffer] {
+        var tails: [AVAudioPCMBuffer] = []
+        for converter in lane.converters.values {
+            if let tail = AVAudioPCMBuffer(pcmFormat: VoiceAudioHost.playFormat, frameCapacity: 4096) {
+                var error: NSError?
+                let status = converter.convert(to: tail, error: &error) { _, inputStatus in
+                    inputStatus.pointee = .endOfStream
+                    return nil
+                }
+                if status != .error, tail.frameLength > 0 { tails.append(tail) }
+            }
+            converter.reset()
+        }
+        return tails
     }
 }
