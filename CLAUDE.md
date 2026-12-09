@@ -27,18 +27,26 @@ copy of the relay's: change it there first, then here and in Atelier. Why things
   `.dev.vars`), and since the notification permission survives until the app is removed, `push-check.sh` removes it.
 - **Secrets stay on the device:** keys in the Keychain (`WhenUnlockedThisDeviceOnly`, never synced; push keys
   `AfterFirstUnlockThisDeviceOnly` in the App Group (`SharedGroup`, `group.dev.useatelier.ios` by default), so the
-  extension reads them while the phone is locked), no terminal content or keys in logs, the fake host and the ATS
-  exception for local networking only in Debug builds.
+  extension reads them while the phone is locked), no terminal content or keys in logs, the ATS exception for local
+  networking and the fake host's launch arguments only in Debug builds. The fake host itself ships as the demo ("Try
+  without a computer", `App/Sources/Demo/`): its own model, lock and router beside the real app's, everything in
+  memory, never a widget, icon or notification fed from it, reached only from the welcome.
 - **The Mac side is never yours to touch:** the live scripts start their own Atelier from source with a temporary
   home and a fresh project; `live-e2e.sh` runs the e2e stand-in for Claude Code, `try-local.sh` the real one on the
   default account (`--fake-claude` for the stand-in). That Atelier's test environment points the real relay address
   at a closed port, so nothing reaches `relay.useatelier.dev` by accident; only `try-local.sh --relay` lifts it.
 - **Builds and their names:** Debug installs as "Atelier Local" (`AppIconLocal`), Release as "Atelier Dev"
-  (`AppIconDev`), the TestFlight app; `AppIcon` waits for the App Store app, a separate app later. Same bundle id: on a
-  phone one replaces the other. `scripts/icon-badge.py` draws the variants. Each build's primary icon is Aurora's;
+  (`AppIconDev`), the TestFlight app; same bundle id, so on a phone one replaces the other. Store is the App Store
+  app "Atelier" (`AppIcon`): Release's code under its own App IDs and App Group (`Config/Store.xcconfig`,
+  `dev.useatelier.app`), beside the other two (`testflight.sh --store`). `scripts/icon-badge.py` draws the variants. Each build's primary icon is Aurora's;
   the other seven themes' icons ship as alternates `<primary>-<theme id>`
   (`ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES`), drawn by `scripts/theme_icons.py`; `testflight.sh` checks
-  Release ships exactly those.
+  Release and Store ship exactly those, `scripts/tests/test_theme_icons.py` that `project.yml` names them.
+- **Branches (owner's model, 2026-12-09):** `main` is where work lands (feature branches and worktrees merge into it);
+  `origin/dev` is what Atelier Dev (TestFlight) has, `origin/prod` what the App Store app has. Never commit on `dev` or
+  `prod`: `testflight.sh` moves `dev` to each Atelier Dev upload and `prod` to each `--store` upload (fast-forward
+  only), and `--store` uploads only a commit `origin/dev` already has, so the App Store gets what testers had first. A
+  store fix that can't wait for the rest of `main` is the owner's call (`ATELIER_STORE_FROM_ANY_COMMIT=1`).
 - **Uploads only when the owner asks:** `scripts/testflight.sh` uploads to App Store Connect. With the team's API key
   (`~/.appstoreconnect/`, README "TestFlight", since 2026-11-24) Claude runs it itself; without the key it needs the
   owner's Apple Account session in Xcode, so the owner runs it (`! scripts/testflight.sh` in the session).
@@ -52,14 +60,15 @@ copy of the relay's: change it there first, then here and in Atelier. Why things
 
 | Part | Where | Notes |
 |---|---|---|
-| Core | `Sources/AtelierCore/` | No UI: pairing codes and PBKDF2 (`Pairing/`), Noise XX / XXpsk3 on CryptoKit (`Noise/`), framing and fragments (`Channel/`), the app messages (`Protocol/`), the relay socket (`Relay/`), one computer's link (`Link/`), the conversation's pure Markdown parser (`Conversation/`; its stream is in `Store/`), Keychain stores (`Store/`), the in-app fake host for Debug and tests (`Fake/`). |
+| Core | `Sources/AtelierCore/` | No UI: pairing codes and PBKDF2 (`Pairing/`), Noise XX / XXpsk3 on CryptoKit (`Noise/`), framing and fragments (`Channel/`), the app messages (`Protocol/`), the relay socket (`Relay/`), one computer's link (`Link/`), the conversation's pure Markdown parser (`Conversation/`; its stream is in `Store/`), Keychain stores (`Store/`), the in-app fake host (`Fake/`): the demo's made-up computer in every build, the tests' through Debug launch arguments. |
+| Demo | `App/Sources/Demo/` | "Try without a computer" (`DemoSession`, `DemoBar`) and the welcome's "New to Atelier?" card: the demo, and Atelier on the site (`AtelierSite`: the home page, the download link to send to a computer; never the donations page). |
 | App | `App/Sources/` | SwiftUI screens: Welcome and pairing, sessions, terminal (SwiftTerm), settings; Aurora theme. |
 | Look | `Sources/AtelierCore/Look/`, `App/Sources/Theme/` | The computer's look (protocol §6.1 `look`, kept per computer in `LookCache`) and the phone's own (Settings › Appearance), resolved into palettes (`EffectiveLook`); the app wears it through `LiveLook`, which every Aurora token reads, and `LookFeed` keeps it in step with the model. |
 | Motion, core | `Sources/AtelierCore/Motion/` | No UI: the launch's timeline (`LaunchTimeline`), the mark's geometry, the spark's arc and the selector's stretch (`MotionMath.swift`), the cue book (which rows owe a state cue, `CueBook`), and whether a change was seen as it happened (`LiveChanges`). |
 | Motion, app | `App/Sources/Motion/` | The curves and the scale every duration goes through (`Motion.swift`), the Reduce Motion gate (`\.motionReduced`: opacity only), the Debug probes (`MotionProbe.swift`), the signposts (`MotionSignposts.swift`, one `MotionInterval` per moment under way), and each moment's views: the launch, entering a session, a new session's spark, state cues, sheets in depth, the split column, the selector. |
 | Notifications | `Extensions/Notifications/` | The notification service extension: opens what a computer sealed for this device (protocol §7). Links AtelierCore, embedded once in the app. |
 | Widgets | `Extensions/Widgets/` | The widget extension (`AtelierWidgets`): widgets, Lock Screen widgets, controls, the intents and App Shortcuts. Links AtelierCore (`Widgets/`: the snapshot the app writes into the App Group, links, the feed), embedded once. `Shared/` holds the views, fixtures and intents and is compiled into the app too, for the Debug gallery `App/Sources/Debug/WidgetGallery.swift` (`-WidgetGallery YES`, one widget alone with `-WidgetGallerySection <name>`), which the UI tests screenshot. |
-| Config | `Config/` | `Base.xcconfig` (the bundle id every target's starts with, `ATELIER_BUNDLE_ID`, and the App Group, `ATELIER_APP_GROUP`, which the entitlements and each bundle's Info.plist name), the git-ignored `Local.xcconfig` (the signing team; another team's own ids, for device builds only), the app's and the extensions' entitlements (push, the App Group). |
+| Config | `Config/` | `Base.xcconfig` (the bundle id every target's starts with, `ATELIER_BUNDLE_ID`, and the App Group, `ATELIER_APP_GROUP`, which the entitlements and each bundle's Info.plist name), `Store.xcconfig` (the App Store app's, set after Local), the git-ignored `Local.xcconfig` (the signing team; another team's own ids, for device builds only), the app's and the extensions' entitlements (push, the App Group). |
 | Tests | `Tests/` | `AtelierCoreTests` (Swift Testing), `AtelierUITests` (XCTest against the fake host; `AtelierLiveTests` only through `scripts/live-e2e.sh`, `PushCheckTests` only through `scripts/push-check.sh`), `Fixtures/` (test vectors). |
 | Scripts | `scripts/` | The commands below, and `seal-push.swift`: seals a notice as a computer does and prints the APNs payload, without a sound, for `push-check.sh`'s `simctl push`. |
 | Project | `project.yml` | XcodeGen. `Atelier.xcodeproj` and the Debug Info.plist are generated and committed (`scripts/generate.sh`); edit `project.yml`, never the project. |
@@ -80,7 +89,8 @@ scripts/fake-look.sh          # Sources/AtelierCore/Fake/FakeLook.swift from Tes
                               # (copied from Atelier's tests/fixtures), the look the fake host sends
 python3 scripts/theme_icons.py   # every theme's app icon (plain, DEV, LOCAL, the Settings previews) from one template;
                               # needs Pillow and rsvg-convert
-scripts/push-check.sh         # a sealed push on a simulator, then a tap opens its session
+scripts/push-check.sh         # a sealed push on a simulator, then a tap opens its session (--answer: the pressed
+                              # banner's Allow opens that request's confirmation)
 scripts/live-e2e.sh           # real relay + real hidden Atelier + this app, end to end (--link, --no-build)
 scripts/try-local.sh          # the same pieces to try by hand, Atelier visible, Claude sessions on your real
                               # Claude Code (--lan, --hidden, --fake-claude, --device <UDID or name>,
@@ -183,7 +193,8 @@ tests also need Settings › Developer › Enable UI Automation.
 - `XCUIApplication.open(_:)` relaunches the app, which drops an unlock: a link into the running app goes through
   `XCUIDevice.shared.system.open(_:)`.
 - Debug-only switches for the link and widget tests (`LaunchOptions`, `App/Sources/App/AppServices.swift`):
-  `-OpenLinkAtLaunch <url>`, `-LinkWaitSeconds <n>` (the 15 s wait for the connection), `-FakeHostUnreachable YES` (a host
+  `-OpenLinkAtLaunch <url>`, `-NotificationActionAtLaunch allow|deny|open` (the fake world's permission notice, as the
+  extension leaves it, acted on), `-LinkWaitSeconds <n>` (the 15 s wait for the connection), `-FakeHostUnreachable YES` (a host
   that never answers), `-FakeAuthenticationFails YES` (Face ID that fails), `-RunStartSessionIntent <project id>` (the Start
   a session intent, run in the app), `-WidgetGallery`, `-WidgetGallerySection`.
 - `AccessoryWidgetBackground` and `.containerBackground(for: .widget)` draw nothing inside the app: the gallery draws
@@ -390,6 +401,9 @@ tests also need Settings › Developer › Enable UI Automation.
   `press(forDuration: 1)` opens the menu. A menu item with a subtitle (a second `Text` in its label) reads as "Title,
   Subtitle" to XCUITest and VoiceOver (`app.buttons["New Session, Work"]`). `.menuOrder(.fixed)` keeps the written
   order when the menu opens upward.
+- After a tap on a held menu's item, XCUITest waits about 1.5–3 s for the app to idle: a motion probe shorter than that
+  is gone before the test looks. Slow the motion with `-MotionScale` instead of waiting longer
+  (`testNewSessionRowFadesInWhenReduced`).
 - A `ButtonStyle`'s `isPressed` doesn't reliably see a short tap on a `Menu` with a primary action: what must know a
   head "+"'s frame after the tap (where the spark leaves from) reads it while the start is under way (`PlusMenu`'s
   busy reporter, `onGeometryChange`).
@@ -411,3 +425,23 @@ tests also need Settings › Developer › Enable UI Automation.
 - A Claude session started on the phone waits for the computer's accounts (they come with `usage`, after the state),
   within the link's wait: a UI test that starts one before the usage uses `-FakeHostUsageLag` with `-LinkWaitSeconds`
   above it, and checks after the tap that the usage hadn't come yet.
+- Debug-only switches for the changes' tests (`LaunchOptions`): `-OpenChangesAtLaunch <session id>` (the Changes sheet,
+  once the state lists it), `-FakeHostChangesOlderAtelier YES` (no `changes` anywhere), `-FakeHostChangesClosed YES`
+  (the window closed), `-FakeHostChangesGone <key>` (that file committed once read), `-FakeHostChangesCut YES` (a
+  2000-line cut diff), `-FakeHostChangesOpening <n>` (the computer still reading for n answers),
+  `-FakeHostChangesDiffFailAfter <n>`, `-FakeHostAwaySignal <name>` (each post sends the fake computer away or back).
+- The app's own `DiffLine` (ConversationRows) shadows AtelierCore's: write `AtelierCore.DiffLine` in the app, as for
+  `Layout`. A file-private type still clashes with an internal one of the same name elsewhere in the module
+  (`ChangeRow` in WhatsNewSheet): check names before adding views.
+- A nested `ForEach` (a head, then a `ForEach` of lines per item) inside a `LazyVStack` left an item's lines undrawn
+  under its head: flatten into one `ForEach` of rows (`FileDiffScreen`'s `DiffRow`).
+- The iOS 26 navigation bar holds its items to 36 pt high: a control that needs a 44 pt target (previous/next on the
+  file screen) goes in a bottom pill (`safeAreaInset`), not the bar.
+- The computer allows 20 `changes` reads a minute per phone: automatic re-reads are spaced (`ChangesModel.follow`,
+  3 s) and always read the last change; never re-read on every count change.
+- A new App Group needs an Apple Account in Xcode (Xcode › Settings › Accounts) or the developer portal: the App Store
+  Connect API has no App Groups, and `xcodebuild` with the team API key stops with "Authentication failed" when
+  automatic signing must make one (the Store build's `group.dev.useatelier.app`). App IDs, capabilities, profiles and
+  uploads work with the key.
+- A parent's `safeAreaInset(edge: .top)` doesn't move a `NavigationStack`'s bar down: the bar keeps to the window's
+  safe area, under the inset. Stack the view above the app instead, as `DemoBar` sits in a `VStack` over `RootView`.

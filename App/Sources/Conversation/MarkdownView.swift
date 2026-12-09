@@ -133,7 +133,7 @@ enum MarkdownCache {
     }
 
     /// Inline Markdown (emphasis, code spans, links) as parsed, unstyled.
-    private static func inlineParse(_ text: String) -> AttributedString {
+    static func inlineParse(_ text: String) -> AttributedString {
         let key = text as NSString
         if let hit = parsedInline.object(forKey: key) { return hit.value }
         let string = (try? AttributedString(markdown: text, options: inlineOptions)) ?? AttributedString(text)
@@ -229,9 +229,10 @@ struct InlineMarkdown: View {
     }
 }
 
-/// A reply's Markdown blocks: paragraphs, headings, lists, code blocks that scroll sideways (folded past 30 lines),
-/// quotes, tables that scroll sideways, rules. In the Terminal look, as Claude Code prints them: code indented two
-/// columns in `text3`, tables as padded columns, quotes behind `│ `.
+/// A reply's Markdown blocks: its prose (paragraphs, headings, lists, rules) drawn as selectable text, one text for
+/// each run of it, between code blocks that scroll sideways (folded past 30 lines), quotes and tables that scroll
+/// sideways. In the Terminal look, as Claude Code prints them: code indented two columns in `text3`, tables as padded
+/// columns, quotes behind `│ `.
 struct MarkdownView: View {
     let blocks: [MarkdownBlock]
     let look: MarkdownLook
@@ -243,39 +244,37 @@ struct MarkdownView: View {
     var quoted = false
     /// One column of the Terminal look's monospace (0.6 em of 12.5 pt), growing with the text size.
     @ScaledMetric(relativeTo: .body) private var column: CGFloat = 7.5
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
         let codeIndexes = Self.codeIndexes(blocks)
         VStack(alignment: .leading, spacing: look.blockSpacing) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
-                blockView(block, index: index, code: codeIndexes[index])
+            ForEach(Array(MarkdownRun.runs(blocks).enumerated()), id: \.offset) { _, run in
+                runView(run, codeIndexes: codeIndexes)
             }
         }
     }
 
-    private var tone: Color { quoted ? Aurora.text3 : Aurora.text2 }
+    /// The text size, the screen's scale, the theme's appearance and the layout's direction the prose is styled for.
+    private var traits: UITraitCollection {
+        StyledText.traits(dynamicTypeSize, scale: displayScale, direction: layoutDirection)
+    }
 
     @ViewBuilder
-    private func blockView(_ block: MarkdownBlock, index: Int, code: Int?) -> some View {
-        switch block {
-        case .paragraph(let text):
-            inlineText(text)
-        case .heading(let level, let text):
-            InlineMarkdown(inline: MarkdownCache.text(text, look: look))
-                .font(look.heading(level))
-                .foregroundStyle(Aurora.text)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, look == .conversation ? 4 : 0)
-        case .list(let ordered, let items):
-            list(ordered: ordered, items: items)
-        case .code(_, let text):
-            let id = prefix.flatMap { prefix in code.map { "\(prefix)-code-\($0)" } }
+    private func runView(_ run: MarkdownRun, codeIndexes: [Int: Int]) -> some View {
+        switch run {
+        case .prose(let blocks):
+            prose(blocks)
+        case .code(let index, _, let text):
+            let id = prefix.flatMap { prefix in codeIndexes[index].map { "\(prefix)-code-\($0)" } }
             if look == .terminal {
                 TerminalCodeBlock(text: text, id: id, state: state)
             } else {
                 CodeBlockView(text: text, look: look, id: id, state: state)
             }
-        case .quote(let inner):
+        case .quote(let index, let inner):
             let quote = MarkdownView(blocks: inner, look: look, prefix: prefix.map { "\($0)-quote-\(index)" },
                                      state: state, quoted: true)
             if look == .terminal {
@@ -303,47 +302,19 @@ struct MarkdownView: View {
             } else {
                 MarkdownTable(header: header, alignments: alignments, rows: rows, look: look)
             }
-        case .rule:
-            Rectangle()
-                .fill(Aurora.lineSoft)
-                .frame(height: 1)
-                .padding(.vertical, 4)
         }
     }
 
-    private func inlineText(_ text: String) -> some View {
-        InlineMarkdown(inline: MarkdownCache.text(text, look: look))
-            .font(look.body)
-            .foregroundStyle(tone)
-            .lineSpacing(look.lineSpacing)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func list(ordered: Bool, items: [ListItem]) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                HStack(alignment: .firstTextBaseline, spacing: 7) {
-                    marker(item, ordered: ordered)
-                        .frame(minWidth: ordered ? 18 : 10, alignment: .trailing)
-                    inlineText(item.text)
-                }
-                .padding(.leading, CGFloat(item.depth) * 18 + 2)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func marker(_ item: ListItem, ordered: Bool) -> some View {
-        if let checked = item.checked {
-            Image(systemName: checked ? "checkmark.square.fill" : "square")
-                .font(look.body)
-                .foregroundStyle(checked ? Aurora.violetSoft : Aurora.text4)
-        } else {
-            Text(verbatim: ordered ? item.marker : "•")
-                .font(look.body)
-                .monospacedDigit()
-                .foregroundStyle(Aurora.text3)
-        }
+    /// A run of prose as one selectable text, which VoiceOver reads as the SwiftUI texts it was drawn with before. A
+    /// heading that opens it stands its own space below the block before, which TextKit doesn't draw above a text's
+    /// first line.
+    private func prose(_ blocks: [MarkdownBlock]) -> some View {
+        let text = StyledText.prose(blocks, look: look, quoted: quoted, traits: traits)
+        let opensWithHeading = if case .heading = blocks.first { true } else { false }
+        return SelectableText(text, label: StyledText.label(of: text))
+            .alignedOnFirstBaseline()
+            .accessibilityRepresentation { ProseAccessibility(blocks: blocks, look: look) }
+            .padding(.top, opensWithHeading ? look.headingTop : 0)
     }
 
     /// The place of each code block among the code blocks, by its index among the blocks.
@@ -356,8 +327,69 @@ struct MarkdownView: View {
     }
 }
 
+/// What VoiceOver reads of a run of prose: the SwiftUI texts it was drawn with before it could be selected, laid out
+/// as they were and never drawn. Each paragraph, heading and list item is an element of its own (in a container that
+/// keeps its children apart), its links reachable and opened through `openURL`, a task's box saying whether the task
+/// is done.
+private struct ProseAccessibility: View {
+    let blocks: [MarkdownBlock]
+    let look: MarkdownLook
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: look.blockSpacing) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
+                switch block {
+                case .paragraph(let text):
+                    inline(text, font: look.body, lineSpacing: look.lineSpacing)
+                case .heading(let level, let text):
+                    // The space above the run's first heading stands outside it.
+                    inline(text, font: look.heading(level), lineSpacing: look.headingLineSpacing)
+                        .padding(.top, index == 0 ? 0 : look.headingTop)
+                case .list(let ordered, let items):
+                    VStack(alignment: .leading, spacing: StyledText.itemSpacing) {
+                        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                            HStack(alignment: .firstTextBaseline, spacing: StyledText.markerGap) {
+                                marker(item, ordered: ordered)
+                                    .frame(minWidth: StyledText.markerColumn(ordered: ordered), alignment: .trailing)
+                                inline(item.text, font: look.body, lineSpacing: look.lineSpacing)
+                            }
+                            .padding(.leading, CGFloat(item.depth) * StyledText.depthIndent + StyledText.listIndent)
+                        }
+                    }
+                case .rule:
+                    Color.clear.frame(height: MarkedLayoutFragment.ruleHeight)
+                case .code, .quote, .table:
+                    // Never in a run of prose.
+                    EmptyView()
+                }
+            }
+        }
+    }
+
+    private func inline(_ text: String, font: Font, lineSpacing: CGFloat) -> some View {
+        MarkdownCache.text(text, look: look).text
+            .font(font)
+            .lineSpacing(lineSpacing)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder
+    private func marker(_ item: ListItem, ordered: Bool) -> some View {
+        if let checked = item.checked {
+            Image(systemName: checked ? "checkmark.square.fill" : "square")
+                .font(look.body)
+                .accessibilityLabel(checked ? "Checked" : "Unchecked")
+        } else {
+            Text(verbatim: ordered ? item.marker : "•")
+                .font(look.body)
+                .monospacedDigit()
+        }
+    }
+}
+
 /// A code block in monospace on `bg2`: its lines never wrap, the block scrolls sideways inside the list. Past 30
-/// lines it shows the first 30 and "Show all N lines".
+/// lines it shows the first 30 and "Show all N lines". Its words select as text of their own; Select All takes the
+/// lines shown.
 struct CodeBlockView: View {
     let text: String
     let look: MarkdownLook
@@ -365,6 +397,9 @@ struct CodeBlockView: View {
     let id: String?
     let state: ConversationViewState?
     @State private var shownWhole = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.layoutDirection) private var layoutDirection
 
     static let foldedLines = 30
 
@@ -378,12 +413,13 @@ struct CodeBlockView: View {
         let folds = lines.count > Self.foldedLines
         let shown = folds && !whole ? lines.prefix(Self.foldedLines).joined(separator: "\n") : text
         let shape = RoundedRectangle(cornerRadius: Aurora.radius, style: .continuous)
+        let traits = StyledText.traits(dynamicTypeSize, scale: displayScale, direction: layoutDirection)
+        let font = look.codeBlockFont(traits)
         VStack(alignment: .leading, spacing: 0) {
             ScrollView(.horizontal) {
-                Text(verbatim: shown)
-                    .font(look.codeBlock)
-                    .foregroundStyle(Aurora.text2)
-                    .lineSpacing(3)
+                SelectableText(StyledText.plain(shown, font: font, color: UIColor(Aurora.text2), lineSpacing: 3,
+                                                alignment: StyledText.leading(traits)),
+                               wraps: false, label: shown)
                     .fixedSize()
                     .overlay(alignment: .topTrailing) { lineEnd }
                     .padding(.horizontal, 12)
@@ -438,13 +474,17 @@ struct CodeBlockView: View {
 }
 
 /// A code block as Claude Code prints it: its lines two columns in, in `text3`, never wrapped (the block scrolls
-/// sideways). Past 30 lines it shows the first 30 and "… +N lines", which shows the rest.
+/// sideways). Past 30 lines it shows the first 30 and "… +N lines", which shows the rest. Its words select as text
+/// of their own; Select All takes the lines shown, and Copy puts them as written, without the two columns.
 struct TerminalCodeBlock: View {
     let text: String
     /// `entry-<n>-code-<i>`: for the UI tests, and the key of the block shown whole in `state`.
     let id: String?
     let state: ConversationViewState?
     @State private var shownWhole = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.layoutDirection) private var layoutDirection
 
     private var whole: Bool {
         if let id, let state { return state.expandedCode.contains(id) }
@@ -455,12 +495,15 @@ struct TerminalCodeBlock: View {
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
         let folds = lines.count > CodeBlockView.foldedLines
         let shown = folds && !whole ? lines.prefix(CodeBlockView.foldedLines) : lines[...]
+        let traits = StyledText.traits(dynamicTypeSize, scale: displayScale, direction: layoutDirection)
+        let font = MarkdownLook.terminal.codeBlockFont(traits)
+        // The two columns before each line are spaces that are drawn, never copied.
+        let styled = StyledText.plain(shown.joined(separator: "\n"), font: font, color: UIColor(Aurora.text3),
+                                      lineSpacing: 2, margin: 2, alignment: StyledText.leading(traits))
         VStack(alignment: .leading, spacing: 0) {
             ScrollView(.horizontal) {
-                Text(verbatim: shown.map { "  " + $0 }.joined(separator: "\n"))
-                    .font(AuroraFont.mono(12.5))
-                    .foregroundStyle(Aurora.text3)
-                    .lineSpacing(2)
+                // VoiceOver reads the lines as the text it was drawn with before, the two columns with them.
+                SelectableText(styled, wraps: false, label: shown.map { "  " + $0 }.joined(separator: "\n"))
                     .fixedSize()
             }
             .scrollIndicators(.hidden)
@@ -488,30 +531,41 @@ struct TerminalCodeBlock: View {
 }
 
 /// A Markdown table as Claude Code prints it: its columns padded to their widest cell, two spaces apart, the header in
-/// bold over a rule; it scrolls sideways when wider than the reply.
+/// bold over a rule; it scrolls sideways when wider than the reply. Its lines select as one text, which VoiceOver
+/// reads line by line as the SwiftUI texts it was drawn with before.
 struct TerminalTable: View {
     let header: [String]
     let alignments: [TableAlignment]
     let rows: [[String]]
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
         let cells = ([header] + rows).map { $0.map(MarkdownCache.inlinePlain) }
         let widths = Self.widths(cells)
+        let head = line(cells[0], widths: widths)
+        let rule = widths.map { String(repeating: "\u{2500}", count: $0) }.joined(separator: "  ")
+        let rowLines = cells.dropFirst().map { line($0, widths: widths) }
+        let traits = StyledText.traits(dynamicTypeSize, scale: displayScale, direction: layoutDirection)
+        let font = MarkdownLook.terminal.bodyFont(traits)
+        let text = StyledText.lines([(head, MarkdownLook.terminal.strongFont(traits), UIColor(Aurora.text)),
+                                     (rule, font, UIColor(Aurora.text4))]
+                                    + rowLines.map { ($0, font, UIColor(Aurora.text2)) },
+                                    alignment: StyledText.leading(traits))
         ScrollView(.horizontal) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(verbatim: line(cells[0], widths: widths))
-                    .font(AuroraFont.mono(12.5, .bold))
-                    .foregroundStyle(Aurora.text)
-                Text(verbatim: widths.map { String(repeating: "\u{2500}", count: $0) }.joined(separator: "  "))
-                    .foregroundStyle(Aurora.text4)
-                ForEach(Array(cells.dropFirst().enumerated()), id: \.offset) { _, row in
-                    Text(verbatim: line(row, widths: widths))
-                        .foregroundStyle(Aurora.text2)
+            SelectableText(text, wraps: false, label: ([head, rule] + rowLines).joined(separator: "\n"))
+                .fixedSize()
+                .accessibilityRepresentation {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(verbatim: head)
+                            .font(AuroraFont.mono(12.5, .bold))
+                        Text(verbatim: rule)
+                        ForEach(Array(rowLines.enumerated()), id: \.offset) { _, row in Text(verbatim: row) }
+                    }
+                    .font(AuroraFont.mono(12.5))
+                    .fixedSize()
                 }
-            }
-            .font(AuroraFont.mono(12.5))
-            .lineSpacing(2)
-            .fixedSize()
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
@@ -545,12 +599,15 @@ struct TerminalTable: View {
 }
 
 /// A Markdown table: a header row on `bg2`, hairlines between rows, cells wrapped past 240 pt, scrolling sideways
-/// when wider than the reply.
+/// when wider than the reply. Each cell's words select as a text of its own.
 struct MarkdownTable: View {
     let header: [String]
     let alignments: [TableAlignment]
     let rows: [[String]]
     let look: MarkdownLook
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.layoutDirection) private var layoutDirection
 
     static let cellWidth: CGFloat = 240
 
@@ -580,19 +637,34 @@ struct MarkdownTable: View {
         .modifier(SidewaysFade())
     }
 
+    /// A cell: its text as wide as its words, up to 240 pt, wrapped below that. A cell with links reads to VoiceOver as
+    /// the SwiftUI text it was drawn with before, its links reachable. Its text is drawn until a hold begins on it (a
+    /// table has many cells, and a text view in each made the table many times slower to show).
     private func cell(_ text: String, column: Int, header: Bool) -> some View {
-        InlineMarkdown(inline: MarkdownCache.text(text, look: look))
-            .font(header ? look.strong : look.body)
-            .foregroundStyle(header ? Aurora.text : Aurora.text2)
-            .multilineTextAlignment(textAlignment(column))
-            .modifier(CappedWidth(width: Self.cellWidth))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .frame(maxWidth: .infinity, alignment: frameAlignment(column))
-            .background(header ? Aurora.bg2 : .clear)
-            .overlay(alignment: .top) {
-                if !header { Rectangle().fill(Aurora.lineSoft).frame(height: 1) }
+        let traits = StyledText.traits(dynamicTypeSize, scale: displayScale, direction: layoutDirection)
+        let styled = StyledText.inline(text, look: look, font: header ? look.strongFont(traits) : look.bodyFont(traits),
+                                       color: UIColor(header ? Aurora.text : Aurora.text2), traits: traits,
+                                       alignment: paragraphAlignment(column, traits: traits))
+        let selectable = SelectableText(styled, hugs: true, drawnUntilHeld: true, label: StyledText.label(of: styled))
+        return Group {
+            if StyledText.hasLinks(styled) {
+                selectable.accessibilityRepresentation {
+                    InlineMarkdown(inline: MarkdownCache.text(text, look: look))
+                        .font(header ? look.strong : look.body)
+                        .multilineTextAlignment(textAlignment(column))
+                }
+            } else {
+                selectable
             }
+        }
+        .modifier(CappedWidth(width: Self.cellWidth))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: frameAlignment(column))
+        .background(header ? Aurora.bg2 : .clear)
+        .overlay(alignment: .top) {
+            if !header { Rectangle().fill(Aurora.lineSoft).frame(height: 1) }
+        }
     }
 
     private func alignment(_ column: Int) -> TableAlignment {
@@ -620,6 +692,15 @@ struct MarkdownTable: View {
         case .leading: .leading
         case .center: .center
         case .trailing: .trailing
+        }
+    }
+
+    /// The cell's lines aligned as the column is, its leading and trailing edges those of the layout in `traits`.
+    private func paragraphAlignment(_ column: Int, traits: UITraitCollection) -> NSTextAlignment {
+        switch alignment(column) {
+        case .leading: StyledText.leading(traits)
+        case .center: .center
+        case .trailing: StyledText.trailing(traits)
         }
     }
 }

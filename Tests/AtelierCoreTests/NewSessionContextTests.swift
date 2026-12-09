@@ -141,10 +141,10 @@ struct NewSessionContextTests {
         }
     }
 
-    @Test("terminals don't count, a missing account is the default, a nil place is the one in front")
+    @Test("terminals don't count, a missing account is the default, a tie goes to the latest, a nil place is in front")
     func accountRules() {
         let world = FakeWorld(now: Self.now)
-        // w-main: a Claude session on Work and one with no account (the default): mixed.
+        // w-main: a Claude session on Work and an older one with no account (the default): a tie, the newer wins.
         var sessions = world.sessions
         sessions.append(Session(id: "s-extra", project: "p-aurora", title: "extra", claude: true, state: .idle,
                                 createdAt: Self.now, section: .idle, account: "a-work"))
@@ -152,7 +152,7 @@ struct NewSessionContextTests {
         layouts["p-aurora"]?.workspaces?.members["s-extra"] = "w-main"
         let context = NewSessionContext(projects: world.projects, layouts: layouts, sessions: sessions,
                                         accounts: world.accounts)
-        #expect(context.suggestedAccount(for: Self.ref("p-aurora", "w-main"))?.reason == .defaultAccount)
+        #expect(context.suggestedAccount(for: Self.ref("p-aurora", "w-main"))?.account.id == "a-work")
         #expect(context.suggestedAccount(for: Self.ref("p-aurora"))?.account.id == "a-work")
 
         // Only terminals and Work sessions: the terminal's missing account doesn't make it mixed.

@@ -176,9 +176,55 @@ private let bubbleShape = UnevenRoundedRectangle(topLeadingRadius: Aurora.radius
                                                  bottomTrailingRadius: Aurora.radiusSmall,
                                                  topTrailingRadius: Aurora.radiusSheet, style: .continuous)
 
+/// What a person typed (a prompt, an answer), selectable, drawn as the SwiftUI text it replaces: one font and colour,
+/// `lineSpacing` between its lines, as wide as its widest line, its first baseline as a text's. With `markers`,
+/// Claude Code's image markers among the words show as a photo symbol and "Image N" in that colour.
+struct TypedText: View {
+    let text: String
+    /// The font, for the text size of the traits given (`AuroraFont.uiFont`, `AuroraFont.monoFont`).
+    let font: (UITraitCollection) -> UIFont
+    let color: Color
+    var lineSpacing: CGFloat = 0
+    var markers: Color?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.layoutDirection) private var layoutDirection
+
+    var body: some View {
+        let traits = StyledText.traits(dynamicTypeSize, scale: displayScale, direction: layoutDirection)
+        let styled = StyledText.typed(text, font: font(traits), color: UIColor(color), lineSpacing: lineSpacing,
+                                      markerColor: markers.map { UIColor($0) }, scale: displayScale,
+                                      alignment: StyledText.leading(traits))
+        SelectableText(styled, hugs: true, label: text)
+            .alignedOnFirstBaseline()
+    }
+}
+
+/// Text as it came (a command, a tool's output, Claude's question), selectable, drawn as the SwiftUI text it replaces:
+/// one font and colour, `lineSpacing` between its lines, as wide as its widest line, its first baseline as a text's.
+struct PlainText: View {
+    let text: String
+    /// The font, for the text size of the traits given (`AuroraFont.uiFont`, `AuroraFont.monoFont`).
+    let font: (UITraitCollection) -> UIFont
+    let color: Color
+    var lineSpacing: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.layoutDirection) private var layoutDirection
+
+    var body: some View {
+        let traits = StyledText.traits(dynamicTypeSize, scale: displayScale, direction: layoutDirection)
+        SelectableText(StyledText.plain(text, font: font(traits), color: UIColor(color), lineSpacing: lineSpacing,
+                                        alignment: StyledText.leading(traits)),
+                       hugs: true, label: text)
+            .alignedOnFirstBaseline()
+    }
+}
+
 /// What the user said: on the right, in a violet-tinted bubble. The images Claude Code marks as `[Image #N]` show as
 /// chips: the ones pasted before the words in a row of their own, any others where they are in the text. Empty words
-/// (a prompt of images alone still on its way) leave the bubble out.
+/// (a prompt of images alone still on its way) leave the bubble out. The words select, and Copy Message copies the
+/// prompt as typed.
 struct PromptBubble: View {
     let text: String
 
@@ -193,10 +239,9 @@ struct PromptBubble: View {
                         }
                     }
                     if !rest.isEmpty {
-                        Self.words(rest)
-                            .font(AuroraFont.ui(15.5))
-                            .foregroundStyle(Aurora.text)
-                            .lineSpacing(3)
+                        // A marker among the words (Claude Code's own order, rarely) in the chips' colour.
+                        TypedText(text: rest, font: { AuroraFont.uiFont(15.5, traits: $0) }, color: Aurora.text,
+                                  lineSpacing: 3, markers: Aurora.violetLight)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -211,23 +256,7 @@ struct PromptBubble: View {
                 }
                 .overlay(bubbleShape.strokeBorder(Aurora.violet.opacity(0.34), lineWidth: 1))
             }
-        }
-    }
-
-    /// The words as typed; a marker among them (Claude Code's own order, rarely) a photo symbol and "Image N" in the
-    /// chips' colour.
-    static func words(_ text: String) -> Text {
-        let parts = PromptText.parts(text)
-        let marked = parts.contains { if case .image = $0 { true } else { false } }
-        guard marked else { return Text(verbatim: text) }
-        return parts.reduce(Text(verbatim: "")) { words, part in
-            switch part {
-            case .text(let piece):
-                return Text("\(words)\(Text(verbatim: piece))")
-            case .image(let n):
-                let chip = Text("\(Image(systemName: "photo")) Image \(n)").foregroundStyle(Aurora.violetLight)
-                return Text("\(words)\(chip)")
-            }
+            .environment(\.messageText, text)
         }
     }
 }
@@ -347,7 +376,7 @@ struct PendingImages: View {
 }
 
 /// Claude's reply, full width. A reply with code or a table keeps them as elements of their own (they scroll
-/// sideways); any other reply reads as one.
+/// sideways); any other reply reads as one. Copy Message copies its Markdown as it came.
 struct ReplyView: View {
     let text: String
     let id: String
@@ -357,6 +386,7 @@ struct ReplyView: View {
     var body: some View {
         let blocks = MarkdownCache.blocks(text)
         let markdown = MarkdownView(blocks: blocks, look: .conversation, prefix: id, state: state)
+            .environment(\.messageText, text)
         if blocks.contains(where: Self.scrollsSideways) {
             markdown
                 .accessibilityElement(children: .contain)
@@ -490,7 +520,8 @@ struct ToolRow: View {
     }
 }
 
-/// A subagent: a tool-like row ("Agent", what it was asked) that unfolds its report.
+/// A subagent: a tool-like row ("Agent", what it was asked) that unfolds its report. The report's words select, and
+/// Copy Message copies the report as it came.
 struct AgentRow: View {
     let entry: Entry
     let run: AgentRun
@@ -508,6 +539,7 @@ struct AgentRow: View {
             if let report = run.report {
                 MarkdownView(blocks: MarkdownCache.blocks(report), look: .conversation, prefix: "entry-\(entry.n)",
                              state: state)
+                    .environment(\.messageText, report)
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: Aurora.radiusInset, style: .continuous).fill(Aurora.bg0))
@@ -638,51 +670,58 @@ struct FoldingCard<Header: View, Detail: View>: View {
 }
 
 /// An unfolded tool row's detail: an edit's diff (a write's new content as added lines), or the detail as it came.
+/// Its words select, and Copy Message copies the detail as it came.
 struct ToolDetail: View {
     let call: ToolCall
 
     var body: some View {
         let detail = call.detail ?? ""
-        if ToolLook.isEdit(call) {
-            DiffView(lines: ToolLook.diff(detail))
-        } else if ToolLook.isWrite(call) {
-            DiffView(lines: ToolLook.additions(detail))
-        } else {
-            Text(verbatim: detail)
-                .font(AuroraFont.mono(11.5))
-                .foregroundStyle(Aurora.text3)
-                .lineSpacing(4)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: Aurora.radiusInset, style: .continuous).fill(Aurora.bg0))
+        Group {
+            if ToolLook.isEdit(call) {
+                DiffView(lines: ToolLook.diff(detail))
+            } else if ToolLook.isWrite(call) {
+                DiffView(lines: ToolLook.additions(detail))
+            } else {
+                PlainText(text: detail, font: { AuroraFont.monoFont(11.5, traits: $0) }, color: Aurora.text3,
+                          lineSpacing: 4)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: Aurora.radiusInset, style: .continuous).fill(Aurora.bg0))
+            }
         }
+        .environment(\.messageText, call.detail)
     }
 }
 
-/// A diff on `bg0`: removed lines on a rose wash, added ones on a green one, the rest quiet; long lines scroll
-/// sideways.
+/// A diff on `bg0`: removed lines on a rose wash, added ones on a green one, the rest quiet, each line at least 19 pt
+/// tall; long lines scroll sideways. Its lines select as one text. VoiceOver reads them line by line, as the texts
+/// they were drawn with before.
 struct DiffView: View {
     let lines: [DiffLine]
+    /// Each wash a capsule rather than a band: as the dialog card's surface draws a row's background from iOS 26.
+    var roundEnds = false
     /// The box's width: a short line's wash still reaches across it.
     @State private var width: CGFloat = 0
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Aurora.radiusInset, style: .continuous)
         ScrollView(.horizontal) {
-            WidestRows(minWidth: width) {
-                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                    Text(verbatim: Self.sign(line.kind) + line.text)
-                        .font(AuroraFont.mono(11.5))
-                        .foregroundStyle(Self.ink(line.kind))
-                        .lineLimit(1)
-                        .fixedSize()
-                        .padding(.horizontal, 10)
-                        .frame(maxWidth: .infinity, minHeight: 19, alignment: .leading)
-                        .background(Self.wash(line.kind))
+            DiffText(lines: lines, font: { AuroraFont.monoFont(11.5, traits: $0) }, indent: 10, trailing: 10,
+                     lineHeight: 19, roundEnds: roundEnds, minWidth: width)
+                .accessibilityRepresentation {
+                    WidestRows(minWidth: width) {
+                        ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                            Text(verbatim: Self.sign(line.kind) + line.text)
+                                .font(AuroraFont.mono(11.5))
+                                .lineLimit(1)
+                                .fixedSize()
+                                .padding(.horizontal, 10)
+                                .frame(maxWidth: .infinity, minHeight: 19, alignment: .leading)
+                        }
+                    }
                 }
-            }
-            .padding(.vertical, 6)
+                .padding(.vertical, 6)
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
@@ -690,6 +729,11 @@ struct DiffView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background(shape.fill(Aurora.bg0))
         .clipShape(shape)
+    }
+
+    /// The lines as they show, one under another: what Copy Message copies of a diff on its own (the card's).
+    static func shown(_ lines: [DiffLine]) -> String {
+        lines.map { sign($0.kind) + $0.text }.joined(separator: "\n")
     }
 
     static func sign(_ kind: DiffLine.Kind) -> String {
@@ -719,6 +763,46 @@ struct DiffView: View {
     }
 }
 
+/// A diff's lines as one selectable text (`StyledText.diff`), `indent` in and `trailing` past its widest line, never
+/// narrower than `minWidth` (the box it scrolls in), so a short line's wash still reaches across. Select All takes the
+/// lines as they show, signs included.
+struct DiffText: View {
+    let lines: [DiffLine]
+    /// The font, for the text size of the traits given.
+    let font: (UITraitCollection) -> UIFont
+    let indent: CGFloat
+    let trailing: CGFloat
+    /// The least height of a line (its text centred in it).
+    var lineHeight: CGFloat = 0
+    /// Each wash a capsule (`DiffView.roundEnds`).
+    var roundEnds = false
+    let minWidth: CGFloat
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.layoutDirection) private var layoutDirection
+
+    var body: some View {
+        if lines.isEmpty {
+            Color.clear.frame(width: minWidth, height: 0)
+        } else {
+            let traits = StyledText.traits(dynamicTypeSize, scale: displayScale, direction: layoutDirection)
+            let scale = max(displayScale, 1)
+            let face = font(traits)
+            // Where SwiftUI would put the text: on the nearest pixel.
+            let text = StyledText.diff(lines, font: face, indent: (indent * scale).rounded() / scale,
+                                       lineHeight: lineHeight, roundEnds: roundEnds, scale: scale,
+                                       alignment: StyledText.leading(traits))
+            let width = TextMeasure.measure(text, width: nil, scale: scale).lineWidth + trailing
+            // As tall as the stack of texts it replaces made it: their rows added up one by one, which can come to a
+            // hair over the pixel that SwiftUI then rounds the row up from.
+            let row = StyledText.diffRow(font: face, lineHeight: lineHeight, scale: scale)
+            let height = lines.reduce(0) { sum, _ in sum + row }
+            SelectableText(text, label: DiffView.shown(lines))
+                .frame(width: max(minWidth, width), height: height, alignment: .topLeading)
+        }
+    }
+}
+
 // MARK: Questions, answers, todos, compaction
 
 /// A small card on `bg1` with a hairline: questions and the task list.
@@ -733,7 +817,8 @@ private struct EntryCard: ViewModifier {
     }
 }
 
-/// What Claude asked: each question with its header chip and its options, and whether it still waits.
+/// What Claude asked: each question with its header chip and its options, and whether it still waits. A question's
+/// words select, and Copy Message copies the questions.
 struct AskedCard: View {
     let questions: [AskedQuestion]
     let status: EntryStatus
@@ -757,9 +842,8 @@ struct AskedCard: View {
                             .padding(.vertical, 3)
                             .background(Capsule().fill(Aurora.bg3))
                     }
-                    Text(verbatim: question.question)
-                        .font(AuroraFont.ui(15, .medium))
-                        .foregroundStyle(Aurora.text)
+                    PlainText(text: question.question, font: { AuroraFont.uiFont(15, .medium, traits: $0) },
+                              color: Aurora.text)
                         .fixedSize(horizontal: false, vertical: true)
                     ForEach(Array(question.options.enumerated()), id: \.offset) { _, option in
                         HStack(alignment: .firstTextBaseline, spacing: 7) {
@@ -781,10 +865,17 @@ struct AskedCard: View {
             }
         }
         .modifier(EntryCard())
+        .environment(\.messageText, Self.asked(questions))
+    }
+
+    /// The questions, one a line: what Copy Message copies of them.
+    static func asked(_ questions: [AskedQuestion]) -> String {
+        questions.map(\.question).joined(separator: "\n")
     }
 }
 
-/// The user's answer to Claude's questions: a small bubble on the right.
+/// The user's answer to Claude's questions: a small bubble on the right. Its words select, and Copy Message copies
+/// the answer.
 struct AnswerBubble: View {
     let text: String
 
@@ -794,9 +885,8 @@ struct AnswerBubble: View {
                 Text("Answered")
                     .font(AuroraFont.ui(11.5, .semibold, relativeTo: .caption))
                     .foregroundStyle(Aurora.text4)
-                Text(verbatim: text)
-                    .font(AuroraFont.ui(14, relativeTo: .subheadline))
-                    .foregroundStyle(Aurora.text2)
+                TypedText(text: text, font: { AuroraFont.uiFont(14, relativeTo: .subheadline, traits: $0) },
+                          color: Aurora.text2)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 12)
@@ -804,6 +894,7 @@ struct AnswerBubble: View {
             .background(bubbleShape.fill(Aurora.bg2))
             .overlay(bubbleShape.strokeBorder(Aurora.line, lineWidth: 1))
         }
+        .environment(\.messageText, text)
     }
 }
 

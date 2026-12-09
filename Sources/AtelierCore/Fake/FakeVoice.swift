@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 
 /// Voice mode on the fake computer (protocol §6.7), with the phone as its ears and mouth: the computer has the
@@ -455,4 +454,3 @@ extension FakeHost {
         link.deliver(Self.encode(SpeechPayload(c: command)))
     }
 }
-#endif

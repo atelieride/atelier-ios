@@ -9,7 +9,8 @@ import XCTest
 /// there. `ATELIER_PERF_SIGNPOSTS` names the moments that build signs, comma-separated, or `none` (all of them when
 /// unset); a moment it doesn't sign is skipped, except entering a session, which every build also measures through the
 /// system's navigation transition (the push), so the two compare. The list's scroll at rest, what every row costs
-/// once nothing animates, is measured through the system's scroll signposts in every build.
+/// once nothing animates, is measured through the system's scroll signposts in every build, and so is the
+/// conversation's, over its richest entries.
 @MainActor
 final class MotionPerformanceTests: XCTestCase {
     private var app: XCUIApplication!
@@ -160,6 +161,51 @@ final class MotionPerformanceTests: XCTestCase {
         }
     }
 
+    /// s-refactor's conversation scrolled at rest, dragged then gliding, from its start (the overview's table, the
+    /// rich reply, the plan, the diff) toward newer entries and back, each run from the start: what the conversation's
+    /// rows cost. The app's CPU use is recorded too, the one cost a simulator reports. Skipped in a build whose fake
+    /// host has no conversation for s-refactor or no rich reply in it: both sides of a comparison scroll the same
+    /// entries, or neither is measured.
+    func testConversationScrollHitches() throws {
+        launch(oldAtelier: false, extra: ["-FakeHostRichReply", "YES", "-SteadyCaret", "YES"])
+        waitFor(element("session-s-polish"))
+        scrollTo("session-s-refactor").tap()
+        let list = app.collectionViews["conversation-list"]
+        // A build older than conversations opens s-refactor's terminal: no list comes, however long it is waited for.
+        guard list.waitForExistence(timeout: 20) else {
+            throw XCTSkip("No conversation: this build's fake host opens s-refactor as a terminal (older than "
+                          + "conversations).")
+        }
+        // A conversation that comes must load: a slow one fails here rather than skipping for a wrong reason.
+        waitFor(element("entry-160"), timeout: 20)
+        toTheConversationsStart()
+        // Where the flicks go, read before measuring: a query made while measuring (the list, to place a flick on it)
+        // has the app answer XCTest's snapshot of every row's accessibility, which would count as the scroll's cost.
+        let frame = list.frame
+        // The rich reply follows the overview (entry 4) as entry 5; without it, entry 5 is Claude's question. Entry 5
+        // can stand past the screen's edge under a tall overview, where it isn't laid out: it is brought on screen
+        // first, then the conversation goes back to its start.
+        let fifth = bringOnScreen("entry-5", in: frame)
+        guard fifth.label.hasPrefix("Claude: Selection sample") else {
+            throw XCTSkip("No rich reply: this build's fake host has no -FakeHostRichReply, so entry 5 is "
+                          + "\"\(fifth.label.prefix(40))\", and s-refactor's start differs from a build's that has it.")
+        }
+        toTheConversationsStart()
+        measure(metrics: [XCTOSSignpostMetric.scrollDraggingMetric, XCTOSSignpostMetric.scrollDecelerationMetric,
+                          XCTCPUMetric(application: app)],
+                options: fiveRuns) {
+            startMeasuring()
+            flick(frame, older: false)
+            RunLoop.current.run(until: Date().addingTimeInterval(2))
+            flick(frame, older: true)
+            RunLoop.current.run(until: Date().addingTimeInterval(2))
+            stopMeasuring()
+            // Back to the start, unmeasured: the two flicks needn't cancel out.
+            tapStatusBar()
+            RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        }
+    }
+
     func testSelectorHitches() throws {
         try requireSignpost("selector")
         launch()
@@ -224,14 +270,55 @@ final class MotionPerformanceTests: XCTestCase {
     // MARK: Driving the app
 
     /// The fake host, paired, silent; the launch animation only when asked; the moments' probes in sight. Claude
-    /// sessions open as their terminal (an Atelier older than conversations): entering a session is the terminal's
-    /// moment, measured against main's.
-    private func launch(animation: Bool = false, extra: [String] = []) {
+    /// sessions open as their terminal (an Atelier older than conversations) unless `oldAtelier` is false: entering a
+    /// session is the terminal's moment, measured against main's.
+    private func launch(animation: Bool = false, oldAtelier: Bool = true, extra: [String] = []) {
         app = XCUIApplication()
         app.launchArguments = ["-UseFakeHost", "YES", "-FakeHostFast", "YES", "-FakeHostPaired", "YES",
                                "-DisableNotifications", "YES", "-LaunchAnimation", animation ? "YES" : "NO",
-                               "-ExposeMotion", "YES", "-FakeHostOldAtelier", "YES"] + extra
+                               "-ExposeMotion", "YES"] + (oldAtelier ? ["-FakeHostOldAtelier", "YES"] : []) + extra
         app.launch()
+    }
+
+    /// The status bar's tap: the conversation goes to the top of the entries it has.
+    private func tapStatusBar() {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0)).withOffset(CGVector(dx: 0, dy: 25)).tap()
+    }
+
+    /// The conversation at its first entry, every page loaded: each status bar tap goes to the top of the entries
+    /// loaded, and the next older page comes in.
+    private func toTheConversationsStart() {
+        let first = element("entry-1")
+        for _ in 0..<12 where !first.exists {
+            tapStatusBar()
+            RunLoop.current.run(until: Date().addingTimeInterval(2))
+        }
+        waitFor(first)
+        tapStatusBar()
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+    }
+
+    /// The entry `id` near the conversation's start, laid out: the conversation dragged toward newer entries (held,
+    /// so it doesn't glide past) until it is. Fails the test if it never comes.
+    private func bringOnScreen(_ id: String, in frame: CGRect) -> XCUIElement {
+        let entry = element(id)
+        let corner = app.coordinate(withNormalizedOffset: .zero)
+        let at = { (y: CGFloat) in corner.withOffset(CGVector(dx: frame.midX, dy: frame.minY + frame.height * y)) }
+        for _ in 0..<6 where !entry.waitForExistence(timeout: 2) {
+            at(0.8).press(forDuration: 0.05, thenDragTo: at(0.45), withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        waitFor(entry)
+        return entry
+    }
+
+    /// A fast flick on the conversation whose list stands at `frame` (in the app's coordinates), from below the
+    /// navigation bar it runs under (a swipe can start on the bar, which takes the touch): `older`, toward its start.
+    /// Placed from the app's corner, so no query of the list is made.
+    private func flick(_ frame: CGRect, older: Bool) {
+        let (from, to): (CGFloat, CGFloat) = older ? (0.35, 0.9) : (0.9, 0.35)
+        let corner = app.coordinate(withNormalizedOffset: .zero)
+        let at = { (y: CGFloat) in corner.withOffset(CGVector(dx: frame.midX, dy: frame.minY + frame.height * y)) }
+        at(from).press(forDuration: 0.01, thenDragTo: at(to), withVelocity: .fast, thenHoldForDuration: 0)
     }
 
     /// The list, with the fake host's state script on.

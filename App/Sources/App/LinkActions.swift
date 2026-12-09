@@ -8,7 +8,9 @@ import Foundation
 /// can't be reached in time is said so, and nothing is kept to do later. An Allow or Deny is never sent from the link
 /// itself: it opens a Face ID confirmation of that very request (`AnswerSheet`).
 extension Router {
-    func handle(_ link: AtelierLink, model: AppModel) async {
+    /// `showingSession`: an Allow or Deny on a notification, which is about one session: that session opens, and the
+    /// confirmation comes up over it, so the person is there once it is answered.
+    func handle(_ link: AtelierLink, model: AppModel, showingSession: Bool = false) async {
         let arrived = ContinuousClock.now
         guard await waitUntilUnlocked() else { return }
         // The link takes over the screen: while it waits, the list shows how the connection is going, and what it
@@ -44,6 +46,7 @@ extension Router {
                 alert = Alert(title: "Can't answer", message: "That session has ended.")
                 return
             }
+            if showingSession { openSession(session) }
             // The Face ID of an unlock made after this link arrived (the app was locked, and opened for this tap)
             // counts for its answer from now, however long the computer took after the unlock. Any earlier unlock
             // was for something else: the sheet asks its own Face ID.

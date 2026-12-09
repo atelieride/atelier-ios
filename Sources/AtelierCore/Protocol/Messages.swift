@@ -29,6 +29,10 @@ public enum HostMessage: Sendable, Equatable {
     /// How far an `analyzeContext` has gone, then its answer: what fills the session's context.
     case contextStep(rid: Int, id: String, step: ContextStep)
     case context(rid: Int, id: String, report: ContextReport)
+    /// A project's changed files, answering `listChanges`.
+    case changes(rid: Int, list: ChangeList)
+    /// One changed file's diff, answering `readDiff`.
+    case diff(rid: Int, diff: FileDiff)
     /// Voice mode as the computer shows it, wherever it runs; nil once it is off (§6.7).
     case voice(VoiceView?)
     /// What this phone's ears and mouth are to do, while it has the voice (§6.7).
@@ -160,6 +164,11 @@ extension HostMessage: Decodable {
             }
         case "speech":
             self = (try? c.decode(SpeechCommand.self, forKey: .c)).map(HostMessage.speech) ?? .unknown(type: type)
+        case "changes":
+            // The message's own fields are the list's.
+            self = .changes(rid: try c.decode(Int.self, forKey: .rid), list: try ChangeList(from: decoder))
+        case "diff":
+            self = .diff(rid: try c.decode(Int.self, forKey: .rid), diff: try FileDiff(from: decoder))
         default:
             self = .unknown(type: type)
         }
@@ -235,6 +244,10 @@ public enum DeviceMessage: Sendable, Equatable {
     case voiceChoose(n: Int, key: VoiceDialogKey)
     /// What this phone's ears and mouth did.
     case speech(SpeechEvent)
+    /// Asks for a project's changed files (wire type `changes`); a project without an open window is refused.
+    case listChanges(rid: Int, project: String)
+    /// Asks for one changed file's diff (wire type `diff`), named by the `key` a `changes` gave.
+    case readDiff(rid: Int, project: String, key: String)
 
     /// The longest name `rename`, `renamePlace`, `workspace` and `activity` take. Counted in UTF-16 code units, as the
     /// host's JavaScript counts a string's length, so a name the host accepts is never cut there.
@@ -323,6 +336,8 @@ public enum DeviceMessage: Sendable, Equatable {
         case .voiceHush: "voiceHush"
         case .voiceChoose: "voiceChoose"
         case .speech: "speech"
+        case .listChanges: "changes"
+        case .readDiff: "diff"
         }
     }
 }
@@ -460,6 +475,13 @@ extension DeviceMessage: Encodable {
              .analyzeContext(let rid, let id):
             try c.encode(rid, forKey: .rid)
             try c.encode(id, forKey: .id)
+        case .listChanges(let rid, let project):
+            try c.encode(rid, forKey: .rid)
+            try c.encode(project, forKey: .project)
+        case .readDiff(let rid, let project, let key):
+            try c.encode(rid, forKey: .rid)
+            try c.encode(project, forKey: .project)
+            try c.encode(key, forKey: .key)
         case .choose(let rid, let id, let ask, let n, let label, let text):
             try c.encode(rid, forKey: .rid)
             try c.encode(id, forKey: .id)

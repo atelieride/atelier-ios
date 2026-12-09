@@ -111,7 +111,13 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
     /// The list is being placed at the bottom: the layout passes the placing runs don't start it again from inside.
     private var placing = false
     /// The reader is at the bottom: what comes keeps the list there. Every scroll but the list's own decides it.
-    private var stuck = true
+    /// While text is selected the list holds still: `stuck` reads false, and what is written to it goes to
+    /// `stuckBeforeSelection`, where the list goes back to once the selection ends.
+    private var stuck: Bool {
+        get { !selecting && keptToBottom }
+        set { if selecting { stuckBeforeSelection = newValue } else { keptToBottom = newValue } }
+    }
+    private var keptToBottom = true
     /// The list is moving itself (its own offset writes, inset changes, updates): a scroll then isn't the reader's.
     private var ownMoves = 0
     /// An animated scroll: the list's own (to the bottom, revealing a detail), UIKit's back into the content after
@@ -146,6 +152,27 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
     /// the layout at the new height keeps the bottom in view. UIKit can move the offset inside that layout, before the
     /// list hears of the new height, and such a scroll mustn't decide that the reader left the bottom.
     private var keepsBottom = false
+    /// Text in the list is selected (`TextSelection`): the list holds still meanwhile, as for a reader further up.
+    private var selecting = false
+    /// Whether the list keeps to the bottom while text is selected (`stuck` as it was, and as written since): it goes
+    /// back there once the selection ends.
+    private var stuckBeforeSelection = false
+    /// The reader moved the list, or unfolded or folded a row, while text was selected: the list stays where they
+    /// left it once the selection ends.
+    private var scrolledWhileSelecting = false
+    /// A card came, or showed a new page, while text was selected, that the list would have brought into view: it
+    /// comes into view once the selection ends.
+    private var cardWhileSelecting = false
+    /// The list's height when the selection began: taller once it ends, the keyboard went for it.
+    private var heightWhenSelecting: CGFloat = 0
+    /// The selection ended with the keyboard down for it: the list still holds a moment, until its height settles.
+    private var settling = false
+    /// A tap anywhere in the list but on the selected text clears the selection.
+    private var tapOutside: UITapGestureRecognizer!
+    /// The view a tap that may clear the selection first landed on.
+    private weak var tapLandedOn: UIView?
+    /// Bumped as a selection begins: the wait of one that ended a moment ago (`settling`) is over.
+    private var settleToken = 0
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -164,6 +191,13 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         collectionView.onLayout = { [weak self] in self?.listDidLayout() }
         collectionView.onAdjustment = { [weak self] in self?.adjusting() }
         collectionView.onResize = { [weak self] old in self?.resized(from: old) }
+        collectionView.onWillGrow = { [weak self] in self?.holdForAPress() }
+        // The tap still reaches what it landed on (a tool row unfolds, a link opens).
+        tapOutside = UITapGestureRecognizer(target: self, action: #selector(tappedOutsideSelection))
+        tapOutside.cancelsTouchesInView = false
+        tapOutside.delaysTouchesEnded = false
+        tapOutside.delegate = self
+        collectionView.addGestureRecognizer(tapOutside)
         view.addSubview(collectionView)
         self.collectionView = collectionView
 
@@ -179,6 +213,12 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
                 : collectionView.dequeueConfiguredReusableCell(using: rowCell, for: path, item: id)
         }
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self], action: #selector(textSizeChanged))
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        // The list on screen hears what is selected in it.
+        TextSelection.shared.onChange = { [weak self] up in self?.selectionChanged(up) }
     }
 
     override func viewDidDisappear(_ animated: Bool) {
@@ -248,6 +288,13 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         olderReachable = list.olderReachable
         if case .top(.more)? = list.content[Self.topID] { askedOlder = false }
         update()
+        if askedDown || askedCard, positioned, selecting || settling {
+            // The reader moves on from what was selected (a pill's tap): the list lets go of it, and of the room it
+            // kept under the content, before it goes.
+            scrolledWhileSelecting = true
+            TextSelection.shared.clear()
+            if selecting { selectionEnded(now: true) } else { settling = false; letGo() }
+        }
         if askedDown, positioned {
             stuck = true
             scrollToBottom(animated: true)
@@ -291,7 +338,12 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         let newCard = Self.card(in: content)
         let cardChanged = newCard.map { new in oldCard.map { $0.page != new.page || $0.armed != new.armed } ?? true }
             ?? false
-        let followsCard = cardChanged && positioned && (stuck || (oldCard != nil && cardInView))
+        // While text is selected the list holds still: a card it would have followed comes into view once the
+        // selection ends.
+        let wouldFollowCard = cardChanged && positioned
+            && ((selecting ? stuckBeforeSelection : stuck) || (oldCard != nil && cardInView))
+        if selecting, wouldFollowCard { cardWhileSelecting = true }
+        let followsCard = wouldFollowCard && !selecting
         shownIDs = ids
         shownContent = content
         shownStyle = list.style
@@ -390,6 +442,9 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         // Twice: rows laid out at the new place can take their real height and move the anchor again.
         for _ in 0..<2 {
             guard let frame = collectionView.layoutAttributesForItem(at: path)?.frame else { break }
+            // While text is selected the row goes back where it was even past the content's new end (a row gone
+            // below it): the list makes room for it there.
+            collectionView.keepReachable(frame.minY - anchor.offset)
             let y = min(max(frame.minY - anchor.offset, -collectionView.adjustedContentInset.top), bottomOffset)
             if abs(collectionView.contentOffset.y - y) < 0.5 { break }
             setOffset(y)
@@ -492,6 +547,8 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
     /// The reader is about to unfold or fold something in `row`.
     private func readerChanges(_ row: String) {
         guard positioned else { return }
+        // The reader's place is kept around the row: the end of a selection doesn't take the list from it.
+        if selecting { scrolledWhileSelecting = true }
         readingToken += 1
         let token = readingToken
         reading = (row, visibleAnchors(), token)
@@ -560,7 +617,9 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
             if !placing { positionAtBottom() }
             return
         }
-        fitShortContent()
+        // While text is selected (and while the list settles after) the room above a short conversation stays as it
+        // is: rows coming in below, or the keyboard going, would otherwise move the words selected.
+        if !selecting, !settling { fitShortContent() }
         // The glide to the card was aimed before the list took its new height (the composer giving way to the card)
         // or before the rows on the way took theirs: it aims again.
         if gliding == .toCard, let aimed = cardTarget, let target = cardOffset, abs(target - aimed) > 0.5 {
@@ -650,16 +709,19 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         lastScroll = CACurrentMediaTime()
         guard positioned else { return }
         // Any scroll but the list's own is the reader's (a drag, a glide, the status bar, VoiceOver, a keyboard): it
-        // decides whether the list keeps to the bottom.
-        if ownMoves == 0, !keepsBottom, gliding == nil || gliding == .toTop { stuck = atBottom }
+        // decides whether the list keeps to the bottom, once no text is selected.
+        if ownMoves == 0, !keepsBottom, gliding == nil || gliding == .toTop {
+            if selecting { scrolledWhileSelecting = true } else { stuck = atBottom }
+        }
         reportPosition()
         askForOlderIfNear()
     }
 
     /// The list is about to be laid out at a new height: whether the reader was at the bottom is decided at the old
-    /// one.
+    /// one. While text is selected it doesn't keep its bottom: the keyboard going as a hold takes the focus leaves the
+    /// words held where they were.
     private func resized(from oldHeight: CGFloat) {
-        guard positioned, !moving else { return }
+        guard positioned, !moving, !selecting else { return }
         let inset = collectionView.adjustedContentInset
         let oldBottom = max(-inset.top, collectionView.contentSize.height + inset.bottom - oldHeight)
         if stuck || oldBottom - collectionView.contentOffset.y <= Self.bottomSlack { keepsBottom = true }
@@ -667,7 +729,10 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
 
     func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
         guard positioned else { return false }
-        // The reader asked for the top: what comes meanwhile waits, then goes in above without moving them.
+        // The reader asked for the top: what was selected goes, and what comes meanwhile waits, then goes in above
+        // without moving them.
+        if selecting { scrolledWhileSelecting = true }
+        TextSelection.shared.clear()
         stuck = false
         glide(.toTop)
         return true
@@ -682,6 +747,10 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         // The reader took over from a scroll the list was animating.
         gliding = nil
+        // A drag moves on from what was selected; the room the hold kept goes once it stops.
+        if selecting || settling { scrolledWhileSelecting = true }
+        settling = false
+        TextSelection.shared.clear()
     }
 
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
@@ -715,8 +784,10 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         stopped()
     }
 
-    /// The list stopped: what came meanwhile goes in, once the scroll view has let go of the gesture.
+    /// The list stopped: the room a selection kept under the content goes, and what came meanwhile goes in, once the
+    /// scroll view has let go of the gesture.
     private func stopped() {
+        releaseHeldRoom()
         Task { @MainActor [weak self] in
             guard let self, self.held else { return }
             self.update()
@@ -746,6 +817,156 @@ final class ConversationListController: UIViewController, UICollectionViewDelega
         // The top row's spinner turns for as long as its view lives: off screen, the row lets it go.
         if cell is TopCell { cell.contentConfiguration = nil }
     }
+
+    // MARK: Selection
+
+    /// A selection came up in the list's text, or none is left. None left is decided a turn later: a selection moving
+    /// to another text view can say so between the old view letting go and the new one taking it.
+    private func selectionChanged(_ up: Bool) {
+        if up {
+            selectionBegan()
+        } else {
+            Task { @MainActor [weak self] in
+                guard TextSelection.shared.active == nil else { return }
+                self?.selectionEnded()
+            }
+        }
+    }
+
+    /// The list holds still, as for a reader further up: what comes goes in without moving it (`stuck` reads false).
+    private func selectionBegan() {
+        // A selection taking over from another goes on holding the list as it was before the first.
+        guard !selecting else { return }
+        // Ended a moment ago and still settling, the last hold goes on.
+        if !settling {
+            stuckBeforeSelection = stuck
+            heightWhenSelecting = collectionView.bounds.height
+        }
+        settling = false
+        settleToken += 1
+        selecting = true
+        scrolledWhileSelecting = false
+        cardWhileSelecting = false
+        // A height change under way (the keyboard going) no longer keeps the bottom.
+        keepsBottom = false
+        collectionView.holdsOffset = true
+    }
+
+    /// The selection is over. A drag or a glide under way is the reader's: it carries on over the room the hold kept,
+    /// which goes once the list stops (`stopped`), and their scrolls decide whether the list keeps to the bottom. A
+    /// list taller than when the selection began (the keyboard went for it) lets go a moment later, still holding
+    /// meanwhile: the composer taking the focus brings the keyboard back up, which takes that room back by itself,
+    /// nothing moving. Otherwise, or `now`, the list lets go at once.
+    private func selectionEnded(now: Bool = false) {
+        guard selecting else { return }
+        selecting = false
+        collectionView.holdsOffset = false
+        guard positioned else { return }
+        if moving || collectionView.isTracking {
+            stuck = atBottom
+            reportPosition()
+            return
+        }
+        guard !now, collectionView.bounds.height > heightWhenSelecting + 0.5 else { return letGo() }
+        settling = true
+        stuck = false
+        let token = settleToken
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(Self.stillness))
+            guard let self, self.settleToken == token, self.settling else { return }
+            self.settling = false
+            if self.moving || self.collectionView.isTracking { return }
+            self.letGo()
+        }
+    }
+
+    /// The list goes where it would be without the selection: to the card it held back, or to the bottom it kept to,
+    /// unless the reader moved it meanwhile.
+    private func letGo() {
+        fitShortContent()
+        if !scrolledWhileSelecting, cardWhileSelecting, cardOffset != nil {
+            // The card's place is worked out without the room the hold kept.
+            itself { collectionView.releaseRoom() }
+            showCard(animated: true)
+        } else if !scrolledWhileSelecting, stuckBeforeSelection {
+            stuck = true
+            itself { collectionView.releaseRoom() }
+            scrollToBottom(animated: true)
+        } else {
+            stuck = atBottom
+            releaseHeldRoom()
+        }
+        reportPosition()
+    }
+
+    /// The room the hold kept under the content goes, the list where it stands; one left in that room, or keeping to
+    /// the bottom, glides back to the content's end.
+    private func releaseHeldRoom() {
+        guard !selecting, !settling, collectionView.heldRoom > 0 else { return }
+        itself { collectionView.releaseRoom() }
+        guard positioned else { return }
+        if stuck || collectionView.contentOffset.y > bottomOffset + 0.5 {
+            stuck = true
+            scrollToBottom(animated: true)
+        }
+    }
+
+    /// A tap in the list away from the selected text clears the selection.
+    @objc private func tappedOutsideSelection() {
+        guard let selected = TextSelection.shared.active else { return }
+        // On the selected text (or its handles) the tap is the text view's own: it moves or hides the selection. Where
+        // the finger landed decides, wherever the text is when it lifts: a hold that selects a word can last while the
+        // keyboard goes. A hold on a text drawn until then landed on its box, before the text view it turned into.
+        if tapLandedOn?.isDescendant(of: selected) == true { return }
+        if let box = tapLandedOn as? SelectableTextBox, box.textView === selected { return }
+        TextSelection.shared.clear()
+    }
+
+    /// The list is about to grow taller. A hold on its text can be why: UIKit sends the keyboard away as the hold
+    /// begins, before it gives the text the focus (and before or after its notice that the keyboard goes), and setting
+    /// the taller height pulls a list at its bottom down with the keyboard. The selection begins now, so the list
+    /// already holds still as it grows.
+    private func holdForAPress() {
+        guard positioned, !selecting, TextSelection.shared.active == nil,
+              let pressed = Self.textPressedToSelect(in: collectionView) else { return }
+        TextSelection.shared.began(pressed)
+        // A hold's text takes the focus in the same turn. A press that never takes it (a link's menu, a pointer)
+        // selects nothing: the list holds for it no longer than that.
+        Task { @MainActor [weak pressed] in
+            guard let pressed, TextSelection.shared.active === pressed, !pressed.isFirstResponder else { return }
+            TextSelection.shared.ended(pressed)
+        }
+    }
+
+    /// The selectable text in `view` being pressed to select, if any.
+    private static func textPressedToSelect(in view: UIView) -> SelectableTextView? {
+        for subview in view.subviews {
+            if let text = subview as? SelectableTextView {
+                if text.isPressedToSelect { return text }
+            } else if let text = textPressedToSelect(in: subview) {
+                return text
+            }
+        }
+        return nil
+    }
+}
+
+extension ConversationListController: UIGestureRecognizerDelegate {
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        if gestureRecognizer === tapOutside { tapLandedOn = touch.view }
+        return true
+    }
+
+    /// The tap that clears a selection is looked at only while there is one.
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        gestureRecognizer !== tapOutside || TextSelection.shared.active != nil
+    }
+
+    /// It recognises alongside every other gesture in the list: rows, buttons and links still get their taps.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        gestureRecognizer === tapOutside
+    }
 }
 
 /// The collection view, telling its controller after each layout pass (rows take their real height there) and
@@ -756,26 +977,84 @@ private final class ListView: UICollectionView {
     var onAdjustment: (() -> Void)?
     /// The height changed, with the one before: told before UIKit lays the list out at the new one.
     var onResize: ((CGFloat) -> Void)?
+    /// The height is about to grow: told first, before the room the offset needs is worked out and before UIKit,
+    /// setting the new height, pulls an offset left past the content's end back in.
+    var onWillGrow: (() -> Void)?
     /// The controller has placed the list at the bottom: until then it is hidden, and nothing scrolls it animated.
     var placed = false
     private var sizing = false
+    /// The list holds its offset (text in it is selected): when the offset would fall past the content's end (the
+    /// content shrinking, the list growing taller as the keyboard goes), room goes under the content first, so UIKit
+    /// never scrolls the words selected away. The room stays until `releaseRoom`.
+    var holdsOffset = false
+    /// The room added under the content to keep the offset reachable.
+    private(set) var heldRoom: CGFloat = 0
+    private var releasing = false
 
     override var frame: CGRect {
-        didSet { if frame.height != oldValue.height { onResize?(oldValue.height) } }
+        willSet { if newValue.height > frame.height { heightWillGrow(to: newValue.height) } }
+        didSet { if frame.height != oldValue.height { heightChanged(from: oldValue.height) } }
     }
 
     override var bounds: CGRect {
-        didSet { if bounds.height != oldValue.height { onResize?(oldValue.height) } }
+        willSet { if newValue.height > bounds.height { heightWillGrow(to: newValue.height) } }
+        didSet { if bounds.height != oldValue.height { heightChanged(from: oldValue.height) } }
+    }
+
+    /// Taller (the keyboard going): the controller hears of it first, then a held offset gets the room it needs.
+    private func heightWillGrow(to height: CGFloat) {
+        onWillGrow?()
+        keepReachable(height: height)
+    }
+
+    /// Shorter (the keyboard coming up), the list reaches further down by itself: the room shrinks to what it still
+    /// needs, nothing moving. Then the controller hears of the new height.
+    private func heightChanged(from oldHeight: CGFloat) {
+        if bounds.height < oldHeight, heldRoom > 0 {
+            let inset = adjustedContentInset
+            let end = max(-inset.top, contentSize.height + inset.bottom - heldRoom - bounds.height)
+            let needed = max(0, contentOffset.y - end)
+            if needed < heldRoom - 0.5 { setRoom(needed) }
+        }
+        onResize?(oldHeight)
     }
 
     override var contentSize: CGSize {
         get { super.contentSize }
         set {
+            keepReachable(contentHeight: newValue.height)
             // Setting the size is where UIKit scrolls back into a content that shrank under the offset.
             sizing = true
             defer { sizing = false }
             super.contentSize = newValue
         }
+    }
+
+    /// While the offset is held, adds the room under the content that keeps `y` (the offset, by default) reachable at
+    /// that height and content.
+    func keepReachable(_ y: CGFloat? = nil, height: CGFloat? = nil, contentHeight: CGFloat? = nil) {
+        guard holdsOffset else { return }
+        let inset = adjustedContentInset
+        let end = max(-inset.top, (contentHeight ?? contentSize.height) + inset.bottom - (height ?? bounds.height))
+        let missing = (y ?? contentOffset.y) - end
+        if missing > 0.5 { setRoom(heldRoom + missing) }
+    }
+
+    /// Takes the room back, the offset where it was: past the content's end for a moment, until the controller glides
+    /// it back in.
+    func releaseRoom() {
+        if heldRoom > 0 { setRoom(0) }
+    }
+
+    /// Sets the room under the content, the offset where it was. UIKit's own scroll back into the content is refused
+    /// meanwhile: once under way, an offset write wouldn't stop it.
+    private func setRoom(_ room: CGFloat) {
+        let y = contentOffset.y
+        releasing = true
+        defer { releasing = false }
+        contentInset.bottom += room - heldRoom
+        heldRoom = room
+        if abs(contentOffset.y - y) > 0.5 { contentOffset.y = y }
     }
 
     override func setContentOffset(_ contentOffset: CGPoint, animated: Bool) {
@@ -784,6 +1063,7 @@ private final class ListView: UICollectionView {
         // after the list is placed (the list's own offset writes don't stop it), pull it up from the bottom by what
         // the content shrank, and count as the reader's scroll.
         if animated, !placed { return super.setContentOffset(contentOffset, animated: false) }
+        if animated, releasing { return }
         if animated, sizing, abs(contentOffset.y - self.contentOffset.y) > 0.5 { onAdjustment?() }
         super.setContentOffset(contentOffset, animated: animated)
     }

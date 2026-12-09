@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UserNotifications
 @testable import AtelierCore
 
 @Suite("Push notifications: keys, sealing, the keys' store (protocol §7)")
@@ -168,6 +169,90 @@ struct PushInboxTests {
         altered["p"] = String(vector.p.dropLast(2)) + "AA"
         #expect(PushInbox.open(altered, keys: store) == nil)
         #expect(PushInbox.route(["aps": [:]]) == nil)
+    }
+
+    /// A notice the extension opened, sealed and opened again as a delivered one would be.
+    static func opened(_ json: String, computer: UUID = UUID()) throws -> PushInbox.Opened {
+        let store = InMemoryPushKeyStore()
+        let key = try store.key(for: computer)
+        let sealed = try PushSeal.seal(Data(json.utf8), key: key)
+        return try #require(PushInbox.open(["aps": [:], "k": key.keyId, "p": sealed], keys: store))
+    }
+
+    static let waitingWithKey = #"{"v":1,"kind":"waiting","title":"Refactor the sidebar","subtitle":"aurora-web","body":"Needs permission · Bash npm test","project":"p-aurora","id":"s-refactor","at":1,"wait":"w-refactor-1"}"#
+
+    @Test("a permission its row can answer: the notice carries the wait, gets Allow and Deny, and leaves the wait for the app")
+    func answerableNotice() throws {
+        let computer = UUID()
+        let opened = try Self.opened(Self.waitingWithKey, computer: computer)
+        #expect(opened.notice.wait == "w-refactor-1")
+        #expect(opened.categoryIdentifier == PushInbox.answerCategory)
+        let route = try #require(PushInbox.route(opened.routeInfo))
+        #expect(route == PushInbox.Route(computer: computer, terminal: "s-refactor", wait: "w-refactor-1"))
+    }
+
+    @Test("the extension trusts only what it opened: a relay's own category and route are dropped")
+    func dressTrustsOnlyTheOpenedNotice() throws {
+        // What a relay could put on a notification the extension can't open: buttons and a request of its choosing.
+        let forged: [AnyHashable: Any] = ["aps": ["category": "answer"],
+                                         "atelier": ["computer": UUID().uuidString, "id": "s-other", "wait": "w-forged"]]
+        let plain = UNMutableNotificationContent()
+        plain.userInfo = forged
+        plain.categoryIdentifier = PushInbox.answerCategory
+        PushInbox.dress(plain, with: nil, register: {})
+        #expect(plain.categoryIdentifier == "")
+        #expect(plain.userInfo["atelier"] == nil)
+        #expect(PushInbox.route(plain.userInfo) == nil)
+
+        let computer = UUID()
+        let opened = try Self.opened(Self.waitingWithKey, computer: computer)
+        let dressed = UNMutableNotificationContent()
+        dressed.userInfo = forged
+        var registered = false
+        PushInbox.dress(dressed, with: opened, register: { registered = true })
+        #expect(registered)
+        #expect(dressed.title == "Refactor the sidebar")
+        #expect(dressed.subtitle == "aurora-web")
+        #expect(dressed.body == "Needs permission · Bash npm test")
+        #expect(dressed.threadIdentifier == opened.threadIdentifier)
+        #expect(dressed.categoryIdentifier == PushInbox.answerCategory)
+        #expect(PushInbox.route(dressed.userInfo) == PushInbox.Route(computer: computer, terminal: "s-refactor",
+                                                                      wait: "w-refactor-1"))
+    }
+
+    @Test("no Allow and Deny without a wait, nor on a notice that isn't a wait: as before")
+    func plainNotices() throws {
+        let older = #"{"v":1,"kind":"waiting","title":"T","subtitle":"S","body":"Needs permission · Bash ls","project":"p","id":"t","at":1}"#
+        let question = #"{"v":1,"kind":"waiting","title":"T","subtitle":"S","body":"Has a question","project":"p","id":"t","at":1}"#
+        let done = #"{"v":1,"kind":"done","title":"T","subtitle":"S","body":"Finished","project":"p","id":"t","at":1,"wait":"w"}"#
+        for json in [older, question, done] {
+            let opened = try Self.opened(json)
+            #expect(opened.categoryIdentifier == nil, "\(json)")
+        }
+        #expect(try #require(PushInbox.route(try Self.opened(older).routeInfo)).wait == nil)
+        // A wait on a notice that isn't one (an Atelier gone wrong) answers nothing either.
+        #expect(try #require(PushInbox.route(try Self.opened(done).routeInfo)).wait == nil)
+    }
+
+    @Test("Allow or Deny on the notification is the answer link of that very request; a plain tap is none")
+    func answerLinks() throws {
+        let computer = UUID()
+        let info = try Self.opened(Self.waitingWithKey, computer: computer).routeInfo
+        #expect(PushInbox.answerLink(info, action: PushInbox.allowAction)
+                == .answer(computer: computer, session: "s-refactor", wait: "w-refactor-1", choice: .allow))
+        #expect(PushInbox.answerLink(info, action: PushInbox.denyAction)
+                == .answer(computer: computer, session: "s-refactor", wait: "w-refactor-1", choice: .deny))
+        #expect(PushInbox.answerLink(info, action: "com.apple.UNNotificationDefaultActionIdentifier") == nil)
+        #expect(PushInbox.answerLink(info, action: "com.apple.UNNotificationDismissActionIdentifier") == nil)
+        // A notice without a wait never answers, whatever the action says.
+        let older = try Self.opened(#"{"v":1,"kind":"waiting","title":"T","subtitle":"S","body":"B","project":"p","id":"t","at":1}"#)
+        #expect(PushInbox.answerLink(older.routeInfo, action: PushInbox.allowAction) == nil)
+        // The extension couldn't run: the payload itself, opened with the key the app keeps.
+        let store = InMemoryPushKeyStore()
+        let key = try store.key(for: computer)
+        let sealed = try PushSeal.seal(Data(Self.waitingWithKey.utf8), key: key)
+        #expect(PushInbox.answerLink(["aps": [:], "k": key.keyId, "p": sealed], action: PushInbox.denyAction, keys: store)
+                == .answer(computer: computer, session: "s-refactor", wait: "w-refactor-1", choice: .deny))
     }
 
     @Test("a tap on a notice the extension couldn't open still finds its session through the key")

@@ -666,3 +666,49 @@ and four to six taps, with a weak preselection (spec: `docs/superpowers/specs/20
   only when it changes: a write as each session opened delayed taps during the split's selection glide. Unpairing a
   computer forgets its places, with its look.
 - UI tests: `-FakeHostWorkFiveHour <pct>`, `-FakeHostOneAccount YES`, `-FakeHostRefusesCreate YES`.
+
+## v1.12: Allow and Deny on notifications
+
+Asked by the product owner: answer a permission request from its notification, through Face ID as from a widget
+(spec: `docs/superpowers/specs/2026-11-30-notification-answers-design.md`).
+
+### Decisions
+
+- Atelier adds the state's `wait` key to a `waiting` notice whose request a row can answer (protocol §7); every
+  other notice, and every notice from an older Atelier, has none and shows no buttons.
+- The extension sets the `answer` category (Allow, Deny; both `.foreground`) on such a notice, registering it first
+  so the buttons show before the app has run since an update; the app registers it at launch too.
+- Allow or Deny follows `atelier://answer` with that key, as a widget's does (`PushInbox.answerLink`): the link waits
+  for the app lock and the computer's fresh state, then the notification's session opens with the confirmation of
+  that very request over it. A plain tap is unchanged.
+- UI tests: `-NotificationActionAtLaunch allow|deny|open` delivers the fake world's notice as the extension leaves
+  it; `scripts/push-check.sh --answer` presses a real banner on the simulator (its payload names the category, since
+  `simctl push` skips the extension).
+
+### Checked on a device
+
+- [ ] A real push about a permission shows Allow and Deny when pressed.
+- [ ] Allow from the Lock Screen: the phone's unlock, then Face ID once for that request, then the answer.
+
+## v1.13: a session's changes
+
+Asked by the product owner: see from the phone what a session changed, read-only, filtered as the computer's Changes
+(spec: `docs/superpowers/specs/2026-11-30-session-changes-design.md`, plan:
+`docs/superpowers/plans/2026-12-04-session-changes.md`).
+
+### Decisions
+
+- Owner's rulings: no commit or push from the phone, no comments on lines; scopes as on the computer (this session, its
+  activity, its workspace, the whole project), and every opening starts on this session.
+- The computer sends counts in `state` (`Session.changes`, `Project.changes`, open windows only), the project's files
+  on `changes` (opaque keys, never a path from the phone) and one file's hunks on `diff`; the phone scopes the list
+  itself from `layout`, with the computer's rules (a session placed elsewhere only through `members`).
+- Ways in: a files pill beside the background chips above the composer, ··· › Changes in Claude sessions, a files
+  button on each To review row (online only). The sheet has its own list → file navigation; previous/next follow the
+  list as shown (repositories in order).
+- Removed lines carry no number, so the column always reads upward; a deleted file's lines keep their old numbers.
+- Automatic re-reads are spaced 3 s (the computer's budget is 20 a minute) and always read the last change; a `busy`
+  is tried once more. Right after a window opens the computer answers `busy` "still reading" and the phone waits.
+- UI tests: `-OpenChangesAtLaunch <session>`, `-FakeHostChangesOlderAtelier`, `-FakeHostChangesClosed`,
+  `-FakeHostChangesGone <key>`, `-FakeHostChangesCut`, `-FakeHostChangesOpening <n>`,
+  `-FakeHostChangesDiffFailAfter <n>`, `-FakeHostAwaySignal <name>`.

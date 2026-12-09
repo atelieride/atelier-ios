@@ -35,17 +35,42 @@ import UIKit
 ///                               `paste` as messages it doesn't understand
 ///   -FakeHostPredatesContext YES   the fake computer's Atelier predates analysing a session's context: it refuses
 ///                               `context` as a message it doesn't understand
+///   -FakeHostChangesOlderAtelier YES   the fake computer's Atelier predates the changes view (version 0.2.0-beta.37
+///                               unless -FakeHostAtelierVersion says another): its state carries no `changes`, and
+///                               `changes` and `diff` are refused as messages it doesn't understand
+///   -FakeHostChangesClosed YES   the fake computer refuses `changes` and `diff` as a project whose window is closed
+///                               does, though its state still counts the changes
+///   -FakeHostChangesGone <key>  that listed file was committed since: its `diff` is refused as no longer changed, and
+///                               the lists leave it out from then on
+///   -FakeHostChangesCut YES     refresh.ts's diff is 2000 added lines and cut, as a file over the computer's cap
+///   -FakeHostChangesFailAfter <n>   the fake computer answers that many `changes`, then fails every one after
+///   -FakeHostChangesDiffFailAfter <n>   the fake computer answers that many `diff`, then fails every one after
+///   -FakeHostChangesOpening <n>   aurora-web's window opens only with the phone's Open Window (until then `changes`
+///                               and `diff` are refused as a closed window's); its first n after are answered "Atelier
+///                               is still reading this project's changes.", as before git has read a window just opened
+///   -FakeHostAwaySignal <name>  each post of the Darwin notification <name> sends the fake computer away (asleep:
+///                               offline, nothing reaches it) or brings it back (online, its state sent again)
 ///   -FakeHostContextLag <ms>    how long the fake computer's analysis of a session's context takes (1200 by default)
 ///   -FakeClipboardImages <n>    a paste finds that many fixture images and no text, in place of the system
 ///                               pasteboard (UI tests never touch the real one, which a simulator can share with the Mac)
 ///   -FakePhotoPicks <n>         the composer's "+" adds that many fixture images instead of opening the Photos picker
 ///                               (it runs out of the app's process)
+///   -FakePasteboard YES         Copy and Copy Message in the conversation go to a stand-in in the app instead of the
+///                               system pasteboard (UI tests never touch the real one), shown as the label of
+///                               `pasteboard-probe` (a nearly transparent point over the app)
+///   -FakeOpenURL YES            links tapped in the conversation's text open into a stand-in in the app instead of
+///                               the browser (a UI test stays in the app), the last one shown as the label of
+///                               `opened-link-probe` (a nearly transparent point over the app)
 ///   -FakeHostProbe YES          what the fake host received, by message type, as the label of `fake-host-probe`
 ///                               (a nearly transparent point over the app)
 ///   -FakeHostClaudeLag <ms>     how long the fake Claude works on a prompt, in milliseconds, instead of 900
 ///   -FakeHostPromptSignal <name>   with the fake host: a prompt's steps wait for the Darwin notification <name>
 ///                               instead of their lags; each post lets the next go (the prompt's entry, then the
 ///                               reply), so a UI test holds each phase while it looks at it
+///   -FakeHostRichReply YES      with the fake host: s-refactor's conversation gets one more reply after its overview
+///                               (entry 5) with every Markdown construct the conversation draws
+///   -FakeHostLongCode YES       with the fake host: s-flaky's conversation ends with one more reply (entry 48), a code
+///                               block of 40 lines that the conversation folds at 30
 ///   -FakeHostDropOnOlderPage YES   the network drops while the first older page of a conversation is on its way;
 ///                               the app connects again by itself
 ///   -FakeHostStartOverSignal <name>   once s-refactor's conversation is followed, posting the Darwin notification
@@ -59,8 +84,12 @@ import UIKit
 ///                               argument under that name would shadow every write Settings makes)
 ///   -LinkWaitSeconds <s>        how long a link from outside waits for its computer, instead of 15 seconds
 ///   -OpenLinkAtLaunch <url>     a link handed over as the app starts, as when a widget's tap launches it
+///   -OpenChangesAtLaunch <session id>   the Changes sheet of that session, opened once the computer's state lists it
 ///   -RunStartSessionIntent <project>   runs Start a session (Claude) in that project id as the app starts, as when
 ///                               Shortcuts, a control or the Action button launches it
+///   -NotificationActionAtLaunch allow|deny|open   with the fake host: as when Allow, Deny or a tap on the
+///                               notification "Refactor the sidebar needs permission" launches the app (the notice
+///                               as the notification extension leaves it, with that request's wait)
 ///   -WidgetGallery YES          every widget at its real size for each fixture, instead of the app (no model, no
 ///                               connection)
 ///   -WidgetGallerySection <widget>   with -WidgetGallery: that widget alone (needs-you, overview…), or lock-screen
@@ -112,7 +141,7 @@ import UIKit
 ///   -FakeMicrophoneDenied YES   with -FakeSpeech: the microphone counts as refused in Settings
 ///   -VoiceLiveActivity YES      with the fake host: voice mode shows its Live Activity, as it always does without it
 ///                               (off by default there, so UI tests leave nothing on the Lock Screen)
-/// Release builds ignore them: the fake host isn't compiled in.
+/// Release builds ignore them: the fake host is compiled in for the demo (`AppServices.demoModel`), never through these.
 struct LaunchOptions {
     var useFakeHost = false
     var fakeHostPaired = false
@@ -142,15 +171,29 @@ struct LaunchOptions {
     var fakeHostOldAtelier = false
     var fakeHostPredatesImages = false
     var fakeHostPredatesContext = false
+    var fakeHostChangesOlderAtelier = false
+    var fakeHostChangesClosed = false
+    var fakeHostChangesGone: String?
+    var fakeHostChangesCut = false
+    var fakeHostChangesFailAfter: Int?
+    var fakeHostChangesDiffFailAfter: Int?
+    var fakeHostChangesOpening: Int?
+    var fakeHostAwaySignal: String?
     var fakeHostContextLag: Duration?
     /// The fixture images a paste finds instead of the system pasteboard's; nil reads the pasteboard.
     var fakeClipboardImages: Int?
     /// The fixture images "+" adds instead of opening the Photos picker; nil opens it.
     var fakePhotoPicks: Int?
+    /// Copies go to the in-app stand-in pasteboard (`Pasteboard.fake`).
+    var fakePasteboard = false
+    /// Links in the conversation's text open into the in-app stand-in (`OpenedLinks`).
+    var fakeOpenURL = false
     var fakeHostProbe = false
     var fakeHostClaudeLag: Duration?
     var fakeHostPromptSignal: String?
     var fakeHostDropOnOlderPage = false
+    var fakeHostRichReply = false
+    var fakeHostLongCode = false
     var fakeHostStartOverSignal: String?
     var fakeHostOlderPageSignal: String?
     var fakeHostQuestionGap: Duration?
@@ -158,7 +201,10 @@ struct LaunchOptions {
     var claudeSessionStyle: String?
     var linkWait = Router.linkWait
     var openLinkAtLaunch: URL?
+    /// The session whose Changes sheet opens as the app starts; nil opens none.
+    var openChangesAtLaunch: String?
     var runStartSessionIntent: String?
+    var notificationActionAtLaunch: String?
     var widgetGallery = false
     var widgetGallerySection: String?
     /// Plays the opening animation, for this launch; nil follows the setting.
@@ -243,11 +289,21 @@ struct LaunchOptions {
         options.fakeHostOldAtelier = defaults.bool(forKey: "FakeHostOldAtelier")
         options.fakeHostPredatesImages = defaults.bool(forKey: "FakeHostPredatesImages")
         options.fakeHostPredatesContext = defaults.bool(forKey: "FakeHostPredatesContext")
+        options.fakeHostChangesOlderAtelier = defaults.bool(forKey: "FakeHostChangesOlderAtelier")
+        options.fakeHostChangesClosed = defaults.bool(forKey: "FakeHostChangesClosed")
+        options.fakeHostChangesGone = defaults.string(forKey: "FakeHostChangesGone")
+        options.fakeHostChangesCut = defaults.bool(forKey: "FakeHostChangesCut")
+        options.fakeHostChangesFailAfter = defaults.string(forKey: "FakeHostChangesFailAfter").flatMap(Int.init)
+        options.fakeHostChangesDiffFailAfter = defaults.string(forKey: "FakeHostChangesDiffFailAfter").flatMap(Int.init)
+        options.fakeHostChangesOpening = defaults.string(forKey: "FakeHostChangesOpening").flatMap(Int.init)
+        options.fakeHostAwaySignal = defaults.string(forKey: "FakeHostAwaySignal")
         if let milliseconds = defaults.string(forKey: "FakeHostContextLag").flatMap(Double.init) {
             options.fakeHostContextLag = .milliseconds(milliseconds)
         }
         options.fakeClipboardImages = defaults.string(forKey: "FakeClipboardImages").flatMap(Int.init)
         options.fakePhotoPicks = defaults.string(forKey: "FakePhotoPicks").flatMap(Int.init)
+        options.fakePasteboard = defaults.bool(forKey: "FakePasteboard")
+        options.fakeOpenURL = defaults.bool(forKey: "FakeOpenURL")
         options.fakeHostProbe = defaults.bool(forKey: "FakeHostProbe")
         if let milliseconds = defaults.string(forKey: "FakeHostClaudeLag").flatMap(Double.init) {
             options.fakeHostClaudeLag = .milliseconds(milliseconds)
@@ -257,6 +313,8 @@ struct LaunchOptions {
         }
         options.fakeHostPromptSignal = defaults.string(forKey: "FakeHostPromptSignal")
         options.fakeHostDropOnOlderPage = defaults.bool(forKey: "FakeHostDropOnOlderPage")
+        options.fakeHostRichReply = defaults.bool(forKey: "FakeHostRichReply")
+        options.fakeHostLongCode = defaults.bool(forKey: "FakeHostLongCode")
         options.fakeHostStartOverSignal = defaults.string(forKey: "FakeHostStartOverSignal")
         options.fakeHostOlderPageSignal = defaults.string(forKey: "FakeHostOlderPageSignal")
         options.claudeSessionStyle = defaults.string(forKey: "ClaudeSessionStyle")
@@ -264,7 +322,9 @@ struct LaunchOptions {
             options.linkWait = .seconds(seconds)
         }
         options.openLinkAtLaunch = defaults.string(forKey: "OpenLinkAtLaunch").flatMap(URL.init(string:))
+        options.openChangesAtLaunch = defaults.string(forKey: "OpenChangesAtLaunch")
         options.runStartSessionIntent = defaults.string(forKey: "RunStartSessionIntent")
+        options.notificationActionAtLaunch = defaults.string(forKey: "NotificationActionAtLaunch")
         options.widgetGallery = defaults.bool(forKey: "WidgetGallery")
         options.widgetGallerySection = defaults.string(forKey: "WidgetGallerySection")
         if defaults.object(forKey: "LaunchAnimation") != nil {
@@ -387,6 +447,32 @@ enum AppServices {
         return WidgetStore.shared
     }
 
+    /// The demo's model ("Try without a computer"): already paired with the in-app fake host's made-up computer, every
+    /// key, setting and pairing in memory or in a settings suite emptied at each start, so the demo neither reads nor
+    /// leaves anything the real app keeps, and nothing leaves the phone. Its list lives a little: a working session
+    /// finishes and another starts waiting.
+    static func demoModel() -> AppModel {
+        var hostOptions = FakeHost.Options()
+        hostOptions.script = .states
+        hostOptions.scriptDelay = .seconds(6)
+        let host = FakeHost(options: hostOptions)
+        let defaults = UserDefaults(suiteName: demoSuite)!
+        defaults.removePersistentDomain(forName: demoSuite)
+        // Entering the demo is no update: "What's new" has nothing to show there.
+        WhatsNewSeen(defaults: defaults).record()
+        // Never dialled: the fake host's link stands in for the relay, but a pairing names one.
+        let relay = try! RelayEndpoint(validating: RelayEndpoint.productionDefault, policy: .release)
+        let record = VaultRecord(
+            computer: PairedComputer(id: UUID(), name: host.name, platform: "darwin", roomId: FakeHost.roomId,
+                                     relay: relay, hostKey: host.hostKey, pairedAt: Date()),
+            deviceKey: Data(repeating: 7, count: 32))
+        return AppModel(environment: AppEnvironment(
+            vault: InMemoryVault([record]), linkFactory: FakeHostLinkFactory(host: host),
+            deviceHello: DeviceInfo.hello, defaults: defaults, pushKeys: InMemoryPushKeyStore()))
+    }
+
+    private static let demoSuite = "dev.useatelier.ios.demo"
+
     #if DEBUG
     /// The in-app fake host of this launch, kept for the probe (`-FakeHostProbe YES`).
     private(set) static var fakeHost: FakeHost?
@@ -425,9 +511,24 @@ enum AppServices {
         if let lag = options.fakeHostClaudeLag { hostOptions.claudeLag = lag }
         hostOptions.promptSignal = options.fakeHostPromptSignal
         hostOptions.dropOnOlderPage = options.fakeHostDropOnOlderPage
+        hostOptions.richReply = options.fakeHostRichReply
+        hostOptions.longCode = options.fakeHostLongCode
         hostOptions.startOverSignal = options.fakeHostStartOverSignal
         hostOptions.olderPageSignal = options.fakeHostOlderPageSignal
         if let gap = options.fakeHostQuestionGap { hostOptions.questionGap = gap }
+        hostOptions.changes = !options.fakeHostChangesOlderAtelier
+        hostOptions.changesClosed = options.fakeHostChangesClosed
+        hostOptions.changesGone = options.fakeHostChangesGone
+        hostOptions.changesCut = options.fakeHostChangesCut
+        hostOptions.changesFailAfter = options.fakeHostChangesFailAfter
+        hostOptions.changesDiffFailAfter = options.fakeHostChangesDiffFailAfter
+        if let reading = options.fakeHostChangesOpening {
+            hostOptions.changesClosed = true
+            hostOptions.changesOpening = reading
+        }
+        hostOptions.awaySignal = options.fakeHostAwaySignal
+        // An Atelier without the changes view is the last release that had none, unless a version is given.
+        if options.fakeHostChangesOlderAtelier { hostOptions.atelierVersion = ComputerConnection.lastWithoutChanges }
         if let version = options.fakeHostAtelierVersion { hostOptions.atelierVersion = version }
         hostOptions.voice = options.fakeHostVoice
         hostOptions.voiceAsks = options.fakeHostVoiceAsks

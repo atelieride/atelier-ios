@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Archives the app (Release) as "Atelier Dev" and uploads it to App Store Connect; it shows in TestFlight once Apple
-# has processed it (usually 5–30 minutes). README "TestFlight".
+# has processed it (usually 5–30 minutes). README "TestFlight". With --store, the App Store app "Atelier" instead (the
+# Store configuration: bundle id dev.useatelier.app, App Group group.dev.useatelier.app, the plain icon); its first
+# upload's -allowProvisioningUpdates registers its extensions' App IDs and its App Group, as the first device build did
+# for Atelier Dev's.
 #
 # Needs, once (README "TestFlight"): the paid membership for the team in Config/Local.xcconfig (DEVELOPMENT_TEAM, as
 # try-local.sh reads it) with your Apple ID in Xcode › Settings › Accounts; the App Store Connect app "Atelier Dev"
@@ -17,6 +20,11 @@
 #                                          and profiles already on this Mac, and stops if they're missing
 #   scripts/testflight.sh --check <archive.xcarchive>
 #                                          only the checks, on an archive made earlier
+#   --store                                any of the above for the App Store app "Atelier" (App Store Connect's
+#                                          "Atelier IDE", not "Atelier Dev"), from the same commit and build number
+# Branches (README "Branches"): main is where work lands; origin/dev is what Atelier Dev has, origin/prod what the App
+# Store app has. A full run moves dev (prod with --store) to the uploaded commit, fast-forward only, and --store uploads
+# only a commit Atelier Dev already had (ATELIER_STORE_FROM_ANY_COMMIT=1 lifts that, for the owner's exceptions).
 #   ATELIER_BUILD_NUMBER   default: the commit count of HEAD (each upload needs a new, higher one)
 #   ATELIER_ALLOW_DIRTY=1  build with uncommitted changes (refused otherwise: a build must match a commit)
 #   ASC_KEY_ID, ASC_ISSUER_ID  the team's App Store Connect API key (Admin), read from ~/.appstoreconnect/api-key.env
@@ -28,34 +36,49 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-BUNDLE_ID="dev.useatelier.ios"
-EXTENSION_ID="dev.useatelier.ios.notifications"
-WIDGETS_ID="dev.useatelier.ios.widgets"
-APP_GROUP="group.dev.useatelier.ios"
-DISPLAY_NAME="Atelier Dev"
-ICON_SET="AppIconDev"
+# The build's configuration and what its archive must be (Config/Base.xcconfig, Config/Store.xcconfig, project.yml).
+dev_or_store() {
+  if [[ $1 == store ]]; then
+    CONFIGURATION=Store
+    BUNDLE_ID="dev.useatelier.app"
+    APP_GROUP="group.dev.useatelier.app"
+    DISPLAY_NAME="Atelier"
+    ICON_SET="AppIcon"
+  else
+    CONFIGURATION=Release
+    BUNDLE_ID="dev.useatelier.ios"
+    APP_GROUP="group.dev.useatelier.ios"
+    DISPLAY_NAME="Atelier Dev"
+    ICON_SET="AppIconDev"
+  fi
+  EXTENSION_ID="$BUNDLE_ID.notifications"
+  WIDGETS_ID="$BUNDLE_ID.widgets"
+}
 
 say() { printf '\033[1;35m▸\033[0m %s\n' "$*"; }
 fail() { printf '\033[1;31m✗\033[0m %s\n' "$*" >&2; exit 1; }
 
 mode=upload
+variant=dev
 checked_archive=""
 while (( $# )); do
   case "$1" in
     --archive-only) mode=archive ;;
+    --store) variant=store ;;
     --check)
       [[ $# -ge 2 && -d "$2" ]] || fail "--check needs an archive (.xcarchive) made earlier."
       mode=check
       checked_archive="$2"
       shift
       ;;
-    *) fail "Unknown option $1 (--archive-only, --check <archive.xcarchive>)." ;;
+    *) fail "Unknown option $1 (--archive-only, --check <archive.xcarchive>, --store)." ;;
   esac
   shift
 done
+dev_or_store "$variant"
 
-# What goes up, checked in the archive itself: the identity of "Atelier Dev", the build number, its DEV icon, its
-# privacy manifests, its signature, and none of the Debug build's extras. Every problem is listed before stopping.
+# What goes up, checked in the archive itself: the identity of "Atelier Dev" (or "Atelier"), the build number, its
+# icons, its privacy manifests, its signature, and none of the Debug build's extras. Every problem is listed before stopping.
 check_archive() {
   local archive="$1" build="$2" team="$3"
   local app="$archive/Products/Applications/Atelier.app"
@@ -95,8 +118,9 @@ check_archive() {
   [[ "$notes" == "$value" ]] \
     || problems+=("CHANGELOG.md's newest section is \"## ${notes:-none}\", not \"## $value\": write this build's notes (in a commit of their own, as ## $((value + 1)) on top of HEAD)")
 
-  # The DEV icons: Aurora's as the primary icon, every other theme's as an alternate (scripts/theme_icons.py), named
-  # by the Info.plist and alone in the compiled asset catalog: no LOCAL or plain icon goes up.
+  # The build's icons (DEV, or the plain ones for the App Store): Aurora's as the primary icon, every other theme's as
+  # an alternate (scripts/theme_icons.py), named by the Info.plist and alone in the compiled asset catalog: no other
+  # build's icon goes up.
   local alternates
   alternates=$(python3 -I -c 'import sys; sys.path.insert(0, "scripts"); import theme_icons
 print(" ".join(sorted(f"{sys.argv[1]}-{t}" for t, _, _ in theme_icons.THEMES if t != "aurora")))' "$ICON_SET")
@@ -112,16 +136,15 @@ print(" ".join(sorted(f"{sys.argv[1]}-{t}" for t, _, _ in theme_icons.THEMES if 
   [[ "$value" == "$ICON_SET $alternates" ]] \
     || problems+=("the asset catalog's app icons are \"$value\", not only $ICON_SET and its alternates")
 
-  # Debug-only: the ATS exception for local networking, the local network prompt, the in-app fake host (its types,
-  # compiled only in Debug) and the launch arguments that turn it on.
+  # Debug-only: the ATS exception for local networking, the local network prompt, and the launch arguments that turn
+  # the in-app fake host on. The fake host itself ships: it is the demo ("Try without a computer"), reached only from
+  # the welcome.
   # (xml1, not raw: raw can't print a dictionary, and would fail as if the key were missing.)
   plutil -extract NSAppTransportSecurity xml1 -o - "$app/Info.plist" >/dev/null 2>&1 \
     && problems+=("Info.plist has NSAppTransportSecurity (Debug's local networking exception)")
   plutil -extract NSLocalNetworkUsageDescription raw -o - "$app/Info.plist" >/dev/null 2>&1 \
     && problems+=("Info.plist has NSLocalNetworkUsageDescription (Debug only)")
   # (grep reads a process substitution, not a pipe: under pipefail, strings cut short by grep -q would fail the test.)
-  grep -qxE 'FakeHost|FakeHostLink|FakeHostLinkFactory|FakeWorld|FakeTerminal' <(strings -a "$core/AtelierCore") \
-    && problems+=("AtelierCore contains the fake host (a Debug build?)")
   # A Debug build keeps the app's code in Atelier.debug.dylib (for previews), beside a stub executable.
   grep -qE 'UseFakeHost|FakeHostPaired' <(strings -a "$app/Atelier" "$app"/*.dylib 2>/dev/null) \
     && problems+=("the app reads the fake host's launch arguments (a Debug build?)")
@@ -216,12 +239,25 @@ build="${ATELIER_BUILD_NUMBER:-$(git rev-list --count HEAD)}"
 commit=$(git rev-parse --short HEAD)
 
 out="build/TestFlight/$build-$commit"
+[[ $variant == dev ]] || out+="-$variant"
 archive="$out/Atelier.xcarchive"
 rm -rf "$out"
 mkdir -p "$out"
 note=""
 [[ -z "$(git status --porcelain)" ]] || note=" (uncommitted changes included)"
-say "Atelier Dev, build $build, commit $commit$note, team $team."
+say "$DISPLAY_NAME ($BUNDLE_ID), build $build, commit $commit$note, team $team."
+
+# What each app has is a branch on origin: the App Store app gets only what Atelier Dev's testers have had.
+release_branch=dev
+if [[ $mode == upload ]]; then
+  git fetch -q origin || fail "Couldn't fetch origin, which says what Atelier Dev and the App Store app have."
+  if [[ $variant == store ]]; then
+    release_branch=prod
+    if [[ "${ATELIER_STORE_FROM_ANY_COMMIT:-}" != 1 ]] && ! git merge-base --is-ancestor HEAD origin/dev 2>/dev/null; then
+      fail "The App Store app gets only what Atelier Dev has had: upload $commit to Atelier Dev first (scripts/testflight.sh moves origin/dev to it)."
+    fi
+  fi
+fi
 
 # --archive-only asks the account for nothing: without -allowProvisioningUpdates, xcodebuild signs with what this
 # Mac has and fails rather than create a certificate or a profile.
@@ -245,8 +281,8 @@ if [[ $mode == upload ]]; then
   fi
 fi
 
-say "Archiving (Release; log: $out/archive.log)…"
-if ! xcodebuild archive -project Atelier.xcodeproj -scheme Atelier -configuration Release \
+say "Archiving ($CONFIGURATION; log: $out/archive.log)…"
+if ! xcodebuild archive -project Atelier.xcodeproj -scheme Atelier -configuration "$CONFIGURATION" \
     -destination 'generic/platform=iOS' -archivePath "$archive" -derivedDataPath build/DerivedData \
     -skipPackagePluginValidation -skipMacroValidation ${provisioning[@]+"${provisioning[@]}"} \
     DEVELOPMENT_TEAM="$team" CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION="$build" \
@@ -285,4 +321,11 @@ xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$out/Expo
   -exportPath "$out/export" "${provisioning[@]}" >"$out/upload.log" 2>&1 \
   || { grep -E 'error' "$out/upload.log" | tail -15 >&2 || true; fail "The upload failed (log: $out/upload.log)."; }
 
-say "Atelier Dev build $build uploaded. It shows in App Store Connect › TestFlight once Apple has processed it."
+say "$DISPLAY_NAME build $build uploaded. It shows in App Store Connect › TestFlight once Apple has processed it."
+
+# The branch follows the upload, fast-forward only: a build off its line leaves it where it was, and says so.
+if git push -q origin "$(git rev-parse HEAD):refs/heads/$release_branch" 2>"$out/push.log"; then
+  say "origin/$release_branch is now $commit: what $DISPLAY_NAME has."
+else
+  say "origin/$release_branch stays where it was: $commit isn't on its line (log: $out/push.log; README \"Branches\")."
+fi

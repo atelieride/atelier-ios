@@ -159,6 +159,8 @@ public final class ComputerConnection: Identifiable {
         /// An `ok` naming the image the computer keeps.
         case image(String)
         case context(ContextReport)
+        case changes(ChangeList)
+        case diff(FileDiff)
     }
 
     public init(record: VaultRecord, factory: any HostLinkFactory, deviceHello: DeviceHello,
@@ -402,6 +404,10 @@ public final class ComputerConnection: Identifiable {
             voice = view
         case .speech(let command):
             onSpeech?(command)
+        case .changes(let rid, let list):
+            resolve(rid, with: .success(.changes(list)))
+        case .diff(let rid, let diff):
+            resolve(rid, with: .success(.diff(diff)))
         case .unknown:
             break
         }
@@ -633,6 +639,34 @@ public final class ComputerConnection: Identifiable {
         return report
     }
 
+    /// A project's changed files, as its open window's Atelier lists them. Refused `invalid` while the project has no
+    /// open window on the computer.
+    public func changes(in project: String) async throws -> ChangeList {
+        let reply = try await request { .listChanges(rid: $0, project: project) }
+        guard case .changes(let list) = reply else { throw RequestError.unexpectedReply }
+        return list
+    }
+
+    /// One changed file's diff against the last commit, named by the `key` of a `changes` answer. Refused `not-found`
+    /// once the file is no longer changed.
+    public func diff(in project: String, key: String) async throws -> FileDiff {
+        let reply = try await request { .readDiff(rid: $0, project: project, key: key) }
+        guard case .diff(let diff) = reply else { throw RequestError.unexpectedReply }
+        return diff
+    }
+
+    /// The last Atelier that has no changes view; any later one sends `changes` counts in its `state`.
+    public static let lastWithoutChanges = "0.2.0-beta.37"
+
+    /// Whether the computer's Atelier is too old to show changes: its `state` carries no `changes` anywhere (none
+    /// while nothing changed) and its version is no newer than the last one without them. An unknown version isn't
+    /// judged old: the request's refusal says so.
+    public var predatesChanges: Bool {
+        guard let hostVersion, hasState,
+              AtelierVersion.compare(hostVersion, Self.lastWithoutChanges) != .orderedDescending else { return false }
+        return !projects.contains { $0.changes != nil } && !sessions.contains { $0.changes != nil }
+    }
+
     /// A session's context analysis: the same one each time for that session, its last report kept.
     public func contextAnalysis(_ id: String) -> ContextAnalysis {
         if let analysis = contextAnalyses[id] { return analysis }
@@ -738,7 +772,7 @@ public final class ComputerConnection: Identifiable {
                           _ build: (Int) -> DeviceMessage) async throws {
         switch try await request(timeout: timeout, posted: posted, build) {
         case .ok, .image: return
-        case .created, .dialog, .context: throw RequestError.unexpectedReply
+        case .created, .dialog, .context, .changes, .diff: throw RequestError.unexpectedReply
         }
     }
 

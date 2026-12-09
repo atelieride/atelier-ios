@@ -254,7 +254,7 @@ struct PlacePicker: View {
             let resolved = context.resolved(ref) ?? ref
             let selected = resolved == current
             let notes = notes(ref, facts: facts)
-            // Named when its sessions all share another account than the default.
+            // Named when most of its sessions use another account than the default.
             let shared = context.suggestedAccount(for: resolved).flatMap { $0.reason == .sharedHere ? $0.account : nil }
             Button { choose(resolved) } label: {
                 HStack(spacing: 12) {

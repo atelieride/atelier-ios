@@ -131,4 +131,34 @@ struct DialogCardAccessibilityTests {
         #expect(opened.count == 1)
         _ = shown
     }
+
+    /// The texts shown in selectable text views under `view`.
+    static func selectable(in view: UIView) -> [String] {
+        ((view as? SelectableTextView).map { [$0.text ?? ""] } ?? []) + view.subviews.flatMap { selectable(in: $0) }
+    }
+
+    /// A permission for a tool that is neither a command nor an edit: the card shows the tool and what it is called on.
+    @Test("a tool's request selects on both cards: the Conversation card's box, the Terminal card's rows one by one")
+    func aToolsRequestSelects() async throws {
+        let shown = try await SessionDialogTests.card()
+        let page = "https://example.org/docs/a-page"
+        let screen = DialogScreen(id: "t1", ask: "a1.Pg3x_9Qz", kind: .permission,
+                                  rows: ["Fetch", page, "Do you want to proceed?"],
+                                  options: SessionDialogTests.bash.options, entry: 5)
+        let entry = Entry(n: 5, .tool(ToolCall(tool: "WebFetch", target: page, status: .running)))
+        let content = CardContent.make(screen, entry: entry)
+        for terminalStyle in [false, true] {
+            let window = try Self.show(Group {
+                if terminalStyle {
+                    TerminalDialogCard(content: content, screen: screen, dialog: shown.stream.dialog, openTerminal: {})
+                } else {
+                    DialogCard(content: content, screen: screen, dialog: shown.stream.dialog, openTerminal: {})
+                }
+            })
+            defer { window.isHidden = true }
+            let wanted = terminalStyle ? [page, "Do you want to proceed?"] : ["WebFetch \(page)"]
+            #expect(await eventually { wanted.allSatisfy(Self.selectable(in: window).contains) },
+                    "terminal style \(terminalStyle): \(Self.selectable(in: window))")
+        }
+    }
 }

@@ -20,7 +20,7 @@ struct ProjectHeadRow: View {
     let accounts: StartAccounts
     let toggle: () -> Void
     /// A Claude session at once, told the "+" the choice came from (nil: the context menu) and the account (nil: the
-    /// one a tap uses); a terminal at once; the New session sheet for this window.
+    /// one the place suggests); a terminal at once; the New session sheet for this window (a tap on its "+").
     let newSession: (String?, Account?) -> Void
     let newTerminal: (String?) -> Void
     let moreOptions: (String?) -> Void
@@ -59,7 +59,7 @@ struct ProjectHeadRow: View {
                 if canCreate { Button("Close Window", action: closeWindow) }
             }
             PlusMenu(label: "New session in \(project.name)", id: plus, busy: router.startingPluses.contains(plus)) {
-                newSession(plus, nil)
+                moreOptions(plus)
             } items: {
                 items(from: plus)
             }
@@ -80,7 +80,7 @@ struct ProjectHeadRow: View {
 
     private func items(from plus: String?) -> NewItems {
         NewItems(startSession: { newSession(plus, nil) }, account: accounts.automatic, otherAccounts: accounts.others,
-                 startAs: { newSession(plus, $0) }, newTerminal: { newTerminal(plus) }, moreOptions: { moreOptions(plus) },
+                 startAs: { newSession(plus, $0) }, newTerminal: { newTerminal(plus) }, moreOptions: plus == nil ? { moreOptions(nil) } : nil,
                  newPlace: canNewWorkspace ? ("New Workspace…", "square.on.square", newWorkspace) : nil)
     }
 
@@ -105,7 +105,7 @@ struct WorkspaceHeadRow: View {
     let accounts: StartAccounts
     let toggle: () -> Void
     /// A Claude session at once, told the "+" the choice came from (nil: the context menu) and the account (nil: the
-    /// one a tap uses); a terminal at once; the New session sheet for this workspace.
+    /// one the place suggests); a terminal at once; the New session sheet for this workspace (a tap on its "+").
     let newSession: (String?, Account?) -> Void
     let newTerminal: (String?) -> Void
     let moreOptions: (String?) -> Void
@@ -155,7 +155,7 @@ struct WorkspaceHeadRow: View {
                 if canCreate, canClose { Button("Close Workspace", action: close) }
             }
             PlusMenu(label: "New session in \(place.name)", id: plus, busy: router.startingPluses.contains(plus)) {
-                newSession(plus, nil)
+                moreOptions(plus)
             } items: {
                 items(from: plus)
             }
@@ -178,7 +178,7 @@ struct WorkspaceHeadRow: View {
 
     private func items(from plus: String?) -> NewItems {
         NewItems(startSession: { newSession(plus, nil) }, account: accounts.automatic, otherAccounts: accounts.others,
-                 startAs: { newSession(plus, $0) }, newTerminal: { newTerminal(plus) }, moreOptions: { moreOptions(plus) },
+                 startAs: { newSession(plus, $0) }, newTerminal: { newTerminal(plus) }, moreOptions: plus == nil ? { moreOptions(nil) } : nil,
                  newPlace: canNewActivity ? ("New Activity…", "rectangle.stack", newActivity) : nil)
     }
 
@@ -200,7 +200,7 @@ struct ActivityHeadRow: View {
     let accounts: StartAccounts
     let toggle: () -> Void
     /// A Claude session at once, told the "+" the choice came from (nil: the context menu) and the account (nil: the
-    /// one a tap uses); a terminal at once; the New session sheet for this activity.
+    /// one the place suggests); a terminal at once; the New session sheet for this activity (a tap on its "+").
     let newSession: (String?, Account?) -> Void
     let newTerminal: (String?) -> Void
     let moreOptions: (String?) -> Void
@@ -243,7 +243,7 @@ struct ActivityHeadRow: View {
             }
             PlusMenu(label: "New session in \(place.name)", id: plus, size: 28,
                      busy: router.startingPluses.contains(plus)) {
-                newSession(plus, nil)
+                moreOptions(plus)
             } items: {
                 items(from: plus)
             }
@@ -265,7 +265,7 @@ struct ActivityHeadRow: View {
 
     private func items(from plus: String?) -> NewItems {
         NewItems(startSession: { newSession(plus, nil) }, account: accounts.automatic, otherAccounts: accounts.others,
-                 startAs: { newSession(plus, $0) }, newTerminal: { newTerminal(plus) }, moreOptions: { moreOptions(plus) })
+                 startAs: { newSession(plus, $0) }, newTerminal: { newTerminal(plus) }, moreOptions: plus == nil ? { moreOptions(nil) } : nil)
     }
 }
 

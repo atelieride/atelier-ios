@@ -44,13 +44,16 @@ TERMINAL_TESTS = (
     "ImageUITests/Terminal",
 )
 # A Claude session's conversation: its rows, cards and composer in both styles, the older Atelier that opens the
-# terminal instead, and the new sessions that open on their conversation.
+# terminal instead, the new sessions that open on their conversation, and the ways into its changes (the files pill
+# in its bottom row, ··· › Changes).
 CONVERSATION_TESTS = (
     "AtelierUITests/Conversation|OlderAtelier|ToolRow|OlderPages|StatusBarTap|Prompt|StopWhile|NewMessages|TextLeft|"
     "Permission|Question|Card|RefusedRead|NewSession|TerminalStyle",
     "WidgetLinkUITests/Conversation",
     "ImageUITests",
     "ComposerUITests",
+    "ChangesUITests/Pill|Menu|CountsChange",
+    "SelectionUITests",
 )
 
 # Each area: the files it owns (path prefixes) and the UI tests that show it, as "Class" or "Class/pattern" (a regular
@@ -71,17 +74,25 @@ AREAS = [
     ("terminal", ("App/Sources/Terminal/", "Sources/AtelierCore/Terminal/"), TERMINAL_TESTS),
     # The screen every session opens on: a Claude session's conversation, else its terminal.
     ("session screen", ("App/Sources/Conversation/SessionScreen.swift",), TERMINAL_TESTS + CONVERSATION_TESTS),
-    # The conversation's views, the Markdown its replies are read with, and what the fake host received (its UI tests
-    # read it).
+    # The conversation's views, the Markdown its replies are read with, and what the fake host received, the
+    # stand-in pasteboard holds and the stand-in browser opened (its UI tests read them).
     ("conversation", ("App/Sources/Conversation/", "Sources/AtelierCore/Conversation/",
-                      "App/Sources/Debug/FakeHostProbe.swift"), CONVERSATION_TESTS),
+                      "App/Sources/Debug/FakeHostProbe.swift", "App/Sources/Debug/PasteboardProbe.swift",
+                      "App/Sources/Debug/OpenedLinkProbe.swift"),
+     CONVERSATION_TESTS),
+    # A session's changed files and each file's lines; the scopes sit in the sidebar's folder, so this comes first.
+    ("changes", ("App/Sources/Changes/", "Sources/AtelierCore/Sidebar/ChangeScope.swift"), ("ChangesUITests",)),
+    # The home and its control center (To review's files buttons open Changes).
     ("sessions", ("App/Sources/Sessions/", "Sources/AtelierCore/Sidebar/"), (
         "AtelierUITests",
         "NewSessionUITests",
+        "ChangesUITests/ToReview|NoPill",
         "MotionUITests/Row|Cue|NewSession|Spark|Wave|Waiting|Breathe|Selector|Pill|Sheet|Split|State|Rise|Turn|Glide",
         "WidgetLinkUITests/NewSession|Answer|Allow|Deny",
         "LookUITests/DressesLikeTheComputer",
     )),
+    # "Try without a computer": the demo on the made-up computer, and the welcome's way into it.
+    ("demo", ("App/Sources/Demo/",), ("DemoUITests", "MotionUITests/Welcome")),
     ("pairing", ("App/Sources/Pairing/", "Sources/AtelierCore/Pairing/", "Sources/AtelierCore/Link/"), (
         "AtelierUITests/Pairing|Code|Scanner|Declined|Notifications|Lock|Unpair|NotOnline",
         "MotionUITests/Welcome|Lock|Landing|ALinkAtLaunch",
@@ -101,6 +112,7 @@ AREAS = [
     )),
     ("notifications", ("Extensions/Notifications/", "Sources/AtelierCore/Push/"), (
         "AtelierUITests/Notifications",
+        "WidgetLinkUITests/Notification",
     )),
 ]
 

@@ -113,9 +113,11 @@ public struct NewSessionContext: Sendable {
     // MARK: Accounts
 
     public struct SuggestedAccount: Hashable, Sendable {
-        public enum Reason: Sendable {
-            /// Every Claude session in the place uses it.
+        public enum Reason: Hashable, Sendable {
+            /// Most Claude sessions in the place use it.
             case sharedHere
+            /// The place has no Claude session; most of the nearest ones use it, all in the workspace named.
+            case sharedNearby(workspace: String)
             case defaultAccount
         }
 
@@ -133,20 +135,53 @@ public struct NewSessionContext: Sendable {
         accounts.first(where: \.isDefault) ?? accounts.first
     }
 
-    /// The account for a new Claude session in `ref`: the one every Claude session there uses when that isn't the
-    /// default, else the default. A session without an account uses the default. nil without accounts.
+    /// The account for a new Claude session in `ref`, the most likely one: the account most Claude sessions there use;
+    /// with none there, the nearest ones' (an activity: its workspace's own sessions, then its other activities'; a
+    /// workspace: its activities'); else the default. A tie goes to the most recently active session's account. A
+    /// session without an account uses the default; one on an account the computer no longer lists doesn't count. The
+    /// default account, however it was found, gives `.defaultAccount`. nil without accounts.
     public func suggestedAccount(for ref: PlaceRef) -> SuggestedAccount? {
         guard let fallback = defaultAccount else { return nil }
         let place = resolved(ref) ?? ref
         // Only the place's own project has sessions there: its places are worked out once, for its sessions alone.
         let places = SidebarArrangement.Places(layouts[place.project]?.workspaces)
-        let used = Set(sessions.lazy
-            .filter { $0.claude && $0.project == place.project && places?.home(of: $0.id) == place.place }
-            .map { $0.account ?? fallback.id })
-        if used.count == 1, let id = used.first, id != fallback.id, let shared = accounts.first(where: { $0.id == id }) {
-            return SuggestedAccount(account: shared, reason: .sharedHere)
+        let claude = sessions.filter { $0.claude && $0.project == place.project }
+        let suggest = { (account: Account, reason: SuggestedAccount.Reason) in
+            SuggestedAccount(account: account, reason: account.id == fallback.id ? .defaultAccount : reason)
+        }
+        let here = claude.filter { places?.home(of: $0.id) == place.place }
+        if let account = mostUsed(by: here, fallback: fallback) { return suggest(account, .sharedHere) }
+        // Nothing here: the nearest sessions, ring by ring, all in the place's workspace.
+        if let places, let id = place.place {
+            let workspace = places.workspace(of: id) ?? id
+            let activities = Set(places.activities(of: workspace).map(\.id)).subtracting([id])
+            let rings: [Set<String>] = workspace == id ? [activities] : [[workspace], activities]
+            let name = places.workspaces.first { $0.id == workspace }?.name ?? ""
+            for ring in rings {
+                let nearby = claude.filter { ring.contains(places.home(of: $0.id)) }
+                if let account = mostUsed(by: nearby, fallback: fallback) {
+                    return suggest(account, .sharedNearby(workspace: name))
+                }
+            }
         }
         return SuggestedAccount(account: fallback, reason: .defaultAccount)
+    }
+
+    /// The account most of `sessions` use (a missing one: `fallback`), a tie going to the most recently active
+    /// session's. nil when none of them is on a listed account.
+    private func mostUsed(by sessions: [Session], fallback: Account) -> Account? {
+        var tally: [String: (count: Int, latest: Double)] = [:]
+        for session in sessions {
+            let id = session.account ?? fallback.id
+            guard accounts.contains(where: { $0.id == id }) else { continue }
+            let at = session.lastMessageAt ?? session.createdAt
+            let seen = tally[id] ?? (0, -.infinity)
+            tally[id] = (seen.count + 1, max(seen.latest, at))
+        }
+        let best = tally.max { a, b in
+            a.value.count != b.value.count ? a.value.count < b.value.count : a.value.latest < b.value.latest
+        }
+        return best.flatMap { best in accounts.first { $0.id == best.key } }
     }
 
     /// When `account` has used 90% or more of its 5-hour window: the account with the lowest use that is under 90%.

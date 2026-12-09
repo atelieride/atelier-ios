@@ -1063,13 +1063,18 @@ final class MotionUITests: AtelierUITestCase {
         let button = element(plus)
         waitFor(button)
         waitUntil({ button.isEnabled }, "\(plus) stayed disabled")
+        // Held: its menu's first item starts a session there at once (a tap opens the New session sheet).
+        button.press(forDuration: 1)
+        let item = app.buttons.matching(NSPredicate(format: "label == 'New Session' OR label BEGINSWITH 'New Session, '"))
+            .firstMatch
+        waitFor(item)
         let tapped = Date()
-        button.tap()
+        item.tap()
         return tapped
     }
 
     /// The split screen with Main's head just under the toolbar: its "+", "Polish empty states" and the row a new
-    /// session in Main gets are all on screen (a tap on Main's "+" starts there, no sheet).
+    /// session in Main gets are all on screen (Main's "+" held starts there, no sheet).
     private func launchSplitAtMain(scale: Int, extra: [String] = []) {
         XCUIDevice.shared.orientation = .landscapeLeft
         launchList(scale: scale, extra: ["-ForceSplit", "YES"] + extra)
@@ -1165,7 +1170,7 @@ final class MotionUITests: AtelierUITestCase {
         XCTAssertTrue(element("session-s-new-101").isHittable, "the new row was off screen: no spark to keep away")
     }
 
-    /// The dot leaves from the head's "+" that started the session (here Main's, a tap), not from the bar's.
+    /// The dot leaves from the head's "+" that started the session (here Main's, held), not from the bar's.
     func testNewSessionSparkLeavesFromThePlusThatOpenedIt() {
         // Twenty times slower: the dot flies 11.2 s, slow at first, so a read just after it shows finds it by its +.
         launch(paired: true, extra: ["-ExposeMotion", "YES", "-MotionScale", "20"])
@@ -1290,11 +1295,12 @@ final class MotionUITests: AtelierUITestCase {
         waitUntil(timeout: 40, { row.exists && row.isSelected }, "the new session's terminal never opened")
     }
 
-    /// Reduce Motion beside the list: no dot; the new row (started at once from Main's "+") fades into its place as
-    /// soon as a sheet would have gone, as the terminal fades into the column.
+    /// Reduce Motion beside the list: no dot; the new row (started at once from Main's "+" held) fades into its place
+    /// as soon as a sheet would have gone, as the terminal fades into the column.
     func testNewSessionRowFadesInWhenReduced() {
-        // Eight times slower: the fade lasts 1.9 s after the 0.35 s a sheet takes to go.
-        launchSplitAtMain(scale: 8, extra: ["-ReduceMotion", "YES"])
+        // Sixteen times slower: the fade lasts 3.8 s after the 0.35 s a sheet takes to go, longer than the wait for the
+        // held menu to close after its item's tap (about 3 s before the first look).
+        launchSplitAtMain(scale: 16, extra: ["-ReduceMotion", "YES"])
         startAtOnce(from: "plus-w-main")
         let arrive = element("motion-arrive")
         waitFor(arrive, timeout: 4)

@@ -26,6 +26,7 @@ struct PairingStack: View {
 struct WelcomeView: View {
     let isModal: Bool
     var onClose: () -> Void
+    @Environment(\.startDemo) private var startDemo
     @State private var appeared = false
 
     var body: some View {
@@ -78,13 +79,21 @@ struct WelcomeView: View {
                     .padding(.top, 8)
                     .launchRise(step: 4)
 
+                    // For someone without Atelier yet (and App Review): the demo, and Atelier on the site. Not when
+                    // pairing another computer: Atelier is already there.
+                    if !isModal, let startDemo {
+                        NewToAtelierCard(startDemo: startDemo)
+                            .padding(.top, 28)
+                            .launchRise(step: 5)
+                    }
+
                     Label("End-to-end encrypted. The relay only forwards what it can't read.", systemImage: "lock.fill")
                         .font(AuroraFont.ui(13, relativeTo: .footnote))
                         .foregroundStyle(Aurora.text4)
                         .multilineTextAlignment(.center)
                         .padding(.top, 18)
                         .padding(.bottom, 12)
-                        .launchRise(step: 5)
+                        .launchRise(step: 6)
                 }
                 .padding(.horizontal, 22)
                 .frame(maxWidth: 520)

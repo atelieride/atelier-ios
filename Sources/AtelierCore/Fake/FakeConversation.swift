@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 import notify
 
@@ -30,7 +29,7 @@ enum FakeConversation {
 
     /// The sidebar refactor, from the first prompt to the tests it waits to run (entry 160, the Bash call its
     /// permission is about).
-    static func refactor(now: Double) -> [Entry] {
+    static func refactor(now: Double, richReply: Bool = false) -> [Entry] {
         // The last entry two minutes ago, as s-refactor's row says, 20 seconds apart.
         var t = Transcript(start: now - 2 * minute - 159 * 20_000, step: 20_000)
         t.add(.prompt("Split the sidebar into a list and a row component, keep the keyboard behaviour."))
@@ -41,6 +40,7 @@ enum FakeConversation {
             src/sidebar/Sidebar.test.tsx
             """)))
         t.add(.reply(overview))
+        if richReply { t.add(.reply(richSample)) }
         t.add(.question([AskedQuestion(header: "Focus ring", question: "Where should the focus ring live?", options: [
             AskedQuestion.Option(label: "In the row", description: "Each row draws its own ring"),
             AskedQuestion.Option(label: "In the list", description: "One ring that moves with the focus"),
@@ -180,6 +180,36 @@ enum FakeConversation {
         - No new dependency.
         """
 
+    /// A reply with every Markdown construct the conversation draws: inline styles, a link, nested and task lists,
+    /// a code block wider than the screen, a quote and a rule.
+    private static let richSample = """
+        # Selection sample
+
+        A paragraph with **bold**, *italic*, ~~struck~~, a [link](https://example.org) and `inline code` that wraps \
+        onto a second line at the phone's width.
+
+        ## Lists
+
+        1. First step with `code`
+        2. Second step
+           - nested bullet
+           - another nested bullet
+        - [x] a done task
+        - [ ] an open task
+
+        ### Code
+
+        ```swift
+        let selection = text.selectedRange // a line long enough to scroll sideways inside its block on any iPhone width
+        ```
+
+        > A quote with **bold** inside.
+
+        ---
+
+        Last paragraph after a rule.
+        """
+
     private static let refactorPlan = """
         # Plan
 
@@ -242,8 +272,8 @@ enum FakeConversation {
     }
 
     /// A few entries from the session's terminal opening, for the Claude sessions other than s-refactor; s-flaky's
-    /// long conversation (`flaky`).
-    static func short(for session: Session, now: Double) -> [Entry] {
+    /// long conversation (`flaky`), with `longCode` at its end when asked for.
+    static func short(for session: Session, now: Double, longCode: Bool = false) -> [Entry] {
         let last = session.lastMessageAt ?? now
         var t = Transcript(start: last - 4 * minute, step: minute)
         switch session.id {
@@ -276,7 +306,7 @@ enum FakeConversation {
             t.add(.reply("Two things to settle before I change it."))
             t.add(.question(backoffQuestions, status: .running))
         case "s-flaky":
-            return flaky(last: last)
+            return flaky(last: last, longCode: longCode)
         case "s-pairing":
             t.add(.prompt("Polish the pairing screen's error states."))
             t.add(.tool(ToolCall(tool: "Read", target: "Sources/Pairing/PairingView.swift", status: .ok,
@@ -300,8 +330,9 @@ enum FakeConversation {
 
     /// s-flaky's conversation: a long hunt for a flaky test, as real conversations go, mostly long Markdown replies
     /// (paragraphs, lists, a bold line) with tool rows between them, ending on two long replies with a tool row
-    /// between. Longer than a page, the last entry at `last`, a minute apart.
-    static func flaky(last: Double) -> [Entry] {
+    /// between, and with `longCode` one more reply, the test file in a code block of 40 lines. Longer than a page, the
+    /// last entry at `last`, a minute apart.
+    static func flaky(last: Double, longCode: Bool = false) -> [Entry] {
         var bodies: [Entry.Body] = [
             .prompt("The reconnect test fails one run in ten. Find out why."),
             .tool(ToolCall(tool: "Read", target: "tests/reconnect.test.ts", status: .ok, summary: "88 lines")),
@@ -334,10 +365,20 @@ enum FakeConversation {
                            summary: "3 lines", detail: "build  pass  2m 10s\ntest   pass  4m 02s\nlint   pass  38s")),
             .reply(flakyLast),
         ]
+        if longCode { bodies.append(.reply("The test file as it is now:\n\n```ts\n\(longTestFile)\n```")) }
         var t = Transcript(start: last - Double(bodies.count - 1) * minute, step: minute)
         for body in bodies { t.add(body) }
         return t.entries
     }
+
+    /// A test file of 40 lines: longer than the 30 lines a code block shows folded.
+    private static let longTestFile = (["import { describe, expect, it } from \"vitest\";",
+                                        "import { backoff } from \"../src/backoff\";", "",
+                                        "describe(\"backoff\", () => {"]
+        + (1...35).map { n in
+            "  it(\"caps attempt \(n) at 30 s\", () => expect(backoff(\(n))).toBeLessThanOrEqual(30_000));"
+        }
+        + ["});"]).joined(separator: "\n")
 
     private static let flakyFindings = """
         ## What the test does
@@ -1255,4 +1296,3 @@ extension FakeHost {
         finishWork(id, chat)
     }
 }
-#endif

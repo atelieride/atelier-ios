@@ -30,7 +30,7 @@ for test in manifest:
         name = attachment.get("suggestedHumanReadableName", attachment["exportedFileName"])
         # Only the screenshots the tests named ("08-sessions", "motion-02-leaf"): not failure recordings or
         # hierarchies.
-        if not (name[:2].isdigit() or name.startswith("motion-")):
+        if not (name[:2].isdigit() or name.startswith("motion-") or name.startswith("look-")):
             continue
         shutil.copy(os.path.join(raw, attachment["exportedFileName"]), os.path.join(out, name.split("_")[0] + ".png"))
 PY

@@ -147,23 +147,29 @@ struct TerminalEntry: View {
                 Text("Claude asked:")
             }
             ResultLine {
+                // Each question a text of its own, its words selectable; Copy Message copies the questions.
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(questions.enumerated()), id: \.offset) { _, question in
-                        Text(verbatim: "· \(question.question)")
+                        PlainText(text: "· \(question.question)", font: { AuroraFont.monoFont(12.5, traits: $0) },
+                                  color: Aurora.text3, lineSpacing: TerminalText.lineSpacing)
                     }
                 }
             }
+            .environment(\.messageText, AskedCard.asked(questions))
         case .answer(let text):
             MarkedLine(mark: TerminalText.callMark, tint: Aurora.text) {
                 Text("Answered Claude's questions:")
             }
             ResultLine {
+                // Each line a text of its own, as Claude Code prints them: no line spacing between them.
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(text.split(separator: "\n").enumerated()), id: \.offset) { _, line in
-                        Text(verbatim: String(line))
+                        TypedText(text: String(line), font: { AuroraFont.monoFont(12.5, traits: $0) },
+                                  color: Aurora.text3, lineSpacing: TerminalText.lineSpacing)
                     }
                 }
             }
+            .environment(\.messageText, text)
         case .todos(let items):
             MarkedLine(mark: TerminalText.callMark, tint: Aurora.done) {
                 Text("Update Todos")
@@ -188,7 +194,8 @@ struct TerminalEntry: View {
     }
 }
 
-/// What the user said, or a prompt on its way: Claude Code's `>` on `bg2`.
+/// What the user said, or a prompt on its way: Claude Code's `>` on `bg2`. The words select, and Copy Message copies
+/// the prompt as typed.
 private struct TerminalPrompt: View {
     let text: String
     let tone: Color
@@ -196,18 +203,13 @@ private struct TerminalPrompt: View {
 
     var body: some View {
         MarkedLine(mark: ">", tint: Aurora.text4) {
-            Group {
-                if let suffix {
-                    Text(verbatim: text) + Text(verbatim: " ") + Text(suffix)
-                } else {
-                    Text(verbatim: text)
-                }
-            }
-            .foregroundStyle(tone)
+            TypedText(text: suffix.map { "\(text) \($0)" } ?? text, font: { AuroraFont.monoFont(12.5, traits: $0) },
+                      color: tone, lineSpacing: TerminalText.lineSpacing)
         }
         .padding(.vertical, 8)
         .padding(.horizontal, 10)
         .background(RoundedRectangle(cornerRadius: Aurora.radiusSmall, style: .continuous).fill(Aurora.bg2))
+        .environment(\.messageText, text)
     }
 }
 
@@ -232,7 +234,8 @@ private struct TerminalTodo: View {
 }
 
 /// Claude's reply after its ⏺, in Markdown drawn as a terminal draws it. A reply with code or a table keeps them as
-/// elements of their own (they scroll sideways); any other reply reads as one.
+/// elements of their own (they scroll sideways); any other reply reads as one. Copy Message copies its Markdown as
+/// it came.
 private struct TerminalReply: View {
     let text: String
     let id: String
@@ -248,6 +251,7 @@ private struct TerminalReply: View {
             }
             if interrupted { TerminalInterrupted() }
         }
+        .environment(\.messageText, text)
         if blocks.contains(where: ReplyView.scrollsSideways) {
             reply
                 .accessibilityElement(children: .contain)
@@ -372,29 +376,32 @@ private struct TerminalTool: View {
 }
 
 /// An unfolded call's detail, 48 pt in: an edit's diff (a write's new content as added lines), or the detail as it
-/// came.
+/// came. Its words select, and Copy Message copies the detail as it came.
 private struct TerminalToolDetail: View {
     let call: ToolCall
     @ScaledMetric(relativeTo: .body) private var indent = TerminalText.detail
 
     var body: some View {
         let detail = call.detail ?? ""
-        if ToolLook.isEdit(call) {
-            TerminalDiff(lines: ToolLook.diff(detail))
-        } else if ToolLook.isWrite(call) {
-            TerminalDiff(lines: ToolLook.additions(detail))
-        } else {
-            Text(verbatim: detail)
-                .foregroundStyle(Aurora.text3)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, indent)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        Group {
+            if ToolLook.isEdit(call) {
+                TerminalDiff(lines: ToolLook.diff(detail))
+            } else if ToolLook.isWrite(call) {
+                TerminalDiff(lines: ToolLook.additions(detail))
+            } else {
+                PlainText(text: detail, font: { AuroraFont.monoFont(12.5, traits: $0) }, color: Aurora.text3,
+                          lineSpacing: TerminalText.lineSpacing)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, indent)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
+        .environment(\.messageText, call.detail)
     }
 }
 
 /// A diff as Claude Code prints it under an Update, in the conversation's diff colours: removed lines on a rose wash,
-/// added ones on a green one, long lines scrolling sideways.
+/// added ones on a green one, long lines scrolling sideways. Its lines select as one text.
 private struct TerminalDiff: View {
     let lines: [DiffLine]
     /// The row's width: a short line's wash still reaches across it.
@@ -403,18 +410,8 @@ private struct TerminalDiff: View {
 
     var body: some View {
         ScrollView(.horizontal) {
-            WidestRows(minWidth: width) {
-                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                    Text(verbatim: DiffView.sign(line.kind) + line.text)
-                        .foregroundStyle(DiffView.ink(line.kind))
-                        .lineLimit(1)
-                        .fixedSize()
-                        .padding(.leading, indent)
-                        .padding(.trailing, 10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(DiffView.wash(line.kind))
-                }
-            }
+            DiffText(lines: lines, font: { AuroraFont.monoFont(12.5, traits: $0) }, indent: indent, trailing: 10,
+                     minWidth: width)
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
@@ -423,7 +420,8 @@ private struct TerminalDiff: View {
     }
 }
 
-/// A subagent: `⏺ Agent(what it was asked)` and the first line of its report under ⎿; a tap unfolds the report.
+/// A subagent: `⏺ Agent(what it was asked)` and the first line of its report under ⎿; a tap unfolds the report,
+/// whose words select, and Copy Message copies the report as it came.
 private struct TerminalAgent: View {
     let entry: Entry
     let run: AgentRun
@@ -447,6 +445,7 @@ private struct TerminalAgent: View {
             if let report = run.report {
                 MarkdownView(blocks: MarkdownCache.blocks(report), look: .terminal, prefix: "entry-\(entry.n)",
                              state: state)
+                    .environment(\.messageText, report)
                     .padding(.leading, indent)
             }
         }

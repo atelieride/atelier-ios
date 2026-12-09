@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # The motion's hitches, measured on your own iPhone: MotionPerformanceTests plays each moment five times against the
-# fake host and records its animation signpost, and scrolls the sessions list (what every row costs at rest); this
-# prints, per moment, the hitch time ratio (milliseconds of hitches per second of animation) and the frame rate, against
-# the bar: under 5 ms/s, Apple's "good". The app is the Debug build (the fake host is in it) compiled with -O, so the
-# numbers are realistic.
+# fake host and records its animation signpost, and scrolls the sessions list and a conversation (what their rows cost
+# at rest); this prints, per moment, the hitch time ratio (milliseconds of hitches per second of animation) and the frame
+# rate, against the bar: under 5 ms/s, Apple's "good", and the app's CPU use over the conversation's scroll. The app
+# is the Debug build (the fake host is in it) compiled with -O, so the numbers are realistic.
 #
 # It is the second way, after try-local.sh --device, to install on a device: it builds the app and its UI test runner,
 # signed for the team in Config/Local.xcconfig, installs both on the named iPhone and no other, and leaves them there
@@ -22,7 +22,9 @@
 #                                    system's navigation transition (the push), and the list's scroll through the
 #                                    system's scroll signposts, which every build has. The bar's second half: no more
 #                                    than 1 ms/s above the ref ("worse"); the table names the moments it couldn't
-#                                    compare
+#                                    compare. The conversation's rows need a ref whose fake host has the rich reply
+#                                    (-FakeHostRichReply): elsewhere its test skips and they show as missing on that
+#                                    side. Once the selectable conversation text is in main, --baseline main has it
 #   scripts/motion-perf.sh --simulator [--baseline <ref>]
 #                                    a free shared test simulator instead (claimed through scripts/simulators.sh): it
 #                                    checks the script and the tests, its numbers aren't the bar
@@ -93,13 +95,17 @@ cur_metrics, cur_tests, base_metrics, base_tests, label, bar_applies, bar, worse
 bar, worse_by = float(bar), float(worse_by)
 bar_applies = bar_applies == "1"
 
-# (row, test, which metrics: the moment's signpost, the system's navigation transition, or the list's own scroll,
-# dragged and gliding: every row's cost at rest, which every build has)
+# (row, test, which metrics: the moment's signpost, the system's navigation transition, or a list's own scroll,
+# dragged and gliding: every row's cost at rest, which every build has; the sessions list's, then a conversation's)
 ROWS = [("launch", "testLaunchHitches", "signpost"), ("enter", "testEnterHitches", "signpost"),
         ("enter (push)", "testEnterHitches", "push"), ("newSession", "testNewSessionHitches", "signpost"),
         ("state", "testStateHitches", "signpost"), ("sheet", "testSheetHitches", "signpost"),
         ("split", "testSplitHitches", "signpost"), ("selector", "testSelectorHitches", "signpost"),
-        ("scroll (drag)", "testListScrollHitches", "drag"), ("scroll (glide)", "testListScrollHitches", "glide")]
+        ("scroll (drag)", "testListScrollHitches", "drag"), ("scroll (glide)", "testListScrollHitches", "glide"),
+        ("conversation (drag)", "testConversationScrollHitches", "drag"),
+        ("conversation (glide)", "testConversationScrollHitches", "glide")]
+# The test whose app CPU use is printed under the table: on a simulator, which reports no hitches, the cost it shows.
+CPU_TEST = "testConversationScrollHitches"
 # What a row's metrics are called when it isn't a moment's signpost: the letters its name or identifier holds.
 SYSTEM = {"push": ("navigationtransition",), "drag": ("scroll", "drag"), "glide": ("scroll", "decel")}
 MISSING = {"signpost": "no signpost for it", "push": "no navigation transition", "drag": "no scroll dragging",
@@ -237,6 +243,15 @@ if has_base:
     print(f"No comparison with {label} (no numbers on one side): {', '.join(uncompared) or 'none'}.")
 if not bar_applies:
     print("A simulator: XCTest reports no hitches or frame rate there, only durations; the bar is for a phone.")
+# The app's CPU over the conversation's scroll, per run: its time, and its instructions (the steadier of the two).
+for name, unit, scale, digits, what in (("cputime", "s", 1, 3, "CPU time"),
+                                        ("cpuinstructionsretired", "M", 1e-3, 0, "instructions")):
+    cpu = value(current.get(CPU_TEST, []), lambda n: n == name)
+    if cpu is None:
+        continue
+    b_cpu = value(base.get(CPU_TEST, []), lambda n: n == name) if has_base else None
+    against = f" ({label}: {b_cpu * scale:.{digits}f} {unit}, {(cpu / b_cpu - 1) * 100:+.1f} %)" if b_cpu else ""
+    print(f"The conversation's scroll, the app's {what} per run: {cpu * scale:.{digits}f} {unit}{against}.")
 sys.exit(1 if failed and bar_applies else 0)
 PY
 }

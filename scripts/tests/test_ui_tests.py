@@ -106,6 +106,28 @@ class Affected(unittest.TestCase):
         self.assertIn("MotionUITests/testTheTerminalShowsItsTitleOnce", selected)
         self.assertNotIn("AtelierUITests/testPairingByCode", selected)
 
+    CHANGES = ["ChangesUITests/testChangesOpenOnThisSession", "ChangesUITests/testThePillOpensChanges",
+               "ChangesUITests/testTheMenuOpensChanges", "ChangesUITests/testToReviewOffersEachSessionsFiles",
+               "ChangesUITests/testNoPillWithAnOlderAtelier", "ChangesUITests/testTheCountsChangeInPlace"]
+
+    def test_the_ways_into_changes_select_their_tests(self):
+        tests = self.TESTS + self.CONVERSATION + self.CHANGES
+        # The pill and the popup's button are Changes' own: every Changes test.
+        _, pill, _ = ui_tests.affected(["App/Sources/Changes/ChangesPill.swift"], tests, {})
+        self.assertEqual(pill, set(self.CHANGES))
+        # The conversation's bottom row and its ··· menu: the pill's and the menu's tests, beside the conversation's.
+        for path in ["App/Sources/Conversation/ConversationScreen.swift", "App/Sources/Conversation/BottomChips.swift"]:
+            _, conversation, _ = ui_tests.affected([path], tests, {})
+            self.assertLessEqual({"ChangesUITests/testThePillOpensChanges", "ChangesUITests/testTheMenuOpensChanges",
+                                  "ChangesUITests/testNoPillWithAnOlderAtelier",
+                                  "ChangesUITests/testTheCountsChangeInPlace"}, conversation, path)
+            self.assertNotIn("ChangesUITests/testChangesOpenOnThisSession", conversation, path)
+        # The home's control center: To review's files button.
+        _, home, _ = ui_tests.affected(["App/Sources/Sessions/ControlPanel.swift"], tests, {})
+        self.assertLessEqual({"ChangesUITests/testToReviewOffersEachSessionsFiles",
+                              "ChangesUITests/testNoPillWithAnOlderAtelier"}, home)
+        self.assertNotIn("ChangesUITests/testThePillOpensChanges", home)
+
     def test_a_file_no_area_knows_selects_everything(self):
         everything, _, reasons = self.select(["App/Sources/Somewhere/New.swift"])
         self.assertTrue(everything)

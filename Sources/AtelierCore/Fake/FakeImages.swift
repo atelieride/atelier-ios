@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 
 /// An image the phone handed the fake computer on one channel: the terminal it is for, its kind, its number (the
@@ -25,9 +24,9 @@ extension FakeHost {
     static let imageBytesPerMinute = 12 * 1024 * 1024
 
     /// Why Atelier's strict schemas (zod `.strict()`, `src/main/remote/messages.ts`) would refuse a `say`, `image`,
-    /// `paste`, `context` or a voice message; nil when they take it. Atelier answers a refused message "This message is
-    /// not one Atelier understands.", which the phone reads as an older Atelier: the fake refuses the same, so a phone
-    /// that drifts from the schema fails its own tests.
+    /// `paste`, `context`, `changes`, `diff` or a voice message; nil when they take it. Atelier answers a refused message
+    /// "This message is not one Atelier understands.", which the phone reads as an older Atelier: the fake refuses the
+    /// same, so a phone that drifts from the schema fails its own tests.
     static func schemaProblem(_ message: [String: Any]) -> String? {
         func isRid(_ value: Any?) -> Bool { (value as? Int).map { (1...Int(Int32.max)).contains($0) } ?? false }
         func isTerminal(_ value: Any?) -> Bool { (value as? String).map { (1...64).contains($0.utf16.count) } ?? false }
@@ -70,6 +69,15 @@ extension FakeHost {
         case "context":
             guard onlyKeys(["t", "rid", "id"]) else { return "an unknown field" }
             guard isRid(message["rid"]), isTerminal(message["id"]) else { return "its shape" }
+        case "changes":
+            guard onlyKeys(["t", "rid", "project"]) else { return "an unknown field" }
+            guard isRid(message["rid"]), isTerminal(message["project"]) else { return "its shape" }
+        case "diff":
+            guard onlyKeys(["t", "rid", "project", "key"]) else { return "an unknown field" }
+            guard isRid(message["rid"]), isTerminal(message["project"]), let key = message["key"] as? String,
+                  key.utf16.count == 22, key.unicodeScalars.allSatisfy({ scalar in
+                      scalar.isASCII && (CharacterSet.alphanumerics.contains(scalar) || scalar == "_" || scalar == "-")
+                  }) else { return "its shape" }
         case "paste":
             guard onlyKeys(["t", "rid", "id", "image"]) else { return "an unknown field" }
             guard isRid(message["rid"]), isTerminal(message["id"]), isReference(message["image"]) else {
@@ -174,4 +182,3 @@ extension FakeHostLink {
         imageTimes.removeAll { now.timeIntervalSince($0.at) >= 60 }
     }
 }
-#endif

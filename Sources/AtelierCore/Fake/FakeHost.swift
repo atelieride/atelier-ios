@@ -1,4 +1,3 @@
-#if DEBUG
 import CryptoKit
 import Foundation
 import notify
@@ -86,6 +85,13 @@ public final class FakeHost {
         /// `claudeLag`. Each post (`notify_post`) lets the next step go: the transcript writes the prompt's entry, then
         /// Claude replies. A UI test holds each phase on screen for as long as it looks at it.
         public var promptSignal: String?
+        /// s-refactor's conversation has one more reply right after its overview: every Markdown construct the
+        /// conversation draws, in one entry (a UI test selects and copies text from it). The transcript keeps its
+        /// length: the middle's filler is one step shorter.
+        public var richReply = false
+        /// s-flaky's conversation ends with one more reply: a code block of 40 lines, which the conversation folds at
+        /// 30 (a UI test shows the rest and selects it).
+        public var longCode = false
         /// The name of a Darwin notification: once s-refactor's conversation is followed, posting it replaces that
         /// conversation with another, as `/clear` on the computer does. A UI test posts it once its reader is in place.
         public var startOverSignal: String?
@@ -106,6 +112,38 @@ public final class FakeHost {
         public var contextUsage = true
         /// How long an analysis takes, its steps spread over it.
         public var contextLag: Duration = .milliseconds(1200)
+        /// The computer's Atelier shows a project's changed files (`changes`, `diff`, and `changes` counts in `state`).
+        /// Off, it is older than that: the counts are left out and both requests are answered "This message is not one
+        /// Atelier understands.".
+        public var changes = true
+        /// The project's window is closed on the "Mac" while the phone asks: `changes` and `diff` are refused `invalid`
+        /// "Open this project's window on the computer to see its changes.", though `state` still carries the counts.
+        public var changesClosed = false
+        /// `changes` and `diff` fail for a reason that says nothing about the changes themselves.
+        public var changesFail = false
+        /// How long `changes` takes to answer.
+        public var changesLag: Duration = .zero
+        /// A listed file committed between the list and the tap: its `diff` is refused `not-found`, and once it has
+        /// been, the lists leave it out.
+        public var changesGone: String?
+        /// refresh.ts's diff is 2000 added lines and `cut`, as the computer sends a file over its line cap.
+        public var changesCut = false
+        /// That many `changes` are answered; every one after fails, as a dropped read does.
+        public var changesFailAfter: Int?
+        /// That many `diff` are answered; every one after fails, as a dropped read does.
+        public var changesDiffFailAfter: Int?
+        /// The next that many `changes` and `diff` (in all) are refused `busy` "Atelier is still reading this
+        /// project's changes.", as a window that just opened answers before git has read its repositories.
+        public var changesReading = 0
+        /// p-aurora's window opens only with the phone's Open Window: until then `changes` and `diff` are refused as
+        /// `changesClosed` does; then its first that many are answered as `changesReading` says.
+        public var changesOpening: Int?
+        /// The next that many `changes` are refused `busy` "Too many requests; try again in a moment.", as past the
+        /// computer's budget.
+        public var changesBusy = 0
+        /// The name of a Darwin notification: each post sends the "Mac" away (asleep: every link says it is offline,
+        /// and nothing reaches it) or brings it back (online again, its welcome and state sent once more).
+        public var awaySignal: String?
         /// The Atelier version `welcome` names.
         public var atelierVersion = "2.4.0"
         /// The computer offers voice mode (`features.voice`): set up, and on in its Settings. Off, a `voiceStart` is
@@ -209,6 +247,18 @@ public final class FakeHost {
     var startOverScheduled = false
     /// `dropOnOlderPage` has dropped its link already.
     var droppedOnOlderPage = false
+    /// How many `changes` were answered with a list (`changesFailAfter`).
+    var changesAnswered = 0
+    /// `changesGone`'s diff has been refused: the lists leave it out from then on.
+    var changesGoneRefused = false
+    /// How many `diff` were answered with lines (`changesDiffFailAfter`).
+    var diffsAnswered = 0
+    /// How many `state` messages went out to the links, and that number when each `changes` was asked: a test reads
+    /// whether the last count it changed was read.
+    private(set) var stateVersion = 0
+    var changesAskedAt: [Int] = []
+    /// The "Mac" is away (`awaySignal`).
+    private(set) var away = false
     /// The last number given to each kind of request's `ask` ("a-plan-1"…).
     var askCounts: [String: Int] = [:]
     /// The wait the "Mac" really has for a session whose row hasn't caught up with it yet.
@@ -239,9 +289,14 @@ public final class FakeHost {
         }).map { project in
             var shown = project
             if options.noWindows { shown.open = false }
+            // A project without an open window has no changes to count, and an older Atelier counts none.
+            if options.noWindows || !options.changes { shown.changes = nil }
             return shown
         }
         var listed = world.sessions, ended = world.resumables, claudeAccounts = world.accounts
+        if !options.changes {
+            for index in listed.indices { listed[index].changes = nil }
+        }
         if options.oneAccount {
             claudeAccounts = claudeAccounts.filter(\.isDefault)
             for index in listed.indices { listed[index].account = nil }
@@ -269,7 +324,8 @@ public final class FakeHost {
             chats[session.id] = FakeChat(
                 key: "c-\(session.id)",
                 entries: refactor
-                    ? FakeConversation.refactor(now: now) : FakeConversation.short(for: session, now: now),
+                    ? FakeConversation.refactor(now: now, richReply: options.richReply)
+                    : FakeConversation.short(for: session, now: now, longCode: options.longCode),
                 dialog: dialog, readTarget: FakeConversation.readTarget(project: session.project))
         }
         if let signal = options.dropSignal {
@@ -277,6 +333,23 @@ public final class FakeHost {
             notify_register_dispatch(signal, &token, .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.dropLinks() }
             }
+        }
+        if let signal = options.awaySignal { listenAway(signal) }
+    }
+
+    /// Each post of `signal` sends the "Mac" away or brings it back.
+    private func listenAway(_ signal: String) {
+        var token: Int32 = 0
+        notify_register_dispatch(signal, &token, .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.toggleAway() }
+        }
+    }
+
+    /// The "Mac" goes away (asleep: its links say it is offline) or comes back (online, its welcome and state again).
+    func toggleAway() {
+        away.toggle()
+        for entry in links {
+            if away { entry.link?.goAway() } else { entry.link?.comeBack() }
         }
     }
 
@@ -400,7 +473,19 @@ public final class FakeHost {
         links.compactMap(\.link).filter { $0.following.contains(id) }
     }
 
+    /// A file committed: the counts in `state` follow, as the computer's do, and the phone is told.
+    func recountChanges(without gone: Set<String>) {
+        guard options.changes else { return }
+        let left = FakeChanges.files.filter { !gone.contains($0.key) }
+        for index in sessions.indices { sessions[index].changes = FakeChanges.sessionCounts(sessions[index].id, in: left) }
+        for index in projects.indices where projects[index].changes != nil && projects[index].id == FakeChanges.project {
+            projects[index].changes = FakeChanges.counts(left)
+        }
+        broadcastState()
+    }
+
     private func broadcastState() {
+        stateVersion += 1
         broadcast(stateJSON)
     }
 
@@ -566,6 +651,12 @@ public final class FakeHost {
             if type == "closeWindow" {
                 closeWindow(project, sessions: message["sessions"] as? String)
             }
+            // The window opens now: git reads its repositories before the changes can be listed.
+            if type == "openWindow", project == FakeChanges.project, let reading = options.changesOpening {
+                options.changesOpening = nil
+                options.changesClosed = false
+                options.changesReading = reading
+            }
             projects[index].open = type == "openWindow"
             link.deliver(Self.json(["t": "ok", "rid": rid]))
             broadcastState()
@@ -582,6 +673,12 @@ public final class FakeHost {
             receiveContext(id: id, rid: rid, link: link)
         case "voiceStart", "voiceStop", "voiceMute", "voiceHold", "voiceHush", "voiceChoose", "speech":
             receiveVoice(type, message, id: id, rid: rid, link: link)
+        case "changes":
+            guard let rid else { return }
+            receiveChanges(message, rid: rid, link: link)
+        case "diff":
+            guard let rid else { return }
+            receiveDiff(message, rid: rid, link: link)
         default:
             break
         }
@@ -1050,9 +1147,11 @@ extension Session {
 public final class FakeHostLog {
     public private(set) var counts: [String: Int] = [:]
 
-    /// "attach N · input N · answer N · resize N · follow N · say N · choose N · unfollow N · image N · paste N".
+    /// "attach N · input N · answer N · resize N · follow N · say N · choose N · unfollow N · image N · paste N ·
+    /// changes N · diff N · openWindow N".
     public var summary: String {
-        ["attach", "input", "answer", "resize", "follow", "say", "choose", "unfollow", "image", "paste"]
+        ["attach", "input", "answer", "resize", "follow", "say", "choose", "unfollow", "image", "paste", "changes",
+         "diff", "openWindow"]
             .map { "\($0) \(counts[$0] ?? 0)" }
             .joined(separator: " · ")
     }
@@ -1152,17 +1251,34 @@ public final class FakeHostLink: HostLink {
     }
 
     public func send(_ message: DeviceMessage) async {
-        guard !finished, secured, let data = try? message.encoded() else { return }
+        // Nothing reaches a "Mac" that is away.
+        guard !finished, secured, !host.away, let data = try? message.encoded() else { return }
         host.receive(data, from: self)
+    }
+
+    /// The "Mac" went away (asleep): the relay says it is offline.
+    func goAway() {
+        guard !finished else { return }
+        continuation.yield(.hostPresence(online: false))
+    }
+
+    /// The "Mac" is back: online again, then its welcome and state, as after a new handshake.
+    func comeBack() {
+        guard !finished else { return }
+        continuation.yield(.hostPresence(online: true))
+        secure()
+        deliver(FakeHost.json(["t": "welcome",
+                               "host": ["name": host.name, "platform": "darwin", "app": host.options.atelierVersion]]))
+        sendState()
     }
 
     public func close() async {
         finish(.cancelled)
     }
 
-    /// One host message, through the same decoding as a real one.
+    /// One host message, through the same decoding as a real one. None while the "Mac" is away.
     func deliver(_ json: String) {
-        guard !finished else { return }
+        guard !finished, !host.away else { return }
         guard let message = try? HostMessage.decode(Data(json.utf8)) else {
             finish(.protocolError("fake host sent an unreadable message"))
             return
@@ -1196,4 +1312,3 @@ public struct FakeHostLinkFactory: HostLinkFactory {
         FakeHostLink(request: request, host: host)
     }
 }
-#endif

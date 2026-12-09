@@ -1,5 +1,6 @@
 import AtelierCore
 import SwiftUI
+import UserNotifications
 import WidgetKit
 
 @main
@@ -14,6 +15,8 @@ struct AtelierApp: App {
     /// Keeps the Home Screen icon on the theme's; nil when it doesn't follow (the fake host, unless asked).
     @State private var icons: AppIconFeed?
     @State private var router = Router()
+    /// "Try without a computer", while it shows: the app on a made-up computer, beside the real one (`DemoSession`).
+    @State private var demo: DemoSession?
     /// A link that arrived before the app had started (the tap that launched it); only the latest is kept.
     @State private var earlyLink: URL?
     @State private var launch: LaunchCoordinator
@@ -38,6 +41,8 @@ struct AtelierApp: App {
             UserDefaults.standard.set(unfolded, forKey: ControlPanel.accountsOpenKey)
         }
         #if DEBUG
+        Pasteboard.fake = options.fakePasteboard
+        OpenedLinks.standsIn = options.fakeOpenURL
         // The gallery draws without a model: it wears the fake "Mac"'s theme itself.
         if options.widgetGallery, let theme = options.fakeHostTheme {
             LiveLook.shared.wear(FakeHost.look(theme: theme, terminalColors: .theme))
@@ -60,6 +65,20 @@ struct AtelierApp: App {
                     #if DEBUG
                     WidgetGallery(section: options.widgetGallerySection)
                     #endif
+                } else if let demo {
+                    // The demo's own model, lock and router; the real app's stay as they were underneath. The bar sits
+                    // above the app rather than over it: a navigation bar keeps to the window's safe area, whatever
+                    // inset its parent adds.
+                    VStack(spacing: 0) {
+                        DemoBar(onExit: endDemo)
+                        RootView()
+                            .environment(demo.model)
+                            .environment(demo.lock)
+                            .environment(demo.router)
+                            .environment(delegate.notifications)
+                            .environment(\.forceSplit, options.forceSplit)
+                    }
+                    .transition(.opacity)
                 } else if let model, let lock {
                     RootView()
                         .environment(model)
@@ -69,7 +88,9 @@ struct AtelierApp: App {
                         .environment(delegate.notifications)
                         .environment(\.forceSplit, options.forceSplit)
                         .environment(\.appIconFeed, icons)
+                        .environment(\.startDemo, StartDemoAction(run: startDemo))
                         .overlay(alignment: .topLeading) { probe }
+                        .transition(.opacity)
                 } else {
                     Aurora.bg0.ignoresSafeArea()
                         .onAppear {
@@ -93,6 +114,7 @@ struct AtelierApp: App {
             .wornScheme()
         }
         .onChange(of: scenePhase) { _, phase in
+            if let demo { demo.model.setActive(phase == .active) }
             guard let model, let lock else { return }
             // Every phase, inactive too: the icon is changed only while the app is truly in front.
             icons?.sceneChanged(to: phase)
@@ -141,6 +163,9 @@ struct AtelierApp: App {
         router.lock = lock
         self.model = model
         delegate.notifications.attach(model: model, router: router, enabled: !options.disableNotifications)
+        #if DEBUG
+        if let action = options.notificationActionAtLaunch { deliverNotificationAction(action, model: model) }
+        #endif
         if let store = AppServices.widgetStore(options) {
             let widgets = WidgetFeed(model: model, store: store) {
                 WidgetCenter.shared.reloadAllTimelines()
@@ -150,14 +175,36 @@ struct AtelierApp: App {
             self.widgets = widgets
         }
         model.startSelected()
+        #if DEBUG
+        if let session = options.openChangesAtLaunch { openChanges(of: session, model: model) }
+        #endif
         if let earlyLink {
             self.earlyLink = nil
             router.open(earlyLink, model: model)
         }
     }
 
+    /// Enters the demo from the welcome: the real app stays unpaired underneath, untouched.
+    private func startDemo() {
+        let demo = DemoSession(reduceMotion: options.reduceMotion)
+        withAnimation(Aurora.slow) { self.demo = demo }
+    }
+
+    /// Leaves the demo: everything it made goes, and the real app wears its own look again.
+    private func endDemo() {
+        demo?.end()
+        withAnimation(Aurora.slow) { demo = nil }
+        if let model {
+            let looks = LookFeed(model: model, reduceMotion: options.reduceMotion)
+            looks.start()
+            self.looks = looks
+        }
+    }
+
     /// A link from outside: followed right away once the app has started, kept until then.
     private func receive(_ url: URL) {
+        // A link from outside (a pairing code the camera read, a widget) is for the real app: the demo gives way.
+        if demo != nil { endDemo() }
         if let model {
             router.open(url, model: model)
         } else {
@@ -165,12 +212,19 @@ struct AtelierApp: App {
         }
     }
 
-    /// What the fake host received, for a UI test to read (`-FakeHostProbe YES`, Debug only).
+    /// What the fake host received (`-FakeHostProbe YES`), what the stand-in pasteboard holds (`-FakePasteboard YES`)
+    /// and the last link opened (`-FakeOpenURL YES`), for a UI test to read (Debug only).
     @ViewBuilder
     private var probe: some View {
         #if DEBUG
         if options.fakeHostProbe, let host = AppServices.fakeHost {
             FakeHostProbe(log: host.log)
+        }
+        if options.fakePasteboard {
+            PasteboardProbe()
+        }
+        if options.fakeOpenURL {
+            OpenedLinkProbe()
         }
         // The alternate icon on the Home Screen, for the icon's UI tests (`-AppIconFollows YES`): one point in the
         // corner, so it never takes a tap.
@@ -187,6 +241,33 @@ struct AtelierApp: App {
     }
 
     #if DEBUG
+    /// The fake world's waiting permission as a notification the extension opened, acted on as the system hands the
+    /// app a response: Allow, Deny, or a tap (`open`).
+    private func deliverNotificationAction(_ action: String, model: AppModel) {
+        guard let computer = model.selectedComputerID else { return }
+        let notice = PushNotice(kind: .waiting, title: "Refactor the sidebar", subtitle: "aurora-web",
+                                body: "Needs permission · Bash npm test", project: "p-aurora", id: "s-refactor",
+                                at: Date().timeIntervalSince1970 * 1000, wait: "w-refactor-1")
+        let info = PushInbox.Opened(computer: computer, notice: notice).routeInfo
+        delegate.notifications.respond(info, action: action == "open" ? UNNotificationDefaultActionIdentifier : action)
+    }
+
+    /// Opens the Changes sheet of the session `id` (`-OpenChangesAtLaunch`), once the selected computer's state lists
+    /// it, as the session's own buttons do; gives up after 30 s.
+    private func openChanges(of id: String, model: AppModel) {
+        let router = router
+        Task {
+            let deadline = ContinuousClock.now + .seconds(30)
+            while ContinuousClock.now < deadline {
+                if let session = model.selectedConnection?.sessions.first(where: { $0.id == id }) {
+                    router.sheet = .changes(session)
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+        }
+    }
+
     /// Runs Start a session in `project` as the system does for Shortcuts or a control: in the app, as it launches.
     private func runStartSessionIntent(in project: String) {
         let intent = StartSessionIntent(project: ProjectEntity(id: project, name: project), kind: .claude, account: nil)
@@ -267,6 +348,8 @@ final class Router {
         case sessionUsage(Session)
         /// What runs in one session's background, item by item (its background pill), as it was shown.
         case background(Session)
+        /// One session's changed files, and each file's lines, as it was shown: always opens on the session's own.
+        case changes(Session)
         /// A widget's Allow or Deny: that very request, confirmed with Face ID before it goes.
         case answer(AnswerRequest)
         /// After an update, once: the builds' notes since the one last opened.
@@ -280,6 +363,7 @@ final class Router {
             case .account(let id): "account-\(id)"
             case .sessionUsage(let session): "session-usage-\(session.id)"
             case .background(let session): "background-\(session.id)"
+            case .changes(let session): "changes-\(session.id)"
             case .answer(let request): "answer-\(request.id)"
             case .whatsNew: "whats-new"
             }
@@ -423,6 +507,13 @@ final class Router {
         } catch {
             alert = Alert(title: "Can't pair", message: error.message)
         }
+    }
+
+    /// Allow or Deny on a notification (`PushInbox.answerLink`): followed as a widget's answer link, the newest link
+    /// winning, except that the notification's session opens under the confirmation.
+    func followNotificationAnswer(_ link: AtelierLink, model: AppModel) {
+        dropPendingLink()
+        following = Task { await handle(link, model: model, showingSession: true) }
     }
 
     /// A link still waiting for its computer is dropped: neither followed nor said to have failed later.

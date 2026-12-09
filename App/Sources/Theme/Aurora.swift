@@ -216,13 +216,16 @@ enum AuroraFont {
     enum Weight { case regular, medium, semibold, bold }
 
     static func ui(_ size: CGFloat, _ weight: Weight = .regular, relativeTo style: Font.TextStyle = .body) -> Font {
-        let name = switch weight {
+        .custom(uiName(weight), size: size, relativeTo: style)
+    }
+
+    static func uiName(_ weight: Weight) -> String {
+        switch weight {
         case .regular: "InstrumentSans-Regular"
         case .medium: "InstrumentSans-Medium"
         case .semibold: "InstrumentSans-SemiBold"
         case .bold: "InstrumentSans-Bold"
         }
-        return .custom(name, size: size, relativeTo: style)
     }
 
     static func mono(_ size: CGFloat, _ weight: Weight = .regular, relativeTo style: Font.TextStyle = .body) -> Font {

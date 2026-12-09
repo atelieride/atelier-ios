@@ -37,7 +37,7 @@ struct SessionsStack: View {
         // A new session's dot, over the list and the toolbar alike.
         .overlay { SparkLayer(spark: spark) }
         .environment(spark)
-        // What a head's "+" starts at once.
+        // What a head's "+" menu and context menu start at once.
         .environment(\.startSession, StartSessionAction { target, account in start(target, account: account) })
         .background { StateCuesFeed(cues: cues, connection: model.selectedConnection) }
         .environment(cues)
@@ -87,6 +87,10 @@ struct SessionsStack: View {
                 case .background(let session):
                     if let connection = model.selectedConnection {
                         BackgroundSheet(connection: connection, shown: session)
+                    }
+                case .changes(let session):
+                    if let connection = model.selectedConnection {
+                        ChangesSheet(connection: connection, shown: session)
                     }
                 case .whatsNew(let presentation):
                     WhatsNewSheet(presentation: presentation)
@@ -769,6 +773,8 @@ struct SessionsView: View {
             answer(session, choice)
         } enter: { id in
             enter(id)
+        } openChanges: { session in
+            router.sheet = .changes(session)
         } openAccount: { id in
             router.sheet = .account(id)
         }
@@ -1016,11 +1022,12 @@ struct SessionsView: View {
         selectionOwner = id
     }
 
-    /// The New session sheet for `target` (More Options…), from the head's "+" `plus` (nil from its context menu):
+    /// The New session sheet for `target`, from the head's "+" `plus` (a tap; nil: its context menu's More Options…):
     /// where its dot sets off.
     private func moreOptions(_ target: NewSessionTarget, from plus: String?) {
         var target = target
         target.origin = plus
+        target.fromHead = true
         router.sheet = .newSession(target)
     }
 
