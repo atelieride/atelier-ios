@@ -10,12 +10,14 @@ new ones, end-to-end encrypted through a relay. How to work on it: [CLAUDE.md](C
 |---|---|---|---|
 | Debug | Atelier Local | amber frame, LOCAL (`AppIconLocal`) | Xcode, `scripts/try-local.sh` (`--device` for an iPhone on the cable or the Wi-Fi), the tests |
 | Release | Atelier Dev | night frame, DEV (`AppIconDev`) | `scripts/testflight.sh`, for TestFlight |
-| App Store | Atelier | the plain icon (`AppIcon`) | not built yet: a separate app later, with its own App Store Connect record |
+| Store | Atelier | the plain icon (`AppIcon`) | `scripts/testflight.sh --store`, the App Store app (bundle id `dev.useatelier.app`, its own App Store Connect record) |
 
 `project.yml` picks the name (`INFOPLIST_KEY_CFBundleDisplayName`) and the icon set
 (`ASSETCATALOG_COMPILER_APPICON_NAME`) per configuration. `scripts/icon-badge.py` draws the two variants from
 `AppIcon` (its header has the commands). Debug and Release share the bundle id `dev.useatelier.ios`: on one iPhone,
-installing either replaces the other.
+installing either replaces the other. Store is Release's code under its own App IDs and App Group
+(`Config/Store.xcconfig`: `dev.useatelier.app`, `group.dev.useatelier.app`), so "Atelier" sits beside "Atelier Dev"
+on the same phone, each paired on its own.
 
 **A device build on another Apple Developer team** (`try-local.sh --device` signed by your own team): an App ID and
 an App Group belong to the team that registered them, so set your own in `Config/Local.xcconfig`, for device builds
@@ -29,13 +31,14 @@ build: the relay's APNs key sends for `dev.useatelier.ios`.
 ```sh
 scripts/testflight.sh                 # archive, check, upload
 scripts/testflight.sh --archive-only  # archive and check, nothing sent anywhere
+scripts/testflight.sh --store         # the same for the App Store app "Atelier" (with any option above)
 ```
 
 It archives a Release build ("Atelier Dev") for `generic/platform=iOS`, signed automatically for the team in
 `Config/Local.xcconfig` (git-ignored: a new worktree needs its own copy), checks the archive, then exports it with
 `method app-store-connect` and `destination upload`; it appears in TestFlight once Apple has processed it. The build number is the commit count of HEAD
 (`ATELIER_BUILD_NUMBER` overrides it), so build from a commit: uncommitted changes are refused (`ATELIER_ALLOW_DIRTY=1`
-overrides). The archive and its logs stay in `build/TestFlight/<build>-<commit>/`.
+overrides). The archive and its logs stay in `build/TestFlight/<build>-<commit>/` (`…-store/` for `--store`).
 
 - **Release notes first**: the app shows [CHANGELOG.md](CHANGELOG.md) as "What's new" after an update, so each upload
   carries its own `## <build>` section, written as the last commit (it is the one that brings the count to that
@@ -43,8 +46,8 @@ overrides). The archive and its logs stay in `build/TestFlight/<build>-<commit>/
   TestFlight's own "What to Test" stays empty.
 
 - **The check before the upload** reads the archive itself: bundle ids (the app's, the notification extension's and the
-  widget extension's, each embedded once), the name "Atelier Dev", the build number (the extension's too), the
-  `AppIconDev` set alone in the asset catalog, the two privacy manifests, the signature and the App Group, App Intent
+  widget extension's, each embedded once), the name "Atelier Dev" (`--store`: "Atelier"), the build number (the
+  extension's too), the `AppIconDev` set (`--store`: `AppIcon`) alone in the asset catalog, the two privacy manifests, the signature and the App Group, App Intent
   texts (titles, descriptions, phrases) that name no Apple product, "Mac" included, and none of the Debug build's
   extras (the ATS exception for local networking, the local network prompt, the fake host and its launch arguments).
   `scripts/testflight.sh --check <archive>` runs it alone.
@@ -64,6 +67,9 @@ overrides). The archive and its logs stay in `build/TestFlight/<build>-<commit>/
   `dev.useatelier.ios.notifications`) with push, and the App Group `group.dev.useatelier.ios`, were registered by the
   first `try-local.sh --device` build. The widget extension's App ID `dev.useatelier.ios.widgets`, in the same App
   Group, is registered by the first `try-local.sh --device` (or full `testflight.sh`) run after the widgets landed.
+- **The App Store app** (2026-12-09): the App ID `dev.useatelier.app` was registered through the API for its App
+  Store Connect record "Atelier"; its extensions' App IDs and the App Group `group.dev.useatelier.app` come from the
+  first Store archive with `-allowProvisioningUpdates`. Pushes reach it once the relay sends for its topic too.
 - **Export compliance**: the app encrypts its own traffic end to end (Noise on CryptoKit, PBKDF2 from CommonCrypto),
   with standard algorithms only. The owner's answer, given for builds 33, 79 and 124, is that it uses no non-exempt
   encryption: the Release Info.plist (`App/Support/Info.plist`) carries `ITSAppUsesNonExemptEncryption` false, so App

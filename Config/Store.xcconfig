@@ -1,0 +1,8 @@
+// The App Store app "Atelier" (the Store configuration, scripts/testflight.sh --store): Release's code under its own
+// App IDs and App Group, registered beside "Atelier Dev"'s on the same team. Set after Base.xcconfig, and so after
+// Local.xcconfig: another team's device identifiers never reach a Store build.
+
+#include "Base.xcconfig"
+
+ATELIER_BUNDLE_ID = dev.useatelier.app
+ATELIER_APP_GROUP = group.dev.useatelier.app

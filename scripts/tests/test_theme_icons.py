@@ -46,6 +46,21 @@ class ThemeIconTests(unittest.TestCase):
                                                        "platform": "ios", "size": "1024x1024"}])
                 self.assertEqual(png_size(folder / "AppIcon.png"), (1024, 1024), folder)
 
+    def test_each_build_ships_its_own_icons(self):
+        # Each build's Home Screen name and icon set in project.yml, with every other theme's icon as an alternate.
+        target = re.search(r"\n  Atelier:\n(.*?)\n  [A-Za-z]+:\n", (ROOT / "project.yml").read_text(), re.S).group(1)
+        builds = {"Debug": ("Atelier Local", "AppIconLocal"), "Release": ("Atelier Dev", "AppIconDev"),
+                  "Store": ("Atelier", "AppIcon")}
+        for config, (name, primary) in builds.items():
+            block = re.search(rf"\n        {config}:\n((?:          .*\n)+)", target)
+            self.assertIsNotNone(block, f"no {config} configuration for the Atelier target")
+            settings = dict(re.findall(r"^\s+([A-Z_a-z]+): \"?(.*?)\"?$", block.group(1), re.M))
+            self.assertEqual(settings.get("INFOPLIST_KEY_CFBundleDisplayName"), name, config)
+            self.assertEqual(settings.get("ASSETCATALOG_COMPILER_APPICON_NAME"), primary, config)
+            alternates = sorted(f"{primary}-{tid}" for tid, _, _ in theme_icons.THEMES if tid != "aurora")
+            self.assertEqual(sorted(settings.get("ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES", "").split()),
+                             alternates, config)
+
     def test_every_preview_is_there(self):
         for tid, _, _ in theme_icons.THEMES:
             folder = ASSETS / f"AppIconPreview-{tid}.imageset"

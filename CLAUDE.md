@@ -34,11 +34,12 @@ copy of the relay's: change it there first, then here and in Atelier. Why things
   default account (`--fake-claude` for the stand-in). That Atelier's test environment points the real relay address
   at a closed port, so nothing reaches `relay.useatelier.dev` by accident; only `try-local.sh --relay` lifts it.
 - **Builds and their names:** Debug installs as "Atelier Local" (`AppIconLocal`), Release as "Atelier Dev"
-  (`AppIconDev`), the TestFlight app; `AppIcon` waits for the App Store app, a separate app later. Same bundle id: on a
-  phone one replaces the other. `scripts/icon-badge.py` draws the variants. Each build's primary icon is Aurora's;
+  (`AppIconDev`), the TestFlight app; same bundle id, so on a phone one replaces the other. Store is the App Store
+  app "Atelier" (`AppIcon`): Release's code under its own App IDs and App Group (`Config/Store.xcconfig`,
+  `dev.useatelier.app`), beside the other two (`testflight.sh --store`). `scripts/icon-badge.py` draws the variants. Each build's primary icon is Aurora's;
   the other seven themes' icons ship as alternates `<primary>-<theme id>`
   (`ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES`), drawn by `scripts/theme_icons.py`; `testflight.sh` checks
-  Release ships exactly those.
+  Release and Store ship exactly those, `scripts/tests/test_theme_icons.py` that `project.yml` names them.
 - **Uploads only when the owner asks:** `scripts/testflight.sh` uploads to App Store Connect. With the team's API key
   (`~/.appstoreconnect/`, README "TestFlight", since 2026-11-24) Claude runs it itself; without the key it needs the
   owner's Apple Account session in Xcode, so the owner runs it (`! scripts/testflight.sh` in the session).
@@ -59,7 +60,7 @@ copy of the relay's: change it there first, then here and in Atelier. Why things
 | Motion, app | `App/Sources/Motion/` | The curves and the scale every duration goes through (`Motion.swift`), the Reduce Motion gate (`\.motionReduced`: opacity only), the Debug probes (`MotionProbe.swift`), the signposts (`MotionSignposts.swift`, one `MotionInterval` per moment under way), and each moment's views: the launch, entering a session, a new session's spark, state cues, sheets in depth, the split column, the selector. |
 | Notifications | `Extensions/Notifications/` | The notification service extension: opens what a computer sealed for this device (protocol §7). Links AtelierCore, embedded once in the app. |
 | Widgets | `Extensions/Widgets/` | The widget extension (`AtelierWidgets`): widgets, Lock Screen widgets, controls, the intents and App Shortcuts. Links AtelierCore (`Widgets/`: the snapshot the app writes into the App Group, links, the feed), embedded once. `Shared/` holds the views, fixtures and intents and is compiled into the app too, for the Debug gallery `App/Sources/Debug/WidgetGallery.swift` (`-WidgetGallery YES`, one widget alone with `-WidgetGallerySection <name>`), which the UI tests screenshot. |
-| Config | `Config/` | `Base.xcconfig` (the bundle id every target's starts with, `ATELIER_BUNDLE_ID`, and the App Group, `ATELIER_APP_GROUP`, which the entitlements and each bundle's Info.plist name), the git-ignored `Local.xcconfig` (the signing team; another team's own ids, for device builds only), the app's and the extensions' entitlements (push, the App Group). |
+| Config | `Config/` | `Base.xcconfig` (the bundle id every target's starts with, `ATELIER_BUNDLE_ID`, and the App Group, `ATELIER_APP_GROUP`, which the entitlements and each bundle's Info.plist name), `Store.xcconfig` (the App Store app's, set after Local), the git-ignored `Local.xcconfig` (the signing team; another team's own ids, for device builds only), the app's and the extensions' entitlements (push, the App Group). |
 | Tests | `Tests/` | `AtelierCoreTests` (Swift Testing), `AtelierUITests` (XCTest against the fake host; `AtelierLiveTests` only through `scripts/live-e2e.sh`, `PushCheckTests` only through `scripts/push-check.sh`), `Fixtures/` (test vectors). |
 | Scripts | `scripts/` | The commands below, and `seal-push.swift`: seals a notice as a computer does and prints the APNs payload, without a sound, for `push-check.sh`'s `simctl push`. |
 | Project | `project.yml` | XcodeGen. `Atelier.xcodeproj` and the Debug Info.plist are generated and committed (`scripts/generate.sh`); edit `project.yml`, never the project. |
