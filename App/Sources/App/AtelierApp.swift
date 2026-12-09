@@ -61,15 +61,19 @@ struct AtelierApp: App {
                     WidgetGallery(section: options.widgetGallerySection)
                     #endif
                 } else if let demo {
-                    // The demo's own model, lock and router; the real app's stay as they were underneath.
-                    RootView()
-                        .environment(demo.model)
-                        .environment(demo.lock)
-                        .environment(demo.router)
-                        .environment(delegate.notifications)
-                        .environment(\.forceSplit, options.forceSplit)
-                        .safeAreaInset(edge: .top, spacing: 0) { DemoBar(onExit: endDemo) }
-                        .transition(.opacity)
+                    // The demo's own model, lock and router; the real app's stay as they were underneath. The bar sits
+                    // above the app rather than over it: a navigation bar keeps to the window's safe area, whatever
+                    // inset its parent adds.
+                    VStack(spacing: 0) {
+                        DemoBar(onExit: endDemo)
+                        RootView()
+                            .environment(demo.model)
+                            .environment(demo.lock)
+                            .environment(demo.router)
+                            .environment(delegate.notifications)
+                            .environment(\.forceSplit, options.forceSplit)
+                    }
+                    .transition(.opacity)
                 } else if let model, let lock {
                     RootView()
                         .environment(model)

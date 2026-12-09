@@ -15,15 +15,17 @@ final class DemoUITests: AtelierUITestCase {
 
         element("welcome-demo").tap()
         waitFor(element("demo-bar"))
-        // The made-up computer's sessions, the one that needs you among them.
-        waitFor(element("session-s-refactor"), timeout: 12)
+        // The made-up computer's sessions, under the bar rather than beneath it.
+        waitFor(element("session-s-polish"), timeout: 12)
+        XCTAssertLessThanOrEqual(element("demo-bar").frame.maxY, element("new-session").frame.minY,
+                                 "the demo bar covers the app's own bar")
         // VoiceOver hears that it's a demo before the hint.
         XCTAssertTrue(element("demo-hint").label.hasPrefix("Demo."), element("demo-hint").label)
         shot("demo-02-sessions")
 
         // A session opens as in the real app, the bar still over it.
-        element("session-s-refactor").tap()
-        waitUntil({ !self.element("session-s-refactor").isHittable }, "the session didn't open")
+        element("session-s-polish").tap()
+        waitUntil({ !self.element("session-s-polish").isHittable }, "the session didn't open")
         XCTAssertTrue(element("demo-exit").isHittable, "the demo's Exit is covered")
         shot("demo-03-session")
 
