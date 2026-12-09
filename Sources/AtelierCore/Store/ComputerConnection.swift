@@ -213,7 +213,8 @@ public final class ComputerConnection: Identifiable {
     }
     @ObservationIgnored private var inBackground = false
 
-    /// The app went to the background: the connection pauses, unless voice mode holds it open.
+    /// The app went to the background, or shows another computer: the connection pauses, unless voice mode holds it
+    /// open (then once it lets go).
     public func background() {
         inBackground = true
         if !heldOpen { pause() }

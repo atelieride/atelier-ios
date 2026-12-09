@@ -135,6 +135,19 @@ struct VoiceWireVectorTests {
         #expect(on.contains { $0.id == nil && $0.state == .ended })
     }
 
+    @Test("where the voice is in its words never runs past them: a range past the caption is cut to it")
+    func sayingInsideTheWords() throws {
+        func saying(from: Int, to: Int) throws -> Range<Int>? {
+            let json = #"{"t":"voice","view":{"phase":"speaking","id":"t1","title":"Alfa","claude":"Ciao.","saying":"#
+                + #"{"from":\#(from),"to":\#(to)}}}"#
+            guard case .voice(let view?) = try HostMessage.decode(Data(json.utf8)) else { return nil }
+            return view.saying
+        }
+        #expect(try saying(from: 2, to: 4) == 2..<4)
+        #expect(try saying(from: 2, to: 40) == 2..<5)
+        #expect(try saying(from: 9, to: 12) == 5..<5)
+    }
+
     @Test("a voice view this version can't read is no message, and a newer field is ignored")
     func voiceViewTolerance() throws {
         #expect(try HostMessage.decode(Data(#"{"t":"voice","view":42}"#.utf8)) == .unknown(type: "voice"))

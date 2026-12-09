@@ -157,8 +157,10 @@ extension VoiceView: Codable {
         state = (try? c.decode(String.self, forKey: .state)).flatMap(SessionState.init(rawValue:)) ?? .idle
         you = (try? c.decodeIfPresent(String.self, forKey: .you)) ?? ""
         claude = (try? c.decodeIfPresent(String.self, forKey: .claude)) ?? ""
+        // Within the words, whatever the computer says: the caption is drawn from it.
+        let length = claude.utf16.count
         saying = (try? c.decodeIfPresent(Saying.self, forKey: .saying)).flatMap {
-            0 <= $0.from && $0.from <= $0.to ? $0.from..<$0.to : nil
+            0 <= $0.from && $0.from <= $0.to ? min($0.from, length)..<min($0.to, length) : nil
         }
         dialog = try? c.decodeIfPresent(Dialog.self, forKey: .dialog)
         error = try? c.decodeIfPresent(String.self, forKey: .error)

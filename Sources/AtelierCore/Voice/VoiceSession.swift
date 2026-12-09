@@ -56,10 +56,18 @@ public final class VoiceSession {
     @ObservationIgnored private var waitingVolatile: String?
     @ObservationIgnored private var flush: Task<Void, Never>?
     @ObservationIgnored private var giveUp: Task<Void, Never>?
+    /// The computer has had the engine prepare for this voice: a stop before that was left by the voice before it.
+    @ObservationIgnored private var prepared = false
     @ObservationIgnored private var resuming = false
 
     /// The computer's view of the voice: its captions, the session's state and dialog, the notices.
-    public var view: VoiceView? { connection.voice }
+    /// The computer's voice view, as this voice's: while it starts, one about another session (the voice before, on
+    /// the computer or another phone) is not shown as its own.
+    public var view: VoiceView? {
+        let view = connection.voice
+        if phase == .starting, view?.id != id { return nil }
+        return view
+    }
 
     /// The engine is the computer's to drive: while the voice is taken, live, or resumed (the computer has the engine
     /// prepare and start again before it answers the resume).
@@ -161,6 +169,14 @@ public final class VoiceSession {
         return "Voice moved to “\(device)”."
     }
 
+    static func notice(for problem: ComputerConnection.Problem) -> String {
+        switch problem {
+        case .removed: "Voice mode ended: this phone is no longer paired with your computer."
+        case .remoteAccessOff: "Voice mode ended: remote access is off on your computer."
+        case .identityChanged: "Voice mode ended: your computer changed identity."
+        }
+    }
+
     // MARK: The connection
 
     private func watchStatus() {
@@ -174,6 +190,11 @@ public final class VoiceSession {
     }
 
     private func statusChanged() {
+        // A connection that won't come back by itself: waiting for it would only say "Reconnecting…" for nothing.
+        if case .stopped(let problem) = connection.status {
+            finish(notice: Self.notice(for: problem))
+            return
+        }
         if connection.status == .online {
             if phase == .paused, !resuming { Task { await take(resume: true) } }
         } else if phase == .live {
@@ -200,7 +221,14 @@ public final class VoiceSession {
         withObservationTracking { _ = connection.voice } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.phase != .ended else { return }
-                if self.phase == .live, (self.connection.voice?.phase ?? .off) == .off { self.finish(notice: nil) }
+                if self.phase == .live, (self.connection.voice?.phase ?? .off) == .off {
+                    self.finish(notice: nil)
+                } else if self.phase == .live, self.connection.voice?.paused == true, self.connection.status == .online {
+                    // The computer let go of this phone with the connection still up (it heard nothing from it for a
+                    // while): the voice is asked for again on this channel, as after a drop.
+                    self.pause()
+                    Task { await self.take(resume: true) }
+                }
                 self.watchView()
             }
         }
@@ -215,6 +243,9 @@ public final class VoiceSession {
 
     private func command(_ command: SpeechCommand) {
         guard engaged else { return }
+        if case .prepare = command { prepared = true }
+        // The computer stops the voice before last on the same channel a moment after this one was asked for.
+        if command == .stop || command == .cancel, phase == .starting, !prepared { return }
         engine.handle(command)
         // The computer stops this phone's capture only when the voice ends here: it moved elsewhere, or it is over.
         if command == .stop || command == .cancel { finish(notice: nil) }

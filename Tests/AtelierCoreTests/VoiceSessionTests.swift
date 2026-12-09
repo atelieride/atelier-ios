@@ -249,6 +249,110 @@ struct VoiceSessionTests {
         #expect(session.notice == notice)
     }
 
+    @Test("a stop the last voice left on the channel, before the computer prepares this one, does not end it")
+    func staleStop() async throws {
+        let (connection, link, _) = try await Self.online()
+        let engine = Engine()
+        let session = VoiceSession(connection: connection, id: "t1", engine: engine)
+        Task { await session.start() }
+        let rid = try #require(await Self.voiceStart(on: link))
+        link.host(.speech(.stop))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(session.phase == .starting)
+        #expect(engine.handled.isEmpty, "an old voice's stop is nothing to this one's engine")
+        link.host(.speech(.prepare(locale: "it-IT", words: [])))
+        link.host(.ok(rid: rid))
+        #expect(await eventually { session.phase == .live })
+        #expect(engine.handled == [.prepare(locale: "it-IT", words: [])])
+        #expect(engine.shutDowns == 0)
+    }
+
+    @Test("a stop once the computer prepared this voice ends it, even before it is live")
+    func stopWhileStarting() async throws {
+        let (connection, link, _) = try await Self.online()
+        let engine = Engine()
+        let session = VoiceSession(connection: connection, id: "t1", engine: engine)
+        Task { await session.start() }
+        _ = try #require(await Self.voiceStart(on: link))
+        link.host(.speech(.prepare(locale: "it-IT", words: [])))
+        link.host(.speech(.stop))
+        #expect(await eventually { session.phase == .ended })
+        #expect(engine.shutDowns == 1)
+    }
+
+    @Test("the computer pausing the voice while the connection stays up: it asks for the voice again on that channel")
+    func pausedByComputer() async throws {
+        let (session, engine, _, link, _) = try await Self.live()
+        link.host(.voice(VoiceView(phase: .listening, id: "t1", title: "Alfa", device: "iPhone", paused: true)))
+        let rid = try #require(await Self.voiceStart(on: link, resume: true))
+        #expect(session.phase == .paused)
+        #expect(engine.suspended == 1)
+        link.host(.speech(.prepare(locale: "it-IT", words: [])))
+        #expect(await eventually { engine.handled.last == .prepare(locale: "it-IT", words: []) })
+        link.host(.voice(VoiceView(phase: .listening, id: "t1", title: "Alfa", device: "iPhone")))
+        link.host(.ok(rid: rid))
+        #expect(await eventually { session.phase == .live })
+    }
+
+    @Test("another computer shown while the voice is on leaves the voice's connection up; it pauses once the voice ends")
+    func otherComputer() async throws {
+        // Paired before the voice's computer, which, paired last, is the one shown first.
+        let other = PairedComputer(
+            id: UUID(), name: "Laptop", platform: "darwin", roomId: String(repeating: "S", count: 43),
+            relay: try RelayEndpoint(validating: "https://relay.example.org", policy: .release),
+            hostKey: Data(repeating: 8, count: 32), pairedAt: Date(timeIntervalSince1970: 1_763_700_000))
+        let factory = ScriptedLinkFactory()
+        let model = AppModelPushTests.model(factory, keys: InMemoryPushKeyStore(),
+                                            computers: [other, ComputerConnectionTests.computer])
+        #expect(model.selectedComputerID == ComputerConnectionTests.computer.id)
+        model.startSelected()
+        let link = try #require(await factory.link(1))
+        link.comeOnline()
+        let connection = try #require(model.selectedConnection)
+        #expect(await eventually { connection.status == .online })
+        let session = VoiceSession(connection: connection, id: "t1", engine: Engine())
+        Task { await session.start() }
+        let rid = try #require(await Self.voiceStart(on: link))
+        link.host(.ok(rid: rid))
+        #expect(await eventually { session.phase == .live })
+        // A notification or a widget for the other computer, with the voice on.
+        model.select(other.id)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(connection.status == .online, "the voice still needs its computer")
+        #expect(session.phase == .live)
+        session.end()
+        #expect(await eventually { connection.status == .paused })
+    }
+
+    @Test("while it starts, the view of another voice is not shown as this one's")
+    func startingShowsItsOwnView() async throws {
+        let (connection, link, _) = try await Self.online()
+        link.host(.voice(VoiceView(phase: .speaking, id: "t9", title: "Beta", claude: "Altro.")))
+        #expect(await eventually { connection.voice?.id == "t9" })
+        let session = VoiceSession(connection: connection, id: "t1", engine: Engine())
+        Task { await session.start() }
+        let rid = try #require(await Self.voiceStart(on: link))
+        #expect(session.view == nil)
+        link.host(.voice(VoiceView(phase: .starting, id: "t1", title: "Alfa", device: "iPhone")))
+        #expect(await eventually { session.view?.id == "t1" })
+        link.host(.ok(rid: rid))
+        #expect(await eventually { session.phase == .live })
+        #expect(session.view?.title == "Alfa")
+    }
+
+    @Test("a connection that won't come back ends it at once, saying why", arguments: [
+        (HostMessage.ByeReason.revoked, "Voice mode ended: this phone is no longer paired with your computer."),
+        (.disabled, "Voice mode ended: remote access is off on your computer."),
+    ])
+    func endsForGood(reason: HostMessage.ByeReason, notice: String) async throws {
+        let (session, engine, _, link, _) = try await Self.live()
+        link.host(.bye(reason))
+        link.emit(.closed(.relay(code: 4410)))
+        #expect(await eventually { session.phase == .ended })
+        #expect(session.notice == notice)
+        #expect(engine.shutDowns == 1)
+    }
+
     @Test("away longer than the computer waits, it ends on its own")
     func awayTooLong() async throws {
         let (session, engine, _, link, _) = try await Self.live(pausedFor: .seconds(1))
