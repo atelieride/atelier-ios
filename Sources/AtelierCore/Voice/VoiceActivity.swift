@@ -33,6 +33,26 @@ public enum VoiceActivity {
     /// About two lines of the Lock Screen's text.
     public static let lineLimit = 110
 
+    /// Changes to a Live Activity, made one after the other: each starts once the one before is done, so the Lock
+    /// Screen ends on the last state, and an end comes after every update.
+    @MainActor
+    public final class Changes {
+        private var last: Task<Void, Never>?
+
+        public init() {}
+
+        public func add(_ change: @escaping @Sendable () async -> Void) {
+            let before = last
+            last = Task.detached {
+                await before?.value
+                await change()
+            }
+        }
+
+        /// Every change asked for so far is done.
+        public func done() async { await last?.value }
+    }
+
     /// The Live Activity's state for the computer's view and this phone's voice session, by the voice screen's rules.
     public static func content(_ view: VoiceView?, phase: VoiceSession.Phase) -> VoiceActivityAttributes.ContentState {
         let paused = phase == .paused || view?.paused == true

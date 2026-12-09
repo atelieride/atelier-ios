@@ -13,6 +13,7 @@ final class VoiceActivityFeed {
     private var activity: String?
     private var shown: VoiceActivityAttributes.ContentState?
     private weak var following: VoiceSession?
+    private let changes = VoiceActivity.Changes()
 
     init(controller: VoiceController, enabled: Bool) {
         self.controller = controller
@@ -59,7 +60,7 @@ final class VoiceActivityFeed {
         }
         guard let activity, state != shown else { return }
         shown = state
-        Task.detached {
+        changes.add {
             for shown in Activity<VoiceActivityAttributes>.activities where shown.id == activity {
                 await shown.update(ActivityContent(state: state, staleDate: nil))
             }
@@ -70,7 +71,7 @@ final class VoiceActivityFeed {
         guard let activity else { return }
         self.activity = nil
         shown = nil
-        Task.detached {
+        changes.add {
             for shown in Activity<VoiceActivityAttributes>.activities where shown.id == activity {
                 await shown.end(nil, dismissalPolicy: .immediate)
             }

@@ -13,6 +13,26 @@ struct VoiceActivityTests {
                   device: "iPhone", paused: paused)
     }
 
+    actor Log {
+        var done: [String] = []
+        func add(_ s: String) { done.append(s) }
+    }
+
+    @Test("changes to the Live Activity land in the order they were made, the end last")
+    @MainActor
+    func changesInOrder() async {
+        let changes = VoiceActivity.Changes()
+        let log = Log()
+        changes.add {
+            try? await Task.sleep(for: .milliseconds(150))
+            await log.add("speaking")
+        }
+        changes.add { await log.add("listening") }
+        changes.add { await log.add("end") }
+        await changes.done()
+        #expect(await log.done == ["speaking", "listening", "end"])
+    }
+
     @Test("its state follows the screen's blob; a dropped connection reads reconnecting", arguments: [
         (VoiceView?.none, VoiceSession.Phase.starting, Mode.starting),
         (view(.listening), .live, .listening),
