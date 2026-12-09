@@ -26,9 +26,15 @@ final class VoiceUITests: AtelierUITestCase {
 
     private func openMore() {
         let more = element("conversation-more")
+        let openTerminal = app.buttons["Open Terminal"]
         waitFor(more)
-        more.tap()
-        waitFor(app.buttons["Open Terminal"])
+        // A tap while the conversation is still coming in can be lost (the menu never opens): it is asked for again,
+        // only while it isn't open, so a tap never closes it.
+        for _ in 0..<3 where !openTerminal.exists {
+            more.tap()
+            if openTerminal.waitForExistence(timeout: 3) { break }
+        }
+        waitFor(openTerminal)
     }
 
     private func startTalking() {
