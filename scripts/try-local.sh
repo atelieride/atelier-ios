@@ -4,6 +4,8 @@
 # iPhone access already on and pointed at the local relay, and workspaces and activities on (so the phone shows the
 # sidebar's grouping). Claude sessions run your real Claude Code (the one on PATH or in ~/.local/bin) on your default
 # account, in the throwaway project: one starts only when you start it, so nothing runs on your account until then.
+# Atelier then reads Claude's history where that claude writes it (~/.claude/projects), so the phone follows the
+# conversation and voice mode hears Claude's replies; with the stand-in it reads none.
 # The project is deleted at the end; a conversation had there stays in Claude's history. --fake-claude runs the test
 # stand-in for Claude Code instead (also when no claude is found). The relay has no APNs credentials unless its
 # .dev.vars gives some, and even then it can't reach APNs locally: no notification reaches the phone. Ctrl+C (or
@@ -213,9 +215,13 @@ say "Starting Atelier from $ATELIER_DIR (log: $TRY/atelier.log)…"
   exec node --experimental-strip-types --no-warnings --input-type=module -e '
     import { spawn } from "node:child_process";
     import { writeFileSync } from "node:fs";
+    import { homedir } from "node:os";
     import { join, resolve } from "node:path";
     const { e2eEnv } = await import("./tests/e2e/env.ts");
     const { env, home } = e2eEnv({ ATELIER_CLAUDE_BIN: process.env.TRY_CLAUDE || resolve("tests/e2e/fake-claude.pl") });
+    // The e2e environment reads the history of Claude from an empty folder; a real claude writes its transcripts in
+    // the folder of the default account (no CLAUDE_CONFIG_DIR reaches it): read there, or no conversation ever shows.
+    if (process.env.TRY_CLAUDE) env.ATELIER_TEST_CLAUDE_PROJECTS = join(homedir(), ".claude", "projects");
     if (process.env.TRY_HIDDEN !== "1") delete env.ATELIER_TEST_BACKGROUND;
     delete env.ATELIER_TEST_CLIPBOARD_LOG;
     // The e2e environment points the real relay address at a closed port, so no test ever reaches it; --relay is
