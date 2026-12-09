@@ -15,6 +15,8 @@ struct AtelierApp: App {
     /// Keeps the Home Screen icon on the theme's; nil when it doesn't follow (the fake host, unless asked).
     @State private var icons: AppIconFeed?
     @State private var router = Router()
+    /// "Try without a computer", while it shows: the app on a made-up computer, beside the real one (`DemoSession`).
+    @State private var demo: DemoSession?
     /// A link that arrived before the app had started (the tap that launched it); only the latest is kept.
     @State private var earlyLink: URL?
     @State private var launch: LaunchCoordinator
@@ -58,6 +60,16 @@ struct AtelierApp: App {
                     #if DEBUG
                     WidgetGallery(section: options.widgetGallerySection)
                     #endif
+                } else if let demo {
+                    // The demo's own model, lock and router; the real app's stay as they were underneath.
+                    RootView()
+                        .environment(demo.model)
+                        .environment(demo.lock)
+                        .environment(demo.router)
+                        .environment(delegate.notifications)
+                        .environment(\.forceSplit, options.forceSplit)
+                        .safeAreaInset(edge: .top, spacing: 0) { DemoBar(onExit: endDemo) }
+                        .transition(.opacity)
                 } else if let model, let lock {
                     RootView()
                         .environment(model)
@@ -66,7 +78,9 @@ struct AtelierApp: App {
                         .environment(delegate.notifications)
                         .environment(\.forceSplit, options.forceSplit)
                         .environment(\.appIconFeed, icons)
+                        .environment(\.startDemo, StartDemoAction(run: startDemo))
                         .overlay(alignment: .topLeading) { probe }
+                        .transition(.opacity)
                 } else {
                     Aurora.bg0.ignoresSafeArea()
                         .onAppear {
@@ -90,6 +104,7 @@ struct AtelierApp: App {
             .wornScheme()
         }
         .onChange(of: scenePhase) { _, phase in
+            if let demo { demo.model.setActive(phase == .active) }
             guard let model, let lock else { return }
             // Every phase, inactive too: the icon is changed only while the app is truly in front.
             icons?.sceneChanged(to: phase)
@@ -156,8 +171,27 @@ struct AtelierApp: App {
         }
     }
 
+    /// Enters the demo from the welcome: the real app stays unpaired underneath, untouched.
+    private func startDemo() {
+        let demo = DemoSession(reduceMotion: options.reduceMotion)
+        withAnimation(Aurora.slow) { self.demo = demo }
+    }
+
+    /// Leaves the demo: everything it made goes, and the real app wears its own look again.
+    private func endDemo() {
+        demo?.end()
+        withAnimation(Aurora.slow) { demo = nil }
+        if let model {
+            let looks = LookFeed(model: model, reduceMotion: options.reduceMotion)
+            looks.start()
+            self.looks = looks
+        }
+    }
+
     /// A link from outside: followed right away once the app has started, kept until then.
     private func receive(_ url: URL) {
+        // A link from outside (a pairing code the camera read, a widget) is for the real app: the demo gives way.
+        if demo != nil { endDemo() }
         if let model {
             router.open(url, model: model)
         } else {

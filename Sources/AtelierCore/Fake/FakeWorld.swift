@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 
 /// The fake host's fictional world, at a given time: one of everything Atelier's sidebar shows, so the UI tests and
@@ -159,4 +158,3 @@ struct FakeWorld {
         ] : [])
     }
 }
-#endif

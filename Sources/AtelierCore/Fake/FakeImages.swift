@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 
 /// An image the phone handed the fake computer on one channel: the terminal it is for, its kind, its number (the
@@ -159,4 +158,3 @@ extension FakeHostLink {
         imageTimes.removeAll { now.timeIntervalSince($0.at) >= 60 }
     }
 }
-#endif

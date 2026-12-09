@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 
 /// `changes` and `diff` (protocol §6.2): the fake computer's changed files for aurora-web, the one project with any.
@@ -246,4 +245,3 @@ extension FakeHost {
         link.deliver(Self.json(fields))
     }
 }
-#endif

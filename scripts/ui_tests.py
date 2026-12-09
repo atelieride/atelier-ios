@@ -84,6 +84,8 @@ AREAS = [
         "WidgetLinkUITests/NewSession|Answer|Allow|Deny",
         "LookUITests/DressesLikeTheComputer",
     )),
+    # "Try without a computer": the demo on the made-up computer, and the welcome's way into it.
+    ("demo", ("App/Sources/Demo/",), ("DemoUITests", "MotionUITests/Welcome")),
     ("pairing", ("App/Sources/Pairing/", "Sources/AtelierCore/Pairing/", "Sources/AtelierCore/Link/"), (
         "AtelierUITests/Pairing|Code|Scanner|Declined|Notifications|Lock|Unpair|NotOnline",
         "MotionUITests/Welcome|Lock|Landing|ALinkAtLaunch",

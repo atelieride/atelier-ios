@@ -26,6 +26,18 @@ the tests keep the defaults. Every target's bundle id starts with `ATELIER_BUNDL
 bundle's Info.plist (`AtelierAppGroup`, read by `SharedGroup`) name `ATELIER_APP_GROUP`. Pushes don't reach such a
 build: the relay's APNs key sends for `dev.useatelier.ios`.
 
+## Branches
+
+- `main`: where work lands. Feature branches and worktrees merge into it.
+- `dev` (on origin): what Atelier Dev, the TestFlight app, has. `scripts/testflight.sh` moves it to the commit it
+  uploaded, fast-forward only; nobody commits on it.
+- `prod` (on origin): what the App Store app has. `scripts/testflight.sh --store` uploads only a commit `dev` already
+  has (the testers had it first) and moves `prod` to it. `ATELIER_STORE_FROM_ANY_COMMIT=1` lifts the rule, for a fix
+  the owner sends to the App Store without the rest of `main`.
+
+A release goes main → Atelier Dev (`scripts/testflight.sh` on main: `dev` follows) → App Store (`scripts/testflight.sh
+--store` on that commit: `prod` follows, then App Store Connect's review).
+
 ## TestFlight
 
 ```sh
@@ -49,7 +61,8 @@ overrides). The archive and its logs stay in `build/TestFlight/<build>-<commit>/
   widget extension's, each embedded once), the name "Atelier Dev" (`--store`: "Atelier"), the build number (the
   extension's too), the `AppIconDev` set (`--store`: `AppIcon`) alone in the asset catalog, the two privacy manifests, the signature and the App Group, App Intent
   texts (titles, descriptions, phrases) that name no Apple product, "Mac" included, and none of the Debug build's
-  extras (the ATS exception for local networking, the local network prompt, the fake host and its launch arguments).
+  extras (the ATS exception for local networking, the local network prompt, the fake host's launch arguments; the
+  fake host itself ships, as the demo).
   `scripts/testflight.sh --check <archive>` runs it alone.
 - **`--archive-only` asks the Apple account for nothing**: without `-allowProvisioningUpdates` it signs with the
   development certificate and profiles already on this Mac (those `try-local.sh --device` made), and stops if one is

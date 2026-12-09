@@ -128,7 +128,7 @@ import UIKit
 ///   -AppIconFollows YES         with the fake host: the Home Screen icon follows the theme, as it always does without
 ///                               it (off by default there: iOS's notice for each change would cover other tests), and
 ///                               the probe `app-icon` reads the alternate icon shown ("primary" for Aurora's)
-/// Release builds ignore them: the fake host isn't compiled in.
+/// Release builds ignore them: the fake host is compiled in for the demo (`AppServices.demoModel`), never through these.
 struct LaunchOptions {
     var useFakeHost = false
     var fakeHostPaired = false
@@ -411,6 +411,32 @@ enum AppServices {
         #endif
         return WidgetStore.shared
     }
+
+    /// The demo's model ("Try without a computer"): already paired with the in-app fake host's made-up computer, every
+    /// key, setting and pairing in memory or in a settings suite emptied at each start, so the demo neither reads nor
+    /// leaves anything the real app keeps, and nothing leaves the phone. Its list lives a little: a working session
+    /// finishes and another starts waiting.
+    static func demoModel() -> AppModel {
+        var hostOptions = FakeHost.Options()
+        hostOptions.script = .states
+        hostOptions.scriptDelay = .seconds(6)
+        let host = FakeHost(options: hostOptions)
+        let defaults = UserDefaults(suiteName: demoSuite)!
+        defaults.removePersistentDomain(forName: demoSuite)
+        // Entering the demo is no update: "What's new" has nothing to show there.
+        WhatsNewSeen(defaults: defaults).record()
+        // Never dialled: the fake host's link stands in for the relay, but a pairing names one.
+        let relay = try! RelayEndpoint(validating: RelayEndpoint.productionDefault, policy: .release)
+        let record = VaultRecord(
+            computer: PairedComputer(id: UUID(), name: host.name, platform: "darwin", roomId: FakeHost.roomId,
+                                     relay: relay, hostKey: host.hostKey, pairedAt: Date()),
+            deviceKey: Data(repeating: 7, count: 32))
+        return AppModel(environment: AppEnvironment(
+            vault: InMemoryVault([record]), linkFactory: FakeHostLinkFactory(host: host),
+            deviceHello: DeviceInfo.hello, defaults: defaults, pushKeys: InMemoryPushKeyStore()))
+    }
+
+    private static let demoSuite = "dev.useatelier.ios.demo"
 
     #if DEBUG
     /// The in-app fake host of this launch, kept for the probe (`-FakeHostProbe YES`).

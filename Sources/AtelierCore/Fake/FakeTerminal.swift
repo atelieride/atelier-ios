@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 
 /// One fake terminal: a few lines of history, a prompt, and a line editor that echoes what's typed. Enough to see
@@ -277,4 +276,3 @@ final class FakeTerminal {
         }
     }
 }
-#endif

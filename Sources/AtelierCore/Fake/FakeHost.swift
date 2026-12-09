@@ -1,4 +1,3 @@
-#if DEBUG
 import CryptoKit
 import Foundation
 import notify
@@ -1281,4 +1280,3 @@ public struct FakeHostLinkFactory: HostLinkFactory {
         FakeHostLink(request: request, host: host)
     }
 }
-#endif

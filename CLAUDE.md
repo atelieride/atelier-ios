@@ -27,8 +27,10 @@ copy of the relay's: change it there first, then here and in Atelier. Why things
   `.dev.vars`), and since the notification permission survives until the app is removed, `push-check.sh` removes it.
 - **Secrets stay on the device:** keys in the Keychain (`WhenUnlockedThisDeviceOnly`, never synced; push keys
   `AfterFirstUnlockThisDeviceOnly` in the App Group (`SharedGroup`, `group.dev.useatelier.ios` by default), so the
-  extension reads them while the phone is locked), no terminal content or keys in logs, the fake host and the ATS
-  exception for local networking only in Debug builds.
+  extension reads them while the phone is locked), no terminal content or keys in logs, the ATS exception for local
+  networking and the fake host's launch arguments only in Debug builds. The fake host itself ships as the demo ("Try
+  without a computer", `App/Sources/Demo/`): its own model, lock and router beside the real app's, everything in
+  memory, never a widget, icon or notification fed from it, reached only from the welcome.
 - **The Mac side is never yours to touch:** the live scripts start their own Atelier from source with a temporary
   home and a fresh project; `live-e2e.sh` runs the e2e stand-in for Claude Code, `try-local.sh` the real one on the
   default account (`--fake-claude` for the stand-in). That Atelier's test environment points the real relay address
@@ -40,6 +42,11 @@ copy of the relay's: change it there first, then here and in Atelier. Why things
   the other seven themes' icons ship as alternates `<primary>-<theme id>`
   (`ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES`), drawn by `scripts/theme_icons.py`; `testflight.sh` checks
   Release and Store ship exactly those, `scripts/tests/test_theme_icons.py` that `project.yml` names them.
+- **Branches (owner's model, 2026-12-09):** `main` is where work lands (feature branches and worktrees merge into it);
+  `origin/dev` is what Atelier Dev (TestFlight) has, `origin/prod` what the App Store app has. Never commit on `dev` or
+  `prod`: `testflight.sh` moves `dev` to each Atelier Dev upload and `prod` to each `--store` upload (fast-forward
+  only), and `--store` uploads only a commit `origin/dev` already has, so the App Store gets what testers had first. A
+  store fix that can't wait for the rest of `main` is the owner's call (`ATELIER_STORE_FROM_ANY_COMMIT=1`).
 - **Uploads only when the owner asks:** `scripts/testflight.sh` uploads to App Store Connect. With the team's API key
   (`~/.appstoreconnect/`, README "TestFlight", since 2026-11-24) Claude runs it itself; without the key it needs the
   owner's Apple Account session in Xcode, so the owner runs it (`! scripts/testflight.sh` in the session).
@@ -53,7 +60,8 @@ copy of the relay's: change it there first, then here and in Atelier. Why things
 
 | Part | Where | Notes |
 |---|---|---|
-| Core | `Sources/AtelierCore/` | No UI: pairing codes and PBKDF2 (`Pairing/`), Noise XX / XXpsk3 on CryptoKit (`Noise/`), framing and fragments (`Channel/`), the app messages (`Protocol/`), the relay socket (`Relay/`), one computer's link (`Link/`), the conversation's pure Markdown parser (`Conversation/`; its stream is in `Store/`), Keychain stores (`Store/`), the in-app fake host for Debug and tests (`Fake/`). |
+| Core | `Sources/AtelierCore/` | No UI: pairing codes and PBKDF2 (`Pairing/`), Noise XX / XXpsk3 on CryptoKit (`Noise/`), framing and fragments (`Channel/`), the app messages (`Protocol/`), the relay socket (`Relay/`), one computer's link (`Link/`), the conversation's pure Markdown parser (`Conversation/`; its stream is in `Store/`), Keychain stores (`Store/`), the in-app fake host (`Fake/`): the demo's made-up computer in every build, the tests' through Debug launch arguments. |
+| Demo | `App/Sources/Demo/` | "Try without a computer" (`DemoSession`, `DemoBar`) and the welcome's "New to Atelier?" card: the demo, and Atelier on the site (`AtelierSite`: the home page, the download link to send to a computer; never the donations page). |
 | App | `App/Sources/` | SwiftUI screens: Welcome and pairing, sessions, terminal (SwiftTerm), settings; Aurora theme. |
 | Look | `Sources/AtelierCore/Look/`, `App/Sources/Theme/` | The computer's look (protocol §6.1 `look`, kept per computer in `LookCache`) and the phone's own (Settings › Appearance), resolved into palettes (`EffectiveLook`); the app wears it through `LiveLook`, which every Aurora token reads, and `LookFeed` keeps it in step with the model. |
 | Motion, core | `Sources/AtelierCore/Motion/` | No UI: the launch's timeline (`LaunchTimeline`), the mark's geometry, the spark's arc and the selector's stretch (`MotionMath.swift`), the cue book (which rows owe a state cue, `CueBook`), and whether a change was seen as it happened (`LiveChanges`). |

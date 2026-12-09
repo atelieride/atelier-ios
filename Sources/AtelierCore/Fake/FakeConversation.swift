@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 import notify
 
@@ -1297,4 +1296,3 @@ extension FakeHost {
         finishWork(id, chat)
     }
 }
-#endif

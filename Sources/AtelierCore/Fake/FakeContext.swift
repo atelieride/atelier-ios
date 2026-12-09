@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 
 /// `context` (protocol §6.2): the fake computer "analyses" a Claude session in a few steps and answers a report made
@@ -71,4 +70,3 @@ extension FakeHost {
         return report
     }
 }
-#endif
