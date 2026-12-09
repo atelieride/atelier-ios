@@ -8,6 +8,12 @@ commit count of HEAD).
 Each change is a bullet, `**what**` first. A change whose computer side isn't in an Atelier release yet starts with
 `[Atelier > <the last release without it>]`: the app marks it until the computer runs a newer Atelier.
 
+## 317
+
+- **Try without a computer**: on the welcome, "New to Atelier?" opens the whole app on a made-up computer, with a
+  Demo bar that gives a hint at a time and Exit to leave it; nothing in it is real or leaves the phone. Beside it, Get
+  Atelier opens the site, and Send the link sends Atelier's download link to your computer.
+
 ## 313
 
 - **Ready for the App Store**: the app now also comes as "Atelier", the App Store app, with the plain icon and its own
