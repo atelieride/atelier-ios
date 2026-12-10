@@ -32,6 +32,11 @@ copy of the relay's: change it there first, then here and in Atelier. Why things
   networking and the fake host's launch arguments only in Debug builds. The fake host itself ships as the demo ("Try
   without a computer", `App/Sources/Demo/`): its own model, lock and router beside the real app's, everything in
   memory, never a widget, icon or notification fed from it, reached only from the welcome.
+- **The repository is public:** `scripts/public-check.sh` refuses a commit with an email that isn't a GitHub noreply
+  address, a message that links claude.ai (the `Claude-Session` trailer: leave it out), or a file under
+  `docs/superpowers/` (specs and plans: git-ignored working notes, never referred to from tracked files). It runs as
+  the pre-push hook (`scripts/bootstrap.sh` installs it, `scripts/public-check.sh --install` in a clone made
+  otherwise) and on GitHub for every push. Never push around it (`--no-verify`).
 - **The Mac side is never yours to touch:** the live scripts start their own Atelier from source with a temporary
   home and a fresh project; `live-e2e.sh` runs the e2e stand-in for Claude Code, `try-local.sh` the real one on the
   default account (`--fake-claude` for the stand-in). That Atelier's test environment points the real relay address
@@ -79,6 +84,8 @@ copy of the relay's: change it there first, then here and in Atelier. Why things
 ```sh
 scripts/bootstrap.sh          # pinned XcodeGen into .tools/ (checksum-verified), then the project
 scripts/generate.sh           # the project again after a project.yml change
+scripts/public-check.sh       # what must stay out of a public repository, in every commit HEAD reaches (or the
+                              # commits named, as for git rev-list); --install: this clone's pre-push hook
 scripts/test.sh               # unit + UI tests shared out across up to 3 free test simulators (~20 min; all | ui |
                               # affected | unit; -only-testing:… runs those on one simulator; extra args go to
                               # xcodebuild; ATELIER_TEST_SIMULATORS caps the simulators; logs in build/Shards-<time>/)

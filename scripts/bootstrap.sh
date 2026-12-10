@@ -5,6 +5,9 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+# The pre-push hook that keeps what is private out of this public repository.
+scripts/public-check.sh --install
+
 XCODEGEN_VERSION="2.48.0"
 # SHA-256 of xcodegen.zip from https://github.com/yonaskolb/XcodeGen/releases/tag/2.48.0, checked against the
 # digest GitHub publishes for the release asset.

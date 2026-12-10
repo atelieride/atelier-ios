@@ -8,6 +8,8 @@
 /.build/
 /.scratch/
 *.xcresult
+# Working notes (specs and plans written while designing): never public, scripts/public-check.sh refuses them
+/docs/superpowers/
 # Xcode per-user state
 xcuserdata/
 *.xcuserstate

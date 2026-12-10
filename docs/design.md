@@ -490,8 +490,7 @@ Only a real iPhone can confirm this. Unchecked until the product owner ticks it 
 ## v1.6: the app icon follows the theme
 
 Asked by the product owner: the Home Screen icon should take the colours of the theme the phone wears. On the Mac
-only Docsy's themes change Atelier's icon; the owner chose an icon for every theme on the phone (spec:
-`docs/superpowers/specs/2026-11-27-theme-app-icon-design.md`).
+only Docsy's themes change Atelier's icon; the owner chose an icon for every theme on the phone.
 
 ### Goals
 
@@ -585,7 +584,7 @@ sent together with the text; and the same paste in the live terminal (protocol ย
 ## v1.8: a session's context and usage in its conversation
 
 Asked by the product owner: inside a conversation nothing said how much context the session used, nor how much of its
-account's limits were gone (spec: `docs/superpowers/specs/2026-11-27-session-usage-design.md`).
+account's limits were gone.
 
 ### Decisions
 
@@ -619,8 +618,7 @@ now asks the computer, as Atelier's own Context Usage sheet does (protocol ยง6.2
 
 ## v1.10: what runs in a session's background
 
-Asked by the product owner: a session could look idle in its conversation while a shell or a subagent still worked
-(spec: `docs/superpowers/specs/2026-11-27-background-pill-design.md`).
+Asked by the product owner: a session could look idle in its conversation while a shell or a subagent still worked.
 
 ### Decisions
 
@@ -636,7 +634,7 @@ Asked by the product owner: a session could look idle in its conversation while 
 ## v1.11: a quick new session
 
 Asked by the product owner: starting a session meant three lists in the New session sheet (project, place, account)
-and four to six taps, with a weak preselection (spec: `docs/superpowers/specs/2026-11-29-quick-new-session-design.md`).
+and four to six taps, with a weak preselection.
 
 ### Decisions
 
@@ -669,8 +667,7 @@ and four to six taps, with a weak preselection (spec: `docs/superpowers/specs/20
 
 ## v1.12: Allow and Deny on notifications
 
-Asked by the product owner: answer a permission request from its notification, through Face ID as from a widget
-(spec: `docs/superpowers/specs/2026-11-30-notification-answers-design.md`).
+Asked by the product owner: answer a permission request from its notification, through Face ID as from a widget.
 
 ### Decisions
 
@@ -692,9 +689,7 @@ Asked by the product owner: answer a permission request from its notification, t
 
 ## v1.13: a session's changes
 
-Asked by the product owner: see from the phone what a session changed, read-only, filtered as the computer's Changes
-(spec: `docs/superpowers/specs/2026-11-30-session-changes-design.md`, plan:
-`docs/superpowers/plans/2026-12-04-session-changes.md`).
+Asked by the product owner: see from the phone what a session changed, read-only, filtered as the computer's Changes.
 
 ### Decisions
 
