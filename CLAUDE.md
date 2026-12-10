@@ -142,6 +142,11 @@ tests also need Settings › Developer › Enable UI Automation.
   out while preparing execution worker` and the tests after it never run, so the result's count is short of the "N
   UI tests" the run announced. Rerun the missing ones by name; from zsh,
   `scripts/test.sh $(sed 's/^/-only-testing:/' list.txt)`, since a plain `$args` stays one argument there.
+- On a loaded Mac a full run on three simulators can fail ten or so timing-bound UI tests that pass alone (seen
+  2026-12-10: a toast gone before it was read, `testFlickGlidesFullScreenClaude`,
+  `testARetapMidGlideLeavesFromWhereThePillIs`, `testARowChangingSectionFadesInAtItsNewPlace`,
+  `testTheSplitTerminalRisesAtOnce`): rerun the failed ones by name before looking for a bug, and look only at those
+  that fail again.
 - Xcode 27 has no Simulator.app; Device Hub replaced it.
 - Keys docked at the bottom with no keyboard (an input accessory with no text field focused) take no touches on iOS
   27, XCUITest finds no hit point for them, and `UIPasteControl` draws nothing there: keys shown without the keyboard
@@ -175,6 +180,10 @@ tests also need Settings › Developer › Enable UI Automation.
   (to watch a test fail) needs `if true { return }`.
 - The app lock's UI tests switch it with launch arguments: `-FakeHostAppLock`, `-FakeAuthentication`,
   `-AppLockRelockAfter`.
+- A `fullScreenCover` is presented above the root's overlays, so the lock and the app switcher's cover drawn there
+  don't hide it: a cover that stays up for long (voice mode's `VoiceScreen`) wears `.lockCovers()` itself
+  (`AppLock.swift`; `testTheLockCoversTheVoice`). A sheet presented from beneath such a cover (an answer link) works on
+  iOS 27.2: SwiftUI takes the cover down for the sheet and brings it back after.
 - Every bundle whose executable calls a required-reason API carries its own `PrivacyInfo.xcprivacy` (the app, for
   SwiftTerm's `fstat` too; AtelierCore.framework): uploads without one are refused. For a new target, check `nm -u` and
   `otool -s __TEXT __objc_methname` on its binary.
@@ -378,6 +387,8 @@ tests also need Settings › Developer › Enable UI Automation.
   (`FakeHost.schemaProblem`), and what the phone sends is cleaned first (`DeviceMessage.sayText`).
 - Swift 6 makes a `@MainActor` function type `@Sendable`: a closure that captures an `NSItemProvider` (not Sendable)
   takes it through a `nonisolated(unsafe) let` first.
+- The Swift compiler crashes ("failed to produce diagnostic for expression") on a ternary choosing between an
+  `@Sendable` closure and `nil` as an argument: build the optional closure in an `if` first.
 - `.accessibilityIdentifier` set after `.safeAreaInset` names the inset's content too (the What's new sheet's "Got it"
   took the sheet's identifier): set it before the inset.
 - Windows, workspaces and activities wear place colors 1…12 (`Palette.place`, `Palette.placeCount`), accounts person
@@ -445,3 +456,6 @@ tests also need Settings › Developer › Enable UI Automation.
   uploads work with the key.
 - A parent's `safeAreaInset(edge: .top)` doesn't move a `NavigationStack`'s bar down: the bar keeps to the window's
   safe area, under the inset. Stack the view above the app instead, as `DemoBar` sits in a `VStack` over `RootView`.
+- `AtelierApp` builds `RootView` twice, for the real app and for the demo: an object `RootView` reads from the
+  environment goes into both (the demo's from `DemoSession`), or the demo crashes on launch (`DemoUITests` catches
+  it).
