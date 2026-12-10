@@ -8,6 +8,14 @@ commit count of HEAD).
 Each change is a bullet, `**what**` first. A change whose computer side isn't in an Atelier release yet starts with
 `[Atelier > <the last release without it>]`: the app marks it until the computer runs a newer Atelier.
 
+## 351
+
+- **Talk with a session**: in a Claude session's ··· menu, Talk starts voice mode with the phone as its ears and
+  mouth: speak, and the session answers aloud in the voice chosen on the computer. What you say turns into text on the
+  phone. The screen shows your words and the reply, a question's or a permission's choices to tap, and Mute (hold it
+  to talk while muted) and End; voice mode goes on with the phone locked, from a Live Activity. Needs iOS 26, and voice
+  mode turned on on the computer (Settings › Voice).
+
 ## 317
 
 - **Try without a computer**: on the welcome, "New to Atelier?" opens the whole app on a made-up computer, with a
