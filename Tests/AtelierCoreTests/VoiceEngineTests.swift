@@ -107,6 +107,46 @@ struct VoiceEngineTests {
         #expect(given == 3)
     }
 
+    /// A feed open for a capture, its energy logged as loud or quiet.
+    @available(iOS 26, *)
+    static func openFeed(_ log: Log) throws -> (VoiceFeed, AsyncStream<AnalyzerInput>.Continuation) {
+        let format = try #require(AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1,
+                                                interleaved: false))
+        let (_, input) = AsyncStream<AnalyzerInput>.makeStream()
+        let feed = VoiceFeed(format: format, input: input, levels: nil, keep: .seconds(5)) { _ in }
+        feed.onEnergy { db in log.add(db > Endpoint.speechDb ? "loud" : "quiet") }
+        feed.open(keeping: true)
+        return (feed, input)
+    }
+
+    @Test("the app's unmute is answered once the microphone gives sound, and no energy goes out before that answer")
+    @available(iOS 26, *)
+    func appUnmuteAnsweredBeforeEnergy() throws {
+        let log = Log()
+        let (feed, input) = try Self.openFeed(log)
+        defer { input.finish() }
+        #expect(feed.unmuted(answering: { log.add("unmuted") }) != nil)
+        // AirPods back from a mute: digital silence, then a settling burst shorter than the half second that counts as
+        // sound. Taken for speech, it would reach the computer before the unmute does.
+        feed.push(Self.tone(seconds: 0.2, amplitude: 0))
+        feed.push(Self.tone(seconds: 0.3, amplitude: 0.3))
+        #expect(log.all.isEmpty, "energy went out before the unmute's answer: \(log.all)")
+        feed.push(Self.tone(seconds: 0.4, amplitude: 0.3))
+        #expect(log.all.first == "unmuted")
+        #expect(log.all.dropFirst().contains("loud"))
+    }
+
+    @Test("the system's unmute needs no answer: energy goes out at once")
+    @available(iOS 26, *)
+    func systemUnmuteMeasuresAtOnce() throws {
+        let log = Log()
+        let (feed, input) = try Self.openFeed(log)
+        defer { input.finish() }
+        #expect(feed.unmuted(answering: nil) == nil)
+        feed.push(Self.tone(seconds: 0.2, amplitude: 0.3))
+        #expect(log.all == ["loud", "loud", "loud"])
+    }
+
     @Test("PCM chunks are read as 16-bit little-endian samples, an odd byte kept for the next chunk")
     @available(iOS 26, *)
     func pcmAcrossChunks() {

@@ -682,11 +682,12 @@ final class VoiceRecognizer {
                 feed.open(keeping: true)
                 do { try source.resume() } catch { return micLost("the microphone did not reopen: \(error)") }
                 // The app's unmute is answered once the microphone gives sound, before that sound's first level.
+                var answer: (@Sendable () -> Void)?
                 if who == .app {
                     let outlet = outlet
-                    waiting = feed.announceOnSound(orOnClose: true) { outlet.send(.muted(false, by: .app)) }
+                    answer = { outlet.send(.muted(false, by: .app)) }
                 }
-                feed.announce {}
+                waiting = feed.unmuted(answering: answer)
                 v.muted = false
                 lateFor(Self.reopenEchoWindow)
             }

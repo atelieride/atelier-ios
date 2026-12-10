@@ -133,6 +133,18 @@ final class VoiceFeed: @unchecked Sendable {
         }
     }
 
+    /// The capture opened again after a mute. `answer`: the app's own unmute, answered once the microphone gives sound
+    /// (`announceOnSound`, sent even if the feed closes first); nil: the system's, which needs no answer. Returns the
+    /// answer's number, for `announceNow`.
+    func unmuted(answering answer: (@Sendable () -> Void)?) -> Int? {
+        // Levels and energy wait for the answer: the burst AirPods give as they settle isn't speech heard before it.
+        guard let answer else {
+            announce {}
+            return nil
+        }
+        return announceOnSound(orOnClose: true, answer)
+    }
+
     /// Sends announcement `number` now if it still waits: the microphone gave no audio in time.
     func announceNow(_ number: Int) {
         lock.withLock { if number == announcements { release() } }
