@@ -192,6 +192,7 @@ public final class ComputerConnection: Identifiable {
 
     /// Back in the foreground: reconnect now, including after "remote access off" (it may be on again).
     public func resume() {
+        inBackground = false
         switch status {
         case .idle, .paused, .retrying, .stopped(.remoteAccessOff):
             attempt = 0
@@ -205,6 +206,20 @@ public final class ComputerConnection: Identifiable {
     public func retry() {
         attempt = 0
         connect()
+    }
+
+    /// Voice mode holds the connection open while the app is in the background: its audio keeps the app running with
+    /// the phone locked, and the voice needs the computer. Let go there, the connection pauses as the others did.
+    @ObservationIgnored public var heldOpen = false {
+        didSet { if oldValue, !heldOpen, inBackground { pause() } }
+    }
+    @ObservationIgnored private var inBackground = false
+
+    /// The app went to the background, or shows another computer: the connection pauses, unless voice mode holds it
+    /// open (then once it lets go).
+    public func background() {
+        inBackground = true
+        if !heldOpen { pause() }
     }
 
     /// Into the background: close the socket (iOS would suspend it anyway) without scheduling a retry.
@@ -385,6 +400,10 @@ public final class ComputerConnection: Identifiable {
             contextSteps[rid]?(step)
         case .context(let rid, _, let report):
             resolve(rid, with: .success(.context(report)))
+        case .voice(let view):
+            voice = view
+        case .speech(let command):
+            onSpeech?(command)
         case .changes(let rid, let list):
             resolve(rid, with: .success(.changes(list)))
         case .diff(let rid, let diff):
@@ -396,6 +415,8 @@ public final class ComputerConnection: Identifiable {
 
     private func welcomed(_ host: HostInfo) {
         status = .online
+        // A new channel: the computer sends the voice view again when a voice is on.
+        voice = nil
         onlinePeriod += 1
         attempt = 0
         lastFailure = nil
@@ -759,6 +780,23 @@ public final class ComputerConnection: Identifiable {
 
     /// Atelier's switches for what this device may use; nil until a state names them (or from an older computer).
     public private(set) var features: HostFeatures?
+
+    // MARK: Voice
+
+    /// Voice mode as the computer shows it, wherever it runs; nil while it is off, or before the computer said.
+    public private(set) var voice: VoiceView?
+    /// Where the computer's speech commands go: the voice session this phone runs, while it has the voice.
+    @ObservationIgnored public var onSpeech: ((SpeechCommand) -> Void)?
+
+    /// Whether this phone may offer voice mode: the computer can do it and has it on.
+    public var offersVoice: Bool { features?.voice ?? false }
+
+    /// Takes the voice to Claude session `id`, with this phone as its ears and mouth; `resume`: the voice this phone
+    /// had, back after its connection dropped. Answered once the phone listens: the computer first has it prepare
+    /// (the speech model may download, which can take minutes) and start.
+    public func startVoice(_ id: String, resume: Bool = false) async throws {
+        try await expectOK(timeout: .seconds(240)) { .voiceStart(rid: $0, id: id, resume: resume) }
+    }
 
     /// Whether to offer New Workspace in a project: only where Atelier has workspaces on.
     public func offersWorkspace(in project: Project) -> Bool {

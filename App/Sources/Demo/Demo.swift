@@ -10,6 +10,9 @@ final class DemoSession {
     let model: AppModel
     let lock: AppLock
     let router: Router
+    /// Voice mode's own controller, with no ears or mouth: the demo offers no Talk, and the real app's voice (and its
+    /// Live Activity) never hears of the made-up computer.
+    let voice = VoiceController(engines: VoiceEngines(available: false, make: { nil }, microphone: { false }))
     /// The demo computer's look, worn while the demo shows; dropped with the session, so it stops following.
     private let looks: LookFeed
 

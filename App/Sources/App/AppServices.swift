@@ -128,6 +128,19 @@ import UIKit
 ///   -AppIconFollows YES         with the fake host: the Home Screen icon follows the theme, as it always does without
 ///                               it (off by default there: iOS's notice for each change would cover other tests), and
 ///                               the probe `app-icon` reads the alternate icon shown ("primary" for Aurora's)
+///   -FakeHostVoice YES          with the fake host: the fake computer offers voice mode
+///   -FakeHostVoiceAsks YES      with -FakeHostVoice: the first reply asks a permission
+///   -FakeHostVoicePlays YES     with -FakeHostVoice: replies come as audio the computer made, not in the phone's voice
+///   -FakeHostVoiceTakeover <ms>   with -FakeHostVoice: the person at the computer takes the voice that long after
+///                               the phone took it
+///   -FakeHostVoiceAway <ms>     with -FakeHostVoice: how long a voice waits for the phone's dropped channel (30000)
+///   -FakeHostDropSignal <name>  with the fake host: each post of the Darwin notification <name> drops every channel,
+///                               as a lost network does; the app connects again by itself
+///   -FakeSpeech <lines>         voice mode hears and speaks through a silent stand-in, never the microphone: the
+///                               person says each of <lines> (separated by |) in turn, one after each reply
+///   -FakeMicrophoneDenied YES   with -FakeSpeech: the microphone counts as refused in Settings
+///   -VoiceLiveActivity YES      with the fake host: voice mode shows its Live Activity, as it always does without it
+///                               (off by default there, so UI tests leave nothing on the Lock Screen)
 /// Release builds ignore them: the fake host is compiled in for the demo (`AppServices.demoModel`), never through these.
 struct LaunchOptions {
     var useFakeHost = false
@@ -230,6 +243,17 @@ struct LaunchOptions {
     var whatsNewBuild: Int?
     var whatsNewLastSeen: Int?
     var fakeHostAtelierVersion: String?
+    var fakeHostVoice = false
+    var fakeHostVoiceAsks = false
+    var fakeHostVoicePlays = false
+    var fakeHostVoiceTakeover: Int?
+    var fakeHostVoiceAway: Int?
+    var fakeHostDropSignal: String?
+    /// What the silent stand-in for the microphone hears, in turn; nil uses the phone's own ears and mouth.
+    var fakeSpeech: [String]?
+    var fakeMicrophoneDenied = false
+    /// Voice mode shows its Live Activity: always, except with the fake host unless asked.
+    var voiceLiveActivity = true
 
     static func current() -> LaunchOptions {
         var options = LaunchOptions()
@@ -327,6 +351,17 @@ struct LaunchOptions {
         options.whatsNewBuild = defaults.string(forKey: "WhatsNewBuild").flatMap(Int.init)
         options.whatsNewLastSeen = defaults.string(forKey: "WhatsNewLastSeen").flatMap(Int.init)
         options.fakeHostAtelierVersion = defaults.string(forKey: "FakeHostAtelierVersion")
+        options.fakeHostVoice = defaults.bool(forKey: "FakeHostVoice")
+        options.fakeHostVoiceAsks = defaults.bool(forKey: "FakeHostVoiceAsks")
+        options.fakeHostVoicePlays = defaults.bool(forKey: "FakeHostVoicePlays")
+        options.fakeHostVoiceTakeover = defaults.string(forKey: "FakeHostVoiceTakeover").flatMap(Int.init)
+        options.fakeHostVoiceAway = defaults.string(forKey: "FakeHostVoiceAway").flatMap(Int.init)
+        options.fakeHostDropSignal = defaults.string(forKey: "FakeHostDropSignal")
+        options.fakeMicrophoneDenied = defaults.bool(forKey: "FakeMicrophoneDenied")
+        options.voiceLiveActivity = !options.useFakeHost || defaults.bool(forKey: "VoiceLiveActivity")
+        options.fakeSpeech = defaults.string(forKey: "FakeSpeech").map { lines in
+            lines.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        }
         #endif
         options.isUnitTestHost = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
             && !options.useFakeHost
@@ -495,6 +530,12 @@ enum AppServices {
         // An Atelier without the changes view is the last release that had none, unless a version is given.
         if options.fakeHostChangesOlderAtelier { hostOptions.atelierVersion = ComputerConnection.lastWithoutChanges }
         if let version = options.fakeHostAtelierVersion { hostOptions.atelierVersion = version }
+        hostOptions.voice = options.fakeHostVoice
+        hostOptions.voiceAsks = options.fakeHostVoiceAsks
+        hostOptions.voicePlays = options.fakeHostVoicePlays
+        hostOptions.voiceTakeover = options.fakeHostVoiceTakeover.map { .milliseconds($0) }
+        if let away = options.fakeHostVoiceAway { hostOptions.voiceAway = .milliseconds(away) }
+        hostOptions.dropSignal = options.fakeHostDropSignal
         let host = FakeHost(options: hostOptions)
         fakeHost = host
         let defaults = Self.defaults(options)

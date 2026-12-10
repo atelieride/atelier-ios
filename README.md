@@ -38,6 +38,13 @@ build: the relay's APNs key sends for `dev.useatelier.ios`.
 A release goes main → Atelier Dev (`scripts/testflight.sh` on main: `dev` follows) → App Store (`scripts/testflight.sh
 --store` on that commit: `prod` follows, then App Store Connect's review).
 
+**A device build on another Apple Developer team** (`try-local.sh --device` signed by your own team): an App ID and
+an App Group belong to the team that registered them, so set your own in `Config/Local.xcconfig`, for device builds
+only (`ATELIER_BUNDLE_ID[sdk=iphoneos*]`, `ATELIER_APP_GROUP[sdk=iphoneos*]`, see the example); the simulators and
+the tests keep the defaults. Every target's bundle id starts with `ATELIER_BUNDLE_ID`, and the entitlements and each
+bundle's Info.plist (`AtelierAppGroup`, read by `SharedGroup`) name `ATELIER_APP_GROUP`. Pushes don't reach such a
+build: the relay's APNs key sends for `dev.useatelier.ios`.
+
 ## TestFlight
 
 ```sh

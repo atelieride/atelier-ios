@@ -144,7 +144,8 @@ public final class AppModel {
 
     public func select(_ id: UUID) {
         guard connections[id] != nil, id != selectedComputerID else { return }
-        selectedConnection?.pause()
+        // A voice on the computer shown until now keeps its connection: it needs it whichever computer is shown.
+        selectedConnection?.background()
         selectedComputerID = id
         environment.defaults.set(id.uuidString, forKey: Self.selectedKey)
         if isActive { selectedConnection?.resume() }
@@ -286,7 +287,7 @@ public final class AppModel {
     public func setActive(_ active: Bool) {
         guard active != isActive else { return }
         isActive = active
-        if active { selectedConnection?.resume() } else { connections.values.forEach { $0.pause() } }
+        if active { selectedConnection?.resume() } else { connections.values.forEach { $0.background() } }
     }
 
     /// The first connection when the app starts.

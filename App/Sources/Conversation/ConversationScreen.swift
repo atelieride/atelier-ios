@@ -56,10 +56,10 @@ struct MoreMenu<Items: View>: View {
 }
 
 /// A Claude session's conversation (protocol §6.6): the session's name and what it is doing on top, the ··· menu with
-/// Open Terminal, the conversation (the card of what Claude Code asks is its last row, scrolling with it), or what
-/// stands in for it while there is none to show, and the composer at the bottom. The stream is the session screen's,
-/// kept across Open Terminal. It is drawn in the style Settings › Claude sessions chose, and drawn again at once when
-/// it changes there.
+/// Talk (while the computer offers voice) and Open Terminal, the conversation (the card of what Claude Code asks is its
+/// last row, scrolling with it), or what stands in for it while there is none to show, and the composer at the bottom.
+/// The stream is the session screen's, kept across Open Terminal. It is drawn in the style Settings › Claude sessions
+/// chose, and drawn again at once when it changes there.
 struct ConversationScreen: View {
     let connection: ComputerConnection
     let stream: ConversationStream
@@ -68,6 +68,7 @@ struct ConversationScreen: View {
     /// The app's settings (the fake host's own under UI tests).
     let defaults: UserDefaults
     @Environment(Router.self) private var router
+    @Environment(VoiceController.self) private var voice
     @Environment(\.dismiss) private var dismiss
     @Environment(\.isSplit) private var isSplit
     /// The session screen's: what was unfolded, typed and refused outlives this screen's visits to the live terminal.
@@ -184,6 +185,15 @@ struct ConversationScreen: View {
 
     private var more: some View {
         MoreMenu(id: "conversation-more") {
+            // Voice mode, while the computer offers it for this session and the phone can run it: in the menu, so the
+            // bar keeps its room for the session's name.
+            if voice.offers(connection, session), listed {
+                Button("Talk", systemImage: "waveform") {
+                    voice.talk(on: connection, id: session.id, title: session.title)
+                }
+                .disabled(!online)
+                .accessibilityHint("Talk with Claude in this session")
+            }
             Button("Open Terminal", systemImage: "apple.terminal") { router.openLiveTerminal() }
             // Also from an Atelier older than the changes view: the sheet then says to update it.
             if session.claude {

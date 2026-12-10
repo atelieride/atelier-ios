@@ -20,6 +20,10 @@ struct AtelierApp: App {
     /// A link that arrived before the app had started (the tap that launched it); only the latest is kept.
     @State private var earlyLink: URL?
     @State private var launch: LaunchCoordinator
+    /// Voice mode on this phone.
+    @State private var voice: VoiceController
+    /// Keeps voice mode's Live Activity.
+    @State private var voiceActivities: VoiceActivityFeed?
     @Environment(\.scenePhase) private var scenePhase
     private let options: LaunchOptions
 
@@ -47,6 +51,7 @@ struct AtelierApp: App {
         // Decided once per process, before anything is drawn.
         _launch = State(initialValue: LaunchCoordinator(plays: AppServices.playsLaunch(options),
                                                         placementLag: .milliseconds(options.launchPlacementLag)))
+        _voice = State(initialValue: VoiceController(engines: .current(options)))
     }
 
     var body: some Scene {
@@ -70,6 +75,7 @@ struct AtelierApp: App {
                             .environment(demo.model)
                             .environment(demo.lock)
                             .environment(demo.router)
+                            .environment(demo.voice)
                             .environment(delegate.notifications)
                             .environment(\.forceSplit, options.forceSplit)
                     }
@@ -79,6 +85,7 @@ struct AtelierApp: App {
                         .environment(model)
                         .environment(lock)
                         .environment(router)
+                        .environment(voice)
                         .environment(delegate.notifications)
                         .environment(\.forceSplit, options.forceSplit)
                         .environment(\.appIconFeed, icons)
@@ -131,6 +138,9 @@ struct AtelierApp: App {
     }
 
     private func boot() {
+        let activities = VoiceActivityFeed(controller: voice, enabled: options.voiceLiveActivity)
+        activities.start()
+        voiceActivities = activities
         let model = AppServices.makeModel(options)
         // Before anything is drawn from the model: its first frame already wears the computer's look.
         let looks = LookFeed(model: model, reduceMotion: options.reduceMotion)

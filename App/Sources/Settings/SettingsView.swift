@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Environment(AppLock.self) private var lock
     @Environment(Router.self) private var router
     @Environment(Notifications.self) private var notifications
+    @Environment(VoiceController.self) private var voice
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.appIconFeed) private var iconFeed
@@ -122,6 +123,23 @@ struct SettingsView: View {
                         Text(verbatim: "A development relay on your Mac: http://localhost:8787 in the Simulator, http://<Mac's address>:8787 from a phone on the same Wi-Fi. QR codes carry their own relay.")
                     }
                 }
+
+                #if DEBUG
+                if voice.engines.available {
+                    Section {
+                        NavigationLink("Voice check") { VoiceCheckScreen(engines: voice.engines) }
+                            .disabled(voice.busy)
+                            .accessibilityIdentifier("settings-voice-check")
+                            .listRowBackground(Aurora.bg2)
+                    } header: {
+                        Text("Voice · Debug").sectionLabelStyle()
+                    } footer: {
+                        Text(voice.busy
+                            ? "End voice mode first: the check needs the microphone to itself."
+                            : "The microphone, the recognizer and the voice on their own, with no computer: it says back what it heard, and times each turn.")
+                    }
+                }
+                #endif
 
                 Section {
                     LabeledContent("Version", value: "\(DeviceInfo.appVersion) (\(DeviceInfo.build))")

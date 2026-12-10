@@ -632,19 +632,23 @@ public struct HostFeatures: Codable, Sendable, Hashable {
     public var workspacesEverywhere: Bool
     /// Activities inside workspaces: one switch for every project.
     public var activities: Bool
+    /// Voice mode with this phone as its ears and mouth: the computer can do it and has it on. Talk shows only then.
+    public var voice: Bool
 
-    public init(workspacesEverywhere: Bool = false, activities: Bool = false) {
+    public init(workspacesEverywhere: Bool = false, activities: Bool = false, voice: Bool = false) {
         self.workspacesEverywhere = workspacesEverywhere
         self.activities = activities
+        self.voice = voice
     }
 
-    private enum CodingKeys: String, CodingKey { case workspacesEverywhere, activities }
+    private enum CodingKeys: String, CodingKey { case workspacesEverywhere, activities, voice }
 
     /// A switch missing (or of a type this version doesn't read) is off.
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         workspacesEverywhere = (try? c.decodeIfPresent(Bool.self, forKey: .workspacesEverywhere)) ?? false
         activities = (try? c.decodeIfPresent(Bool.self, forKey: .activities)) ?? false
+        voice = (try? c.decodeIfPresent(Bool.self, forKey: .voice)) ?? false
     }
 }
 

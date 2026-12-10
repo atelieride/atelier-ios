@@ -266,6 +266,52 @@ struct ComputerConnectionTests {
         #expect(connection.offersActivity(in: Self.projects[0]))
     }
 
+    @Test("offers voice only when the computer can do it and has it on, keeps the voice view, and passes on speech")
+    func voice() async throws {
+        let (connection, link) = try await Self.online()
+        #expect(!connection.offersVoice, "nothing said yet")
+        link.host(.state(projects: Self.projects, sessions: Self.sessions, resumables: [],
+                         features: HostFeatures(voice: true)))
+        #expect(await eventually { connection.offersVoice })
+        link.host(.state(projects: Self.projects, sessions: Self.sessions, resumables: [],
+                         features: HostFeatures(voice: false)))
+        #expect(await eventually { !connection.offersVoice }, "voice turned off on the computer")
+        link.host(.state(projects: Self.projects, sessions: Self.sessions, resumables: [],
+                         features: HostFeatures(activities: true)))
+        #expect(await eventually { connection.features?.activities == true })
+        #expect(!connection.offersVoice, "a computer that never said voice")
+
+        var heard: [SpeechCommand] = []
+        connection.onSpeech = { heard.append($0) }
+        let view = VoiceView(phase: .listening, id: "t1", title: "Alfa", device: "iPhone")
+        link.host(.voice(view))
+        #expect(await eventually { connection.voice == view })
+        link.host(.speech(.say(id: "s1", text: "Ciao.", voice: "")))
+        #expect(await eventually { heard == [.say(id: "s1", text: "Ciao.", voice: "")] })
+        link.host(.voice(nil))
+        #expect(await eventually { connection.voice == nil })
+    }
+
+    @Test("in the background a connection pauses, unless voice mode holds it open; let go there, it pauses then")
+    func heldOpen() async throws {
+        let (plain, _) = try await Self.online()
+        plain.background()
+        #expect(plain.status == .paused)
+
+        let (held, link) = try await Self.online()
+        held.heldOpen = true
+        held.background()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(held.status == .online, "voice mode keeps talking with the locked phone")
+        #expect(!link.closed)
+        held.heldOpen = false
+        #expect(held.status == .paused)
+        held.resume()
+        held.heldOpen = true
+        held.heldOpen = false
+        #expect(held.status != .paused, "back in the foreground, letting go changes nothing")
+    }
+
     @Test("notes when each row entered its section, with its own clock")
     func entered() async throws {
         let factory = ScriptedLinkFactory()
