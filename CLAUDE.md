@@ -4,7 +4,8 @@ Atelier for iPhone: a SwiftUI app (iOS 18+, Swift 6) that pairs with Atelier on 
 sessions, opens their terminals and starts new ones. Both sides dial out to a relay (the `atelier-relay` repository)
 that forwards end-to-end encrypted bytes it cannot read. The wire contract is [docs/protocol.md](docs/protocol.md), a
 copy of the relay's: change it there first, then here and in Atelier. Why things are built this way:
-[docs/design.md](docs/design.md).
+[docs/design.md](docs/design.md). `README.md` is the public front page (images from the App Store listing in
+`docs/images/`); the release manual is [docs/releasing.md](docs/releasing.md).
 
 ## Working rules
 
@@ -48,8 +49,8 @@ copy of the relay's: change it there first, then here and in Atelier. Why things
   only), and `--store` uploads only a commit `origin/dev` already has, so the App Store gets what testers had first. A
   store fix that can't wait for the rest of `main` is the owner's call (`ATELIER_STORE_FROM_ANY_COMMIT=1`).
 - **Uploads only when the owner asks:** `scripts/testflight.sh` uploads to App Store Connect. With the team's API key
-  (`~/.appstoreconnect/`, README "TestFlight", since 2026-11-24) Claude runs it itself; without the key it needs the
-  owner's Apple Account session in Xcode, so the owner runs it (`! scripts/testflight.sh` in the session).
+  (`~/.appstoreconnect/`, docs/releasing.md "TestFlight", since 2026-11-24) Claude runs it itself; without the key it
+  needs the owner's Apple Account session in Xcode, so the owner runs it (`! scripts/testflight.sh` in the session).
   `--archive-only` asks nothing of the account.
 - **Release notes per upload:** `CHANGELOG.md` is the app's "What's new"; each TestFlight upload gets its own
   `## <build>` section as the last commit (`testflight.sh` checks it). The notes are only the app's: TestFlight's own
@@ -95,8 +96,8 @@ scripts/live-e2e.sh           # real relay + real hidden Atelier + this app, end
 scripts/try-local.sh          # the same pieces to try by hand, Atelier visible, Claude sessions on your real
                               # Claude Code (--lan, --hidden, --fake-claude, --device <UDID or name>,
                               # --relay https://relay.useatelier.dev: the live relay, phone on any network)
-scripts/testflight.sh         # Release "Atelier Dev": archive, check, upload to TestFlight (README "TestFlight";
-                              # --archive-only: nothing leaves this Mac; --check <archive>)
+scripts/testflight.sh         # Release "Atelier Dev": archive, check, upload to TestFlight (docs/releasing.md
+                              # "TestFlight"; --archive-only: nothing leaves this Mac; --check <archive>)
 scripts/motion-perf.sh        # the motion's hitches per moment on your iPhone, and the list's scroll at rest, a table
                               # against the bar (< 5 ms/s): --device <UDID or name> [--baseline main]; --simulator
                               # checks the script and tests, --results <xcresult> prints the table again, --dry-run
