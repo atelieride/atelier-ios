@@ -4,7 +4,7 @@ import XCTest
 /// Voice mode against the fake computer, with a silent stand-in for the microphone and the speakers (`-FakeSpeech`):
 /// Talk in the ··· menu only where the computer offers it, a spoken exchange, Mute and End, a permission answered by
 /// a tap, the voice taken by the person at the computer, a dropped connection, a refused microphone, the Debug voice
-/// check, and the app lock over the voice.
+/// check, the app lock over the voice, and a confirmation from outside over it.
 @MainActor
 final class VoiceUITests: AtelierUITestCase {
     private static let reply = "Done. I read the sidebar first, and nothing else needed a change."
@@ -175,5 +175,29 @@ final class VoiceUITests: AtelierUITestCase {
         unlockButton.tap()
         waitUntil({ !self.element("lock-screen").exists }, "still locked")
         waitUntil({ self.chip.label.contains("Claude · idle") }, "the voice went on behind the lock: \(chip.label)")
+    }
+
+    /// Allow on a notification (followed as a widget's answer link is) while voice mode shows. The confirmation is a
+    /// sheet of the sessions, beneath the voice screen presented over the app: SwiftUI takes the voice screen down for
+    /// it and puts it back once it has gone, the voice going on meanwhile. Nothing in the app does that, so this
+    /// test catches a SwiftUI that leaves the confirmation unseen instead.
+    func testAnAnswerFromOutsideComesOverTheVoice() throws {
+        let computer = "6F9619FF-8B86-D011-B42D-00C04FC964FF"
+        openConversation(extra: ["-FakeHostComputerID", computer, "-FakeAuthentication", "YES"])
+        startTalking()
+        waitUntil({ self.chip.label.contains("Claude · idle") }, "live: \(chip.label)")
+        let link = "atelier://answer?c=\(computer)&s=s-refactor&w=w-refactor-1&choice=allow"
+        XCUIDevice.shared.system.open(try XCTUnwrap(URL(string: link)))
+        let sheet = element("answer-sheet")
+        waitFor(sheet, timeout: 10)
+        XCTAssertTrue(sheet.label.contains("Refactor the sidebar"), sheet.label)
+        shot("voice-answer-over-the-voice")
+        let allow = element("answer-allow")
+        waitUntil({ allow.isEnabled }, "Allow stayed busy")
+        allow.tap()
+        waitUntil({ !sheet.exists }, "the sheet stayed")
+        waitFor(screen, timeout: 10)
+        waitUntil({ self.chip.label.contains("Claude · idle") }, "the voice went on: \(chip.label)")
+        shot("voice-back-after-the-answer")
     }
 }
