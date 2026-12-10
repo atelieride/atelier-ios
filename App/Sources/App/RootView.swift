@@ -8,7 +8,6 @@ struct RootView: View {
     @Environment(VoiceController.self) private var voice
     @Environment(Notifications.self) private var notifications
     @Environment(LaunchCoordinator.self) private var launch: LaunchCoordinator?
-    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         @Bindable var router = router
@@ -22,10 +21,13 @@ struct RootView: View {
                     .transition(.opacity)
             }
         }
-        // Voice mode over everything, until it ends: its end says why over the session it was on.
+        // Voice mode over everything, until it ends: its end says why over the session it was on. Presented above the
+        // lock drawn here, it wears its own: the voice goes on behind it.
         .fullScreenCover(isPresented: $voice.shown) {
             VoiceScreen(controller: voice)
+                .lockCovers()
                 .environment(router)
+                .environment(lock)
         }
         .onAppear {
             voice.announce = { [router] notice in
@@ -57,20 +59,12 @@ struct RootView: View {
         } message: { alert in
             Text(alert.message)
         }
-        .overlay {
-            // The lock comes first; the cover hides the sessions from the app switcher (none before a pairing).
-            if lock.isLocked {
-                LockScreen().transition(.opacity)
-            } else if scenePhase != .active, lock.coversWhenInactive {
-                PrivacyCover().transition(.opacity)
-            }
-        }
-        .animation(Aurora.medium, value: lock.isLocked)
+        // The cover hides the sessions from the app switcher (none before a pairing).
+        .lockCovers()
         // Landed on the lock screen, the launch leaves the list to rise once unlocked.
         .onChange(of: lock.isLocked) { _, locked in
             if !locked { launch?.lockOpened() }
         }
-        .animation(Aurora.medium, value: scenePhase)
         .onChange(of: model.computers.isEmpty) { _, empty in
             lock.hasPairedComputer = !empty
             if empty {

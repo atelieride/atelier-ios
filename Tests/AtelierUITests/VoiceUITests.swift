@@ -3,8 +3,8 @@ import XCTest
 
 /// Voice mode against the fake computer, with a silent stand-in for the microphone and the speakers (`-FakeSpeech`):
 /// Talk in the ··· menu only where the computer offers it, a spoken exchange, Mute and End, a permission answered by
-/// a tap, the voice taken by the person at the computer, a dropped connection, a refused microphone, and the Debug
-/// voice check.
+/// a tap, the voice taken by the person at the computer, a dropped connection, a refused microphone, the Debug voice
+/// check, and the app lock over the voice.
 @MainActor
 final class VoiceUITests: AtelierUITestCase {
     private static let reply = "Done. I read the sidebar first, and nothing else needed a change."
@@ -146,5 +146,34 @@ final class VoiceUITests: AtelierUITestCase {
         shot("voice-microphone-denied")
         element("voice-close").tap()
         waitUntil({ !self.screen.exists }, "closed")
+    }
+
+    /// The lock screen's button: its label names the method ("Unlock with Face ID", "… with Passcode").
+    private var unlockButton: XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Unlock with'")).firstMatch
+    }
+
+    /// The app lock covers voice mode too: the voice screen is presented over the app, above the lock drawn there,
+    /// and would show the session and both captions over it. The voice goes on behind the lock.
+    func testTheLockCoversTheVoice() {
+        launch(paired: true, appLock: true, extra: ["-FakeSpeech", "", "-FakeHostVoice", "YES",
+                                                    "-FakeHostClaudeLag", "600"])
+        waitFor(unlockButton, timeout: 10)
+        unlockButton.tap()
+        waitUntil({ !self.element("lock-screen").exists }, "still locked")
+        scrollTo("session-s-polish").tap()
+        waitFor(app.collectionViews["conversation-list"], timeout: 10)
+        startTalking()
+        waitUntil({ self.chip.label.contains("Claude · idle") }, "live: \(chip.label)")
+        // Away for longer than the lock waits (a second with `appLock`), and back.
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 2)
+        app.activate()
+        waitFor(unlockButton, timeout: 10)
+        XCTAssertTrue(unlockButton.isHittable, "the lock is under the voice screen")
+        shot("voice-locked")
+        unlockButton.tap()
+        waitUntil({ !self.element("lock-screen").exists }, "still locked")
+        waitUntil({ self.chip.label.contains("Claude · idle") }, "the voice went on behind the lock: \(chip.label)")
     }
 }

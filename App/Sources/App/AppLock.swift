@@ -209,6 +209,31 @@ final class AppLock {
     }
 }
 
+extension View {
+    /// The lock over this view while the app is locked, else the app switcher's cover while the app isn't active (the
+    /// lock comes first). The app's root wears them, and so does a screen presented over it for long (voice mode's),
+    /// which sits above the root's.
+    func lockCovers() -> some View { modifier(LockCovers()) }
+}
+
+private struct LockCovers: ViewModifier {
+    @Environment(AppLock.self) private var lock
+    @Environment(\.scenePhase) private var scenePhase
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if lock.isLocked {
+                    LockScreen().transition(.opacity)
+                } else if scenePhase != .active, lock.coversWhenInactive {
+                    PrivacyCover().transition(.opacity)
+                }
+            }
+            .animation(Aurora.medium, value: lock.isLocked)
+            .animation(Aurora.medium, value: scenePhase)
+    }
+}
+
 /// What the app switcher and a locked app show: no sessions, no terminal content.
 struct PrivacyCover: View {
     var body: some View {
