@@ -446,8 +446,11 @@ final class VoiceRecognizer {
         // An analyzer whose finalize never came back is replaced before it hears anything more.
         if stale, let locale {
             let words = words
+            // Only the analyzer is new: a `say` still speaks the language the computer prepared.
+            let prepared = preparedLocale
             await unload()
             guard await load(locale, words: words, answering: nil, within: Self.loadBound) else { return }
+            preparedLocale = prepared
         }
         guard !shut else { return }
         guard analyzer != nil, let feed else {
