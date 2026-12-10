@@ -1,114 +1,127 @@
+<div align="center">
+
+<img src="docs/images/app-icon.svg" width="96" height="96" alt="Atelier">
+
 # Atelier for iPhone
 
-A SwiftUI app that pairs with Atelier on a Mac and shows its projects and sessions, opens their terminals and starts
-new ones, end-to-end encrypted through a relay. How to work on it: [CLAUDE.md](CLAUDE.md); why it is built this way:
-[docs/design.md](docs/design.md); the wire contract: [docs/protocol.md](docs/protocol.md).
+**Every session, in your pocket.**
 
-## Builds and their names
+The iPhone and iPad companion of [Atelier](https://github.com/atelieride/atelier): your Claude Code sessions keep
+running on your computer, and your phone shows what each one is doing and lets you step in the moment one needs you.
 
-| Build | Home Screen | Icon | Where it comes from |
-|---|---|---|---|
-| Debug | Atelier Local | amber frame, LOCAL (`AppIconLocal`) | Xcode, `scripts/try-local.sh` (`--device` for an iPhone on the cable or the Wi-Fi), the tests |
-| Release | Atelier Dev | night frame, DEV (`AppIconDev`) | `scripts/testflight.sh`, for TestFlight |
-| Store | Atelier | the plain icon (`AppIcon`) | `scripts/testflight.sh --store`, the App Store app (bundle id `dev.useatelier.app`, its own App Store Connect record) |
+[App Store](https://apps.apple.com/app/atelier-ide/id6845129532) · [Website](https://useatelier.dev) ·
+[Atelier for Mac & Windows](https://useatelier.dev/download) · [Help](https://useatelier.dev/help#iphone) ·
+[Privacy](https://useatelier.dev/privacy#iphone) · [What's new](CHANGELOG.md)
 
-`project.yml` picks the name (`INFOPLIST_KEY_CFBundleDisplayName`) and the icon set
-(`ASSETCATALOG_COMPILER_APPICON_NAME`) per configuration. `scripts/icon-badge.py` draws the two variants from
-`AppIcon` (its header has the commands). Debug and Release share the bundle id `dev.useatelier.ios`: on one iPhone,
-installing either replaces the other. Store is Release's code under its own App IDs and App Group
-(`Config/Store.xcconfig`: `dev.useatelier.app`, `group.dev.useatelier.app`), so "Atelier" sits beside "Atelier Dev"
-on the same phone, each paired on its own.
+<a href="https://apps.apple.com/app/atelier-ide/id6845129532"><img src="docs/images/app-store-badge.svg" height="48" alt="Download on the App Store"></a>
 
-**A device build on another Apple Developer team** (`try-local.sh --device` signed by your own team): an App ID and
-an App Group belong to the team that registered them, so set your own in `Config/Local.xcconfig`, for device builds
-only (`ATELIER_BUNDLE_ID[sdk=iphoneos*]`, `ATELIER_APP_GROUP[sdk=iphoneos*]`, see the example); the simulators and
-the tests keep the defaults. Every target's bundle id starts with `ATELIER_BUNDLE_ID`, and the entitlements and each
-bundle's Info.plist (`AtelierAppGroup`, read by `SharedGroup`) name `ATELIER_APP_GROUP`. Pushes don't reach such a
-build: the relay's APNs key sends for `dev.useatelier.ios`.
+[![App Store](https://img.shields.io/itunes/v/6845129532?label=App%20Store&color=8B5CF6)](https://apps.apple.com/app/atelier-ide/id6845129532)
+![iOS 18+](https://img.shields.io/badge/iOS-18%2B-1B1B2E)
+![iPhone & iPad](https://img.shields.io/badge/iPhone%20%26%20iPad-1B1B2E)
+![Swift 6](https://img.shields.io/badge/Swift-6-EC4899)
+![End-to-end encrypted](https://img.shields.io/badge/end--to--end-encrypted-34D399)
+[![MIT license](https://img.shields.io/badge/license-MIT-8B5CF6)](LICENSE)
 
-## Branches
+</div>
 
-- `main`: where work lands. Feature branches and worktrees merge into it.
-- `dev` (on origin): what Atelier Dev, the TestFlight app, has. `scripts/testflight.sh` moves it to the commit it
-  uploaded, fast-forward only; nobody commits on it.
-- `prod` (on origin): what the App Store app has. `scripts/testflight.sh --store` uploads only a commit `dev` already
-  has (the testers had it first) and moves `prod` to it. `ATELIER_STORE_FROM_ANY_COMMIT=1` lifts the rule, for a fix
-  the owner sends to the App Store without the rest of `main`.
+<img src="docs/images/hero.webp" width="100%" alt="Atelier for iPhone: every session at a glance, approving a command, answering Claude's question, the list and a session side by side on iPhone Duo, and the pairing screen">
 
-A release goes main → Atelier Dev (`scripts/testflight.sh` on main: `dev` follows) → App Store (`scripts/testflight.sh
---store` on that commit: `prod` follows, then App Store Connect's review).
+## Features
 
-**A device build on another Apple Developer team** (`try-local.sh --device` signed by your own team): an App ID and
-an App Group belong to the team that registered them, so set your own in `Config/Local.xcconfig`, for device builds
-only (`ATELIER_BUNDLE_ID[sdk=iphoneos*]`, `ATELIER_APP_GROUP[sdk=iphoneos*]`, see the example); the simulators and
-the tests keep the defaults. Every target's bundle id starts with `ATELIER_BUNDLE_ID`, and the entitlements and each
-bundle's Info.plist (`AtelierAppGroup`, read by `SharedGroup`) name `ATELIER_APP_GROUP`. Pushes don't reach such a
-build: the relay's APNs key sends for `dev.useatelier.ios`.
+- **Every session at a glance.** Which sessions need you, which are working and which are done, across your projects,
+  workspaces and activities, in the colors your computer gives them.
+- **Say yes from anywhere.** Approve or deny Claude's commands and answer its questions with a tap. A permission
+  can be answered from its notification too, through Face ID.
+- **Follow the conversation.** Read a session's conversation as it happens, and send Claude a message or a picture.
+- **See what changed.** The files a session touched, with their added and removed lines, filtered as on your
+  computer.
+- **The real terminal, when you need it.** Open the session's own terminal and type into it, at the computer's size
+  or fitted to the phone.
+- **Start and tidy sessions.** Start a session in any project with the Claude account you pick; rename, resume or
+  close sessions, and keep your workspaces in order.
+- **Limits in view.** Each Claude account's 5-hour and weekly use, and a warning when you start a session on an
+  account near its limit.
+- **Widgets and controls.** Home Screen and Lock Screen widgets, Control Center controls and App Shortcuts.
+- **It looks like your Atelier.** The app wears your computer's theme, or one of eight you pick, app icon included.
+- **Room to spread out.** On iPad and on an open iPhone Duo, the list and a session sit side by side.
 
-## TestFlight
+## Get started
+
+You need [Atelier](https://useatelier.dev/download) on your Mac or Windows PC: it is free, and your sessions run your
+own Claude Code, on your own Claude plan.
+
+1. Install **Atelier IDE** from the [App Store](https://apps.apple.com/app/atelier-ide/id6845129532).
+2. On your computer, open Atelier › **Settings › iPhone**, turn on **Allow access from iPhone** and choose
+   **Pair iPhone…**
+3. In the app, scan the QR code (or type its 12-character code), then choose **Allow** on the computer.
+
+Atelier has to keep running on the computer; its windows may be closed. No computer at hand? Tap **Try without a
+computer** on the first screen: the whole app on a made-up computer, nothing in it real, nothing leaving the phone.
+
+<p align="center">
+  <img src="docs/images/ipad.webp" width="480" alt="Atelier on iPad: the sessions list beside a session's conversation">
+</p>
+
+## Private by design
+
+- **End-to-end encrypted.** The phone and the computer pair with a one-time code and talk over Noise (XXpsk3, then
+  XX, on CryptoKit). Sessions, terminals, conversations, pictures and notifications are encrypted on one side and
+  decrypted on the other.
+- **A relay that can't read.** Both sides dial out to [Atelier Relay](https://github.com/atelieride/atelier-relay),
+  which forwards bytes it cannot read and logs none of them. Settings › iPhone › Advanced on the computer takes a
+  relay of your own instead.
+- **Sealed notifications.** Your computer seals each notice for your iPhone alone: Apple's push service carries "A
+  session needs you" until the phone opens it.
+- **Nothing to sign up for.** No account, no analytics, no tracking. The pairing keys stay in the iPhone's Keychain,
+  never synced.
+
+The details are on [useatelier.dev/privacy](https://useatelier.dev/privacy#iphone); the wire contract is
+[docs/protocol.md](docs/protocol.md).
+
+## Build from source
+
+You need Xcode (the app is built and tested with Xcode 27); `scripts/bootstrap.sh` fetches the rest.
 
 ```sh
-scripts/testflight.sh                 # archive, check, upload
-scripts/testflight.sh --archive-only  # archive and check, nothing sent anywhere
-scripts/testflight.sh --store         # the same for the App Store app "Atelier" (with any option above)
+scripts/bootstrap.sh    # a pinned, checksum-verified XcodeGen, then the Xcode project
+open Atelier.xcodeproj  # the Debug build installs as "Atelier Local"
+scripts/test.sh unit    # the unit tests (no argument: unit and UI tests)
+scripts/try-local.sh    # the app with a local relay and Atelier from source
 ```
 
-It archives a Release build ("Atelier Dev") for `generic/platform=iOS`, signed automatically for the team in
-`Config/Local.xcconfig` (git-ignored: a new worktree needs its own copy), checks the archive, then exports it with
-`method app-store-connect` and `destination upload`; it appears in TestFlight once Apple has processed it. The build number is the commit count of HEAD
-(`ATELIER_BUILD_NUMBER` overrides it), so build from a commit: uncommitted changes are refused (`ATELIER_ALLOW_DIRTY=1`
-overrides). The archive and its logs stay in `build/TestFlight/<build>-<commit>/` (`…-store/` for `--store`).
+`scripts/try-local.sh` and `scripts/live-e2e.sh` also need Node.js 22, and
+[atelier-relay](https://github.com/atelieride/atelier-relay) and [atelier](https://github.com/atelieride/atelier)
+checked out next to this repository (run `npm install` in atelier-relay once). They start Atelier from source with a
+temporary home of its own; its Claude sessions run your Claude Code on your default account, or a stand-in with
+`--fake-claude`. To run the app on your own iPhone, copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig`
+and set your team; for a team other than Atelier's, the example also names the bundle id and App Group to set.
 
-- **Release notes first**: the app shows [CHANGELOG.md](CHANGELOG.md) as "What's new" after an update, so each upload
-  carries its own `## <build>` section, written as the last commit (it is the one that brings the count to that
-  number). The check refuses an archive whose newest section isn't its build. These notes live only in the app:
-  TestFlight's own "What to Test" stays empty.
+| Folder | What it holds |
+|---|---|
+| `Sources/AtelierCore` | No UI: pairing, Noise on CryptoKit, framing, the protocol's messages, the relay socket, Keychain stores, the fake host the demo and the tests use |
+| `App/Sources` | The SwiftUI app: pairing, sessions, conversations, the terminal (SwiftTerm), changes, settings, the Aurora theme and its motion |
+| `Extensions/Notifications` | The notification service extension that opens what a computer sealed for this phone |
+| `Extensions/Widgets` | Widgets, Lock Screen widgets, controls, intents and App Shortcuts |
+| `Tests` | Unit tests (Swift Testing) and UI tests (XCTest, against the fake host) |
+| `scripts` | Bootstrap, tests, screenshots, the live end-to-end check, releases |
 
-- **The check before the upload** reads the archive itself: bundle ids (the app's, the notification extension's and the
-  widget extension's, each embedded once), the name "Atelier Dev" (`--store`: "Atelier"), the build number (the
-  extension's too), the `AppIconDev` set (`--store`: `AppIcon`) alone in the asset catalog, the two privacy manifests, the signature and the App Group, App Intent
-  texts (titles, descriptions, phrases) that name no Apple product, "Mac" included, and none of the Debug build's
-  extras (the ATS exception for local networking, the local network prompt, the fake host's launch arguments; the
-  fake host itself ships, as the demo).
-  `scripts/testflight.sh --check <archive>` runs it alone.
-- **`--archive-only` asks the Apple account for nothing**: without `-allowProvisioningUpdates` it signs with the
-  development certificate and profiles already on this Mac (those `try-local.sh --device` made), and stops if one is
-  missing. The full run passes `-allowProvisioningUpdates`, so Xcode can make what distribution needs on the account:
-  the App Store profiles of the app and its two extensions, and a cloud-managed distribution certificate.
-- **Signing in** (2026-11-24): the full run signs in with the team's App Store Connect API key, which never expires
-  until revoked, rather than Xcode's Apple Account session, which does (the upload then stops with "Failed to Use
-  Accounts"). The key is shared by every app of the team in `Config/Local.xcconfig`: an Admin team key (App Manager
-  uploads but can't renew certificates and profiles) whose `.p8` lives in
-  `~/.appstoreconnect/private_keys/AuthKey_<key id>.p8` (mode 600, never in a repository), with
-  `~/.appstoreconnect/api-key.env` holding `ASC_KEY_ID` and `ASC_ISSUER_ID` (the environment wins over the file).
-  Without them the script falls back to Xcode's session; it says which one it uses.
-- **Set up once** (done 2026-11-23): the App Store Connect app "Atelier Dev" with the bundle id `dev.useatelier.ios`,
-  and its internal testing group "Atelier Dev Team". The App IDs (`dev.useatelier.ios`,
-  `dev.useatelier.ios.notifications`) with push, and the App Group `group.dev.useatelier.ios`, were registered by the
-  first `try-local.sh --device` build. The widget extension's App ID `dev.useatelier.ios.widgets`, in the same App
-  Group, is registered by the first `try-local.sh --device` (or full `testflight.sh`) run after the widgets landed.
-- **The App Store app** (2026-12-09): the App ID `dev.useatelier.app` was registered through the API for its App
-  Store Connect record "Atelier"; its extensions' App IDs and the App Group `group.dev.useatelier.app` come from the
-  first Store archive with `-allowProvisioningUpdates`. Pushes reach it once the relay sends for its topic too.
-- **Export compliance**: the app encrypts its own traffic end to end (Noise on CryptoKit, PBKDF2 from CommonCrypto),
-  with standard algorithms only. The owner's answer, given for builds 33, 79 and 124, is that it uses no non-exempt
-  encryption: the Release Info.plist (`App/Support/Info.plist`) carries `ITSAppUsesNonExemptEncryption` false, so App
-  Store Connect no longer asks for each build ("Missing Compliance"). Change that answer only with the owner.
-- **Privacy manifests**: `App/Resources/PrivacyInfo.xcprivacy` (the app, SwiftTerm included: user defaults, and `fstat`
-  in SwiftTerm's Kitty graphics) and `Sources/AtelierCore/PrivacyInfo.xcprivacy` (user defaults). App Store Connect
-  refuses an upload whose binaries call a required-reason API without a declared reason, and each bundle declares what
-  its own executable calls: the widget extension calls none itself (the snapshot file goes through AtelierCore, which
-  has its manifest), so it has no manifest; a new call in its own code gets one.
-- **Pushes**: the upload is signed for distribution, so the app gets production APNs tokens, and a Release build
-  registers them as `production` with the computer. The relay then sends them through `api.push.apple.com` with the
-  topic `dev.useatelier.ios`: its APNs key must be enabled for production, not only the sandbox.
-- **After an upload**: the build shows under TestFlight › Builds › iOS within 5–30 minutes, first as processing. Once the
-  encryption questions are answered, internal testers can install it (it reaches "Atelier Dev Team" by itself if the
-  group distributes new builds automatically; otherwise add the build to the group). Apple writes to the account's
-  email when processing finds a problem (a missing privacy reason, an invalid binary).
-- **Adding a tester** (internal, up to 100, members of the team):
-  1. App Store Connect › Users and Access › +: their name and the email of their Apple ID, a role (Customer Support is
-     enough for TestFlight), access to Atelier Dev; they accept the emailed invitation.
-  2. TestFlight › Internal Testing › Atelier Dev Team › Testers › +: pick them.
-  3. They install TestFlight on the iPhone and accept TestFlight's emailed invitation ("View in TestFlight", or its
-     redeem code); then Install. Later builds arrive in TestFlight by themselves.
+[CLAUDE.md](CLAUDE.md) has the conventions and the pitfalls (for you and for your agent),
+[docs/design.md](docs/design.md) why it is built this way, and [docs/releasing.md](docs/releasing.md) how a build
+reaches TestFlight and the App Store.
+
+## Contributing
+
+Issues are welcome: bugs, ideas and questions alike. For a pull request, please open an issue first so we can agree
+on the change. A change to the protocol starts in [atelier-relay](https://github.com/atelieride/atelier-relay), whose
+`docs/protocol.md` this repository copies.
+
+To report a security problem, write privately to [hello@useatelier.dev](mailto:hello@useatelier.dev) with "Security"
+in the subject, never in a public issue ([Atelier's security policy](https://github.com/atelieride/atelier/blob/main/SECURITY.md)).
+
+## License
+
+[MIT](LICENSE) © Francesco Musso. The bundled fonts, Instrument Sans and JetBrains Mono, keep their own license, the
+SIL Open Font License ([App/Resources/Fonts](App/Resources/Fonts)).
+
+Atelier is an independent project, not affiliated with Anthropic. Claude and Claude Code are trademarks of Anthropic.
+iPhone, iPad and App Store are trademarks of Apple Inc.

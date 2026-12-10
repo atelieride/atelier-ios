@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Archives the app (Release) as "Atelier Dev" and uploads it to App Store Connect; it shows in TestFlight once Apple
-# has processed it (usually 5–30 minutes). README "TestFlight". With --store, the App Store app "Atelier" instead (the
-# Store configuration: bundle id dev.useatelier.app, App Group group.dev.useatelier.app, the plain icon); its first
-# upload's -allowProvisioningUpdates registers its extensions' App IDs and its App Group, as the first device build did
-# for Atelier Dev's.
+# has processed it (usually 5–30 minutes). docs/releasing.md "TestFlight". With --store, the App Store app "Atelier"
+# instead (the Store configuration: bundle id dev.useatelier.app, App Group group.dev.useatelier.app, the plain icon);
+# its first upload's -allowProvisioningUpdates registers its extensions' App IDs and its App Group, as the first device
+# build did for Atelier Dev's.
 #
-# Needs, once (README "TestFlight"): the paid membership for the team in Config/Local.xcconfig (DEVELOPMENT_TEAM, as
-# try-local.sh reads it) with your Apple ID in Xcode › Settings › Accounts; the App Store Connect app "Atelier Dev"
-# with the bundle id dev.useatelier.ios; the App IDs and the App Group group.dev.useatelier.ios (try-local.sh --device
-# registered them), and the widget extension's App ID dev.useatelier.ios.widgets with the same App Group (the first
+# Needs, once (docs/releasing.md "TestFlight"): the paid membership for the team in Config/Local.xcconfig
+# (DEVELOPMENT_TEAM, as try-local.sh reads it) with your Apple ID in Xcode › Settings › Accounts; the App Store
+# Connect app "Atelier Dev" with the bundle id dev.useatelier.ios; the App IDs and the App Group
+# group.dev.useatelier.ios (try-local.sh --device registered them), and the widget extension's App ID
+# dev.useatelier.ios.widgets with the same App Group (the first
 # try-local.sh --device build after the widgets landed registers it). The upload's -allowProvisioningUpdates lets Xcode
 # make what distribution needs on that account: the App Store profiles of the app and its two extensions (notifications,
 # widgets), and a cloud-managed distribution certificate.
@@ -22,8 +23,8 @@
 #                                          only the checks, on an archive made earlier
 #   --store                                any of the above for the App Store app "Atelier" (App Store Connect's
 #                                          "Atelier IDE", not "Atelier Dev"), from the same commit and build number
-# Branches (README "Branches"): main is where work lands; origin/dev is what Atelier Dev has, origin/prod what the App
-# Store app has. A full run moves dev (prod with --store) to the uploaded commit, fast-forward only, and --store uploads
+# Branches (docs/releasing.md "Branches"): main is where work lands; origin/dev is what Atelier Dev has, origin/prod
+# what the App Store app has. A full run moves dev (prod with --store) to the uploaded commit, fast-forward only, and --store uploads
 # only a commit Atelier Dev already had (ATELIER_STORE_FROM_ANY_COMMIT=1 lifts that, for the owner's exceptions).
 #   ATELIER_BUILD_NUMBER   default: the commit count of HEAD (each upload needs a new, higher one)
 #   ATELIER_ALLOW_DIRTY=1  build with uncommitted changes (refused otherwise: a build must match a commit)
@@ -215,9 +216,9 @@ PY
     return 1
   fi
   say "Archive checked: $BUNDLE_ID \"$DISPLAY_NAME\" $version ($(plist "$app" CFBundleVersion)), icon $ICON_SET, privacy manifests, signed for team ${signed_team:-?}, no Debug extras."
-  # The owner's export compliance answer (README "Export compliance"), so App Store Connect asks nothing per build.
+  # The owner's export compliance answer (docs/releasing.md "Export compliance"), so App Store Connect asks nothing per build.
   [[ "$(plutil -extract ITSAppUsesNonExemptEncryption raw -o - "$app/Info.plist" 2>/dev/null)" == "false" ]] \
-    || fail "The archive doesn't say ITSAppUsesNonExemptEncryption false (App/Support/Info.plist): README \"Export compliance\"."
+    || fail "The archive doesn't say ITSAppUsesNonExemptEncryption false (App/Support/Info.plist): docs/releasing.md \"Export compliance\"."
 }
 
 if [[ $mode == check ]]; then
@@ -277,7 +278,7 @@ if [[ $mode == upload ]]; then
       -authenticationKeyIssuerID "$ASC_ISSUER_ID")
     say "Signing in with the API key $ASC_KEY_ID."
   else
-    say "Signing in with Xcode's Apple Account (no API key: README \"TestFlight\")."
+    say "Signing in with Xcode's Apple Account (no API key: docs/releasing.md \"TestFlight\")."
   fi
 fi
 
@@ -327,5 +328,5 @@ say "$DISPLAY_NAME build $build uploaded. It shows in App Store Connect › Test
 if git push -q origin "$(git rev-parse HEAD):refs/heads/$release_branch" 2>"$out/push.log"; then
   say "origin/$release_branch is now $commit: what $DISPLAY_NAME has."
 else
-  say "origin/$release_branch stays where it was: $commit isn't on its line (log: $out/push.log; README \"Branches\")."
+  say "origin/$release_branch stays where it was: $commit isn't on its line (log: $out/push.log; docs/releasing.md \"Branches\")."
 fi
