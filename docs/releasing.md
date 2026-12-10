@@ -50,6 +50,8 @@ It archives a Release build ("Atelier Dev") for `generic/platform=iOS`, signed a
 `method app-store-connect` and `destination upload`; it appears in TestFlight once Apple has processed it. The build number is the commit count of HEAD
 (`ATELIER_BUILD_NUMBER` overrides it), so build from a commit: uncommitted changes are refused (`ATELIER_ALLOW_DIRTY=1`
 overrides). The archive and its logs stay in `build/TestFlight/<build>-<commit>/` (`…-store/` for `--store`).
+After the history rewrite of 2026-12-10 the commit count is lower than the builds already uploaded (HEAD had 347
+commits when build 351 was live): pass `ATELIER_BUILD_NUMBER` above the last upload until the count catches up.
 
 - **Release notes first**: the app shows [CHANGELOG.md](../CHANGELOG.md) as "What's new" after an update, so each upload
   carries its own `## <build>` section, written as the last commit (it is the one that brings the count to that
