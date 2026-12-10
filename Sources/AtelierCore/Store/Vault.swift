@@ -33,10 +33,14 @@ public struct PairedComputer: Codable, Sendable, Hashable, Identifiable {
 public struct VaultRecord: Codable, Sendable, Equatable {
     public var computer: PairedComputer
     public var deviceKey: Data
+    /// When this device unpaired the computer, on a farewell still owed to it (`AppEnvironment.farewells`); nil on a
+    /// paired computer.
+    public var unpairedAt: Date?
 
-    public init(computer: PairedComputer, deviceKey: Data) {
+    public init(computer: PairedComputer, deviceKey: Data, unpairedAt: Date? = nil) {
         self.computer = computer
         self.deviceKey = deviceKey
+        self.unpairedAt = unpairedAt
     }
 }
 
@@ -55,6 +59,8 @@ public enum VaultError: Error, Equatable {
 /// never synced or backed up to another device.
 public struct KeychainVault: ComputerVault {
     public static let defaultService = "dev.useatelier.ios.computers"
+    /// Where the farewells still owed to unpaired computers are kept, apart from the paired ones.
+    public static let farewellsService = "dev.useatelier.ios.farewells"
     public let service: String
 
     public init(service: String = KeychainVault.defaultService) {

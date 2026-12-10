@@ -163,6 +163,7 @@ struct MessageCodingTests {
                 == ["t": "push", "rid": 12, "token": "ab12", "env": "sandbox", "key": "a2V5"] as NSDictionary)
         // Unregistering: a null token, no environment or key.
         #expect(try Self.object(.push(rid: 13, registration: nil)) == ["t": "push", "rid": 13, "token": NSNull()] as NSDictionary)
+        #expect(try Self.object(.unpair(rid: 14)) == ["t": "unpair", "rid": 14] as NSDictionary)
     }
 
     @Test("workspaces and activities: new, renamed, a row moved, as §6.2")

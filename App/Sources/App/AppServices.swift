@@ -428,7 +428,8 @@ enum AppServices {
         if options.useFakeHost { return fakeModel(options) }
         #endif
         return AppModel(environment: AppEnvironment(
-            vault: KeychainVault(), linkFactory: RelayLinkFactory(), deviceHello: DeviceInfo.hello,
+            vault: KeychainVault(), farewells: KeychainVault(service: KeychainVault.farewellsService),
+            linkFactory: RelayLinkFactory(), deviceHello: DeviceInfo.hello,
             defaults: defaults(options), pushKeys: KeychainPushKeyStore(accessGroup: SharedGroup.identifier)))
     }
 

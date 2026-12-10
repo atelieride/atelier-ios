@@ -192,6 +192,8 @@ public enum DeviceMessage: Sendable, Equatable {
     case dismiss(rid: Int, id: String)
     /// nil unregisters this device.
     case push(rid: Int, registration: PushRegistration?)
+    /// This device forgets the computer: the computer removes it too, answers `ok`, then says `bye` `revoked`.
+    case unpair(rid: Int)
     /// A new workspace in a project, only where Atelier has workspaces on; nil (or blank) takes Atelier's default name
     /// ("Workspace N").
     case workspace(rid: Int, project: String, name: String? = nil)
@@ -312,6 +314,7 @@ public enum DeviceMessage: Sendable, Equatable {
         case .resume: "resume"
         case .dismiss: "dismiss"
         case .push: "push"
+        case .unpair: "unpair"
         case .workspace: "workspace"
         case .activity: "activity"
         case .renamePlace: "renamePlace"
@@ -420,6 +423,8 @@ extension DeviceMessage: Encodable {
         case .close(let rid, let id), .resume(let rid, let id), .dismiss(let rid, let id):
             try c.encode(rid, forKey: .rid)
             try c.encode(id, forKey: .id)
+        case .unpair(let rid):
+            try c.encode(rid, forKey: .rid)
         case .push(let rid, let registration):
             try c.encode(rid, forKey: .rid)
             if let registration {

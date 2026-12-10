@@ -48,7 +48,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Computers").sectionLabelStyle()
                 } footer: {
-                    Text("Unpairing forgets the computer on this \(UIDevice.current.model). To remove this \(UIDevice.current.model) from the computer too, use Atelier › Settings › iPhone there.")
+                    Text("Unpairing removes this \(UIDevice.current.model) from the computer too, as soon as the computer can be reached.")
                 }
 
                 SessionStylePicker(defaults: model.environment.defaults)

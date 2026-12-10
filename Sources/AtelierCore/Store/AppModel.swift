@@ -5,6 +5,9 @@ import Observation
 /// fake host.
 public struct AppEnvironment {
     public var vault: any ComputerVault
+    /// Computers unpaired on this device that haven't heard it yet (protocol §6.2 "Unpairing on the device"), apart
+    /// from the paired ones so that nothing lists them.
+    public var farewells: any ComputerVault
     public var linkFactory: any HostLinkFactory
     public var deviceHello: DeviceHello
     public var defaults: UserDefaults
@@ -17,11 +20,13 @@ public struct AppEnvironment {
     /// How each conversation's dialog paces its reads (fast against the fake host in tests).
     public var dialogTiming: DialogTiming
 
-    public init(vault: any ComputerVault, linkFactory: any HostLinkFactory, deviceHello: DeviceHello,
+    public init(vault: any ComputerVault, farewells: any ComputerVault = InMemoryVault(),
+                linkFactory: any HostLinkFactory, deviceHello: DeviceHello,
                 defaults: UserDefaults, relayPolicy: RelayPolicy = .current, backoff: Backoff = Backoff(),
                 pushKeys: any PushKeyStore = InMemoryPushKeyStore(),
                 pushEnvironment: PushEnvironment = .current, dialogTiming: DialogTiming = DialogTiming()) {
         self.vault = vault
+        self.farewells = farewells
         self.linkFactory = linkFactory
         self.deviceHello = deviceHello
         self.defaults = defaults
@@ -75,9 +80,14 @@ public final class AppModel {
     @ObservationIgnored public let recentPlaces: RecentPlacesStore
     @ObservationIgnored private let looks: LookCache
     @ObservationIgnored private var isActive = true
+    /// Computers unpaired here that haven't heard it yet: each has a connection of its own, never shown, that says
+    /// `unpair` once the computer can be reached (protocol §6.2 "Unpairing on the device").
+    @ObservationIgnored private var farewells: [UUID: ComputerConnection] = [:]
 
     static let selectedKey = "selectedComputer"
     static let relayOverrideKey = "relayOverride"
+    /// How long a farewell is owed: a computer out of reach for longer is given up on.
+    static let farewellLife: TimeInterval = 30 * 24 * 3600
 
     public init(environment: AppEnvironment) {
         self.environment = environment
@@ -89,6 +99,8 @@ public final class AppModel {
         } catch {
             storageError = "Couldn't read paired computers from the Keychain."
         }
+        // Unreadable farewells are tried again at the next launch: nothing to show for them.
+        for record in (try? environment.farewells.load()) ?? [] { owe(record, start: false) }
         let stored = environment.defaults.string(forKey: Self.selectedKey).flatMap(UUID.init(uuidString:))
         selectedComputerID = computers.first { $0.id == stored }?.id ?? computers.last?.id
     }
@@ -151,16 +163,28 @@ public final class AppModel {
         if isActive { selectedConnection?.resume() }
     }
 
-    /// Forgets a computer on this device: closes its connection, deletes its key, and drops what the device kept of it
-    /// (its look, the places the person was in there). The computer keeps listing the device until removed there (the
-    /// protocol has no device-side unpair).
+    /// Forgets a computer on this device: closes its connection, drops what the device kept of it (its look, the places
+    /// the person was in there, its push key), and tells the computer, which removes this device too. Until it has
+    /// heard, the device keeps only that pairing's key, as a farewell nothing lists.
     public func unpair(_ id: UUID) {
+        // A computer that removed this device, or isn't the one paired any more, has nothing left to hear.
+        let owed = switch connections[id]?.status {
+        case .stopped(.removed), .stopped(.identityChanged): false
+        default: true
+        }
+        let record = owed ? (try? environment.vault.load())?.first { $0.computer.id == id } : nil
         connections[id]?.stop()
         connections[id] = nil
         computers.removeAll { $0.id == id }
         looks.forget(id)
         recentPlaces.forget(id)
         do {
+            // The farewell is kept before the pairing goes, so the key the computer knows is never lost meanwhile.
+            if var record {
+                record.unpairedAt = Date()
+                try environment.farewells.save(record)
+                owe(record, start: isActive)
+            }
             try environment.vault.delete(id)
             try environment.pushKeys.delete(for: id)
         } catch {
@@ -287,11 +311,63 @@ public final class AppModel {
     public func setActive(_ active: Bool) {
         guard active != isActive else { return }
         isActive = active
-        if active { selectedConnection?.resume() } else { connections.values.forEach { $0.background() } }
+        if active {
+            selectedConnection?.resume()
+            farewells.values.forEach { $0.resume() }
+        } else {
+            connections.values.forEach { $0.background() }
+            farewells.values.forEach { $0.background() }
+        }
     }
 
-    /// The first connection when the app starts.
+    /// The first connection when the app starts, and the farewells still owed.
     public func startSelected() {
-        if isActive { selectedConnection?.start() }
+        guard isActive else { return }
+        selectedConnection?.start()
+        farewells.values.forEach { $0.start() }
+    }
+
+    // MARK: Farewells
+
+    /// Tells an unpaired computer, through a connection of its own, as soon as it can be reached; gives up on one
+    /// unpaired more than `farewellLife` ago.
+    private func owe(_ record: VaultRecord, start: Bool) {
+        let id = record.computer.id
+        if let since = record.unpairedAt, Date().timeIntervalSince(since) > Self.farewellLife {
+            return farewellDone(id)
+        }
+        // Never saved back: the computer is no longer paired here, whatever its welcome says.
+        let connection = ComputerConnection(
+            record: record, factory: environment.linkFactory, deviceHello: environment.deviceHello,
+            backoff: environment.backoff, dialogTiming: environment.dialogTiming) { _ in }
+        connection.onOnline = { [weak self] connection in self?.sayGoodbye(on: connection) }
+        connection.onStopped = { [weak self] connection, problem in
+            // Removed there already, or another computer now: no one left to tell. Remote access turned off there:
+            // the foreground tries again.
+            if problem != .remoteAccessOff { self?.farewellDone(connection.id) }
+        }
+        farewells[id]?.stop()
+        farewells[id] = connection
+        if start { connection.start() }
+    }
+
+    private func sayGoodbye(on connection: ComputerConnection) {
+        Task { [weak self] in
+            do {
+                try await connection.unpair()
+            } catch let error as RequestError where error.needsNewerHost {
+                // An Atelier from before `unpair`: it keeps listing this device, but wakes it no more.
+                do { try await connection.registerPush(nil) } catch { return }
+            } catch {
+                // Not heard (the link dropped, no answer): said again when the connection is next online.
+                return
+            }
+            self?.farewellDone(connection.id)
+        }
+    }
+
+    private func farewellDone(_ id: UUID) {
+        farewells.removeValue(forKey: id)?.stop()
+        try? environment.farewells.delete(id)
     }
 }

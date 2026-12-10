@@ -364,6 +364,9 @@ struct FakeHostTests {
         #expect(second.selectedConnection == nil)
         #expect(try vault.load().isEmpty)
         #expect(connection.status == .idle)
+        // The computer hears it, on a connection of its own, and forgets this device too.
+        #expect(await eventually { host.unpaired == 1 })
+        #expect(host.pushRegistration == nil)
     }
 
     @Test("the background pauses the connection and the foreground resumes it")

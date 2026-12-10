@@ -91,6 +91,8 @@ public final class ComputerConnection: Identifiable {
     @ObservationIgnored public var onOnline: (@MainActor (ComputerConnection) -> Void)?
     /// A new look arrived, to keep for the next launch.
     @ObservationIgnored public var onLook: (@MainActor (ComputerLook) -> Void)?
+    /// Told when the connection stops for good, and why (an unpairing's farewell learns there is no one left to tell).
+    @ObservationIgnored public var onStopped: (@MainActor (ComputerConnection, Problem) -> Void)?
 
     @ObservationIgnored private let deviceKey: Data
     @ObservationIgnored private let factory: any HostLinkFactory
@@ -440,18 +442,23 @@ public final class ComputerConnection: Identifiable {
     private func closed(_ closure: LinkClosure) {
         dropLink(close: false)
         if let problem = announcedProblem {
-            status = .stopped(problem)
-            return
+            return stopped(problem)
         }
         switch closure {
         case .relay(code: 4401):
-            status = .stopped(.removed)
+            stopped(.removed)
         case .hostKeyMismatch:
-            status = .stopped(.identityChanged)
+            stopped(.identityChanged)
         default:
             lastFailure = Self.describe(closure)
             scheduleRetry()
         }
+    }
+
+    /// Stops for good, then says why: whoever hears it may stop this connection in turn.
+    private func stopped(_ problem: Problem) {
+        status = .stopped(problem)
+        onStopped?(self, problem)
     }
 
     static func describe(_ closure: LinkClosure) -> String {
@@ -718,6 +725,11 @@ public final class ComputerConnection: Identifiable {
     /// Registers this device for push notifications from this computer (nil unregisters).
     public func registerPush(_ registration: PushRegistration?) async throws {
         try await expectOK { .push(rid: $0, registration: registration) }
+    }
+
+    /// Tells the computer this device forgot it: it removes the device too, then ends the channel (`bye revoked`).
+    public func unpair() async throws {
+        try await expectOK { .unpair(rid: $0) }
     }
 
     // MARK: Workspaces and activities

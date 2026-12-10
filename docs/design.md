@@ -707,3 +707,28 @@ Asked by the product owner: see from the phone what a session changed, read-only
 - UI tests: `-OpenChangesAtLaunch <session>`, `-FakeHostChangesOlderAtelier`, `-FakeHostChangesClosed`,
   `-FakeHostChangesGone <key>`, `-FakeHostChangesCut`, `-FakeHostChangesOpening <n>`,
   `-FakeHostChangesDiffFailAfter <n>`, `-FakeHostAwaySignal <name>`.
+
+## Unpairing tells the computer
+
+Reported by the product owner: after Unpair on the phone, the computer kept the phone in its list and kept sending it
+notifications, which showed only the relay's "A session needs you" (the phone had forgotten their key).
+
+### Decisions
+
+- The phone tells the computer with `unpair` (protocol §6.2 "Unpairing on the device"); the computer removes it as
+  Settings › iPhone's Remove does, push registration included.
+- The farewell goes on a connection of its own (`AppModel.owe`), never listed, whose welcome never saves the computer
+  back. Until the computer hears it, the phone keeps only that pairing's record, in a Keychain service of its own
+  (`dev.useatelier.ios.farewells`), so an older build can't list it again. Its look, places and push key go at once.
+- It is said again whenever the app is in the foreground, and ends on `ok`, on 4401 or `denied` (removed there
+  already), on another host key (identity reset), or after 30 days. Forget on a computer that removed the phone, or
+  whose identity changed, leaves no farewell.
+- An Atelier from before `unpair` answers "not understood": the phone sends `push` with a null token instead, so the
+  notifications stop, and that computer keeps listing the phone until it is removed there.
+- Between the unpairing and the farewell, while the app stays closed, the computer's notifications still arrive with
+  the relay's generic text: only an extension with Apple's filtering entitlement may drop a notification.
+
+### Checked on a device
+
+- [ ] Unpair while the computer is online: its Settings › iPhone no longer lists the phone, and no notification comes.
+- [ ] Unpair while the computer is asleep: once it is awake and the app is opened, the same.

@@ -160,6 +160,9 @@ public final class FakeHost {
         /// The name of a Darwin notification: each post (`notify_post`) drops every channel, as a lost network does,
         /// so a UI test sees the app reconnect.
         public var dropSignal: String?
+        /// The computer's Atelier removes a device that unpairs itself (`unpair`). Off, it is older than that: `unpair`
+        /// is answered "This message is not one Atelier understands.".
+        public var deviceUnpair = true
         public init() {}
 
         public enum Script: String, Sendable {
@@ -239,6 +242,8 @@ public final class FakeHost {
     private(set) var accounts: [Account]
     /// What `push` registered last; nil after an unregistration.
     public private(set) var pushRegistration: PushRegistration?
+    /// How many devices unpaired themselves (`unpair` answered `ok`).
+    public private(set) var unpaired = 0
     /// The messages received, for a UI test to read off the app.
     public let log = FakeHostLog()
     /// Each Claude session's conversation.
@@ -617,6 +622,13 @@ public final class FakeHost {
             resumables.removeAll { $0.id == id }
             link.deliver(Self.json(["t": "ok", "rid": rid]))
             broadcastState()
+        case "unpair":
+            guard let rid else { return }
+            guard options.deviceUnpair else { return refuse(rid, "invalid", Self.notUnderstood, link) }
+            unpaired += 1
+            pushRegistration = nil
+            link.deliver(Self.json(["t": "ok", "rid": rid]))
+            link.revoke()
         case "push":
             guard let rid else { return }
             if let token = message["token"] as? String,
@@ -1289,6 +1301,12 @@ public final class FakeHostLink: HostLink {
     /// The network drops: the link ends as a lost connection does.
     func drop() {
         finish(.network("The network dropped"))
+    }
+
+    /// The device is removed: `bye revoked`, then the channel closes as the host asked.
+    func revoke() {
+        deliver(FakeHost.json(["t": "bye", "reason": "revoked"]))
+        finish(.relay(code: 4410))
     }
 
     private func finish(_ closure: LinkClosure) {
