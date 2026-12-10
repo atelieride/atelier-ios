@@ -8,6 +8,13 @@ commit count of HEAD).
 Each change is a bullet, `**what**` first. A change whose computer side isn't in an Atelier release yet starts with
 `[Atelier > <the last release without it>]`: the app marks it until the computer runs a newer Atelier.
 
+## 352
+
+- [Atelier > 0.2.0-beta.38] **Unpairing removes the phone from the computer too**: Unpair in Settings now also takes
+  this phone off the computer's list, as soon as the computer can be reached, so the computer stops sending it
+  notifications. Before, the phone stayed listed there and kept getting "A session needs you" it could no longer
+  open. With an older Atelier on the computer, the phone stops its notifications and stays listed.
+
 ## 351
 
 - **Talk with a session**: in a Claude session's ··· menu, Talk starts voice mode with the phone as its ears and
