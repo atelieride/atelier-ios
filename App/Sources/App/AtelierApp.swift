@@ -75,6 +75,7 @@ struct AtelierApp: App {
                             .environment(demo.model)
                             .environment(demo.lock)
                             .environment(demo.router)
+                            .environment(demo.voice)
                             .environment(delegate.notifications)
                             .environment(\.forceSplit, options.forceSplit)
                     }
