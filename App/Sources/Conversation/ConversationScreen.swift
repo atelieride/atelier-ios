@@ -16,19 +16,22 @@ enum ConversationState: Equatable {
     /// The computer no longer lists the session.
     case ended
 
-    /// `listed`: the computer still lists the session. `starting`: Claude hasn't started in it yet.
+    /// `listed`: the computer still lists the session. `starting`: Claude hasn't started in it yet. `waitingPrompts`:
+    /// prompts said here are on their way into the transcript; they show in the conversation as its entries do, so a
+    /// session's first prompt shows at once, before Claude Code has written anything.
     static func of(listed: Bool, starting: Bool, phase: ConversationStream.Phase, hasEntries: Bool,
-                   online: Bool) -> ConversationState? {
+                   waitingPrompts: Bool, online: Bool) -> ConversationState? {
         guard listed else { return .ended }
+        let hasRows = hasEntries || waitingPrompts
         switch phase {
         case .failed(let message):
             return .failed(message)
         case .waiting, .loading:
             // What was shown stays shown while it is asked for again (after a reconnect).
-            guard !hasEntries else { return nil }
+            guard !hasRows else { return nil }
             return online ? .opening : .waiting
         case .live:
-            guard !hasEntries else { return nil }
+            guard !hasRows else { return nil }
             return starting ? .starting : .empty
         case .unsupported, .terminal:
             // The session's screen shows the terminal instead.
@@ -114,7 +117,8 @@ struct ConversationScreen: View {
 
     private var state: ConversationState? {
         ConversationState.of(listed: listed, starting: session.starting, phase: stream.phase,
-                             hasEntries: !stream.entries.isEmpty, online: online)
+                             hasEntries: !stream.entries.isEmpty, waitingPrompts: !stream.waitingPrompts.isEmpty,
+                             online: online)
     }
 
     var body: some View {

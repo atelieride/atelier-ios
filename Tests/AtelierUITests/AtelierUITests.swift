@@ -1911,6 +1911,62 @@ final class AtelierUITests: AtelierUITestCase {
         XCTAssertTrue(element("composer-send").exists)
     }
 
+    /// A prompt still on its way into the transcript when the session is left is there when the session is opened
+    /// again, and its entry takes its place once the transcript has it: leaving never loses what was said.
+    func testAPromptOnItsWayStaysWhenTheSessionIsLeft() {
+        let signal = promptSignal()
+        openSessions(extra: ["-FakeHostPromptSignal", signal, "-SteadyCaret", "YES"])
+        openConversation("s-polish")
+        waitFor(element("entry-4"), timeout: 10)
+        send("Add a test")
+        let pending = element("pending-prompt")
+        waitFor(pending, timeout: 5)
+        waitUntil({ pending.label == "You: Add a test, sent" }, "the prompt never went")
+        back()
+        waitFor(element("session-s-polish"))
+        openConversation("s-polish")
+        waitFor(element("entry-4"), timeout: 10)
+        waitFor(pending, timeout: 5)
+        XCTAssertEqual(pending.label, "You: Add a test, sent")
+        shot("51d-pending-back")
+        XCTAssertTrue(pending.exists, "the shot came after the pending bubble")
+        // The transcript writes the prompt: its entry takes the bubble's place.
+        notify_post(signal)
+        let prompt = element("entry-5")
+        waitFor(prompt, timeout: 5)
+        XCTAssertEqual(prompt.label, "You: Add a test")
+        waitUntil({ !pending.exists }, "the pending bubble stayed beside its entry")
+    }
+
+    /// The first prompt of a new session shows at once, before Claude Code has written anything: "Nothing yet" never
+    /// stands in its place while it is on its way.
+    func testTheFirstPromptOfANewSessionShowsAtOnce() {
+        let signal = promptSignal()
+        openSessions(extra: ["-FakeHostPromptSignal", signal, "-SteadyCaret", "YES"])
+        let plus = scrollTo("plus-w-sidebar")
+        waitUntil({ plus.isEnabled }, "the + stayed disabled")
+        plus.press(forDuration: 1)
+        let item = app.buttons
+            .matching(NSPredicate(format: "label == 'New Session' OR label BEGINSWITH 'New Session, '")).firstMatch
+        waitFor(item)
+        item.tap()
+        let nothingYet = element("conversation-state")
+        waitFor(nothingYet, timeout: 10)
+        send("Add a test")
+        let pending = element("pending-prompt")
+        waitFor(pending, timeout: 5)
+        waitUntil({ pending.label == "You: Add a test, sent" }, "the prompt never went")
+        XCTAssertFalse(nothingYet.exists, "\"Nothing yet\" still shows over the prompt")
+        shot("51e-pending-new-session")
+        XCTAssertTrue(pending.exists, "the shot came after the pending bubble")
+        // The transcript starts with the prompt: its entry takes the bubble's place.
+        notify_post(signal)
+        let prompt = element("entry-1")
+        waitFor(prompt, timeout: 5)
+        XCTAssertEqual(prompt.label, "You: Add a test")
+        waitUntil({ !pending.exists }, "the pending bubble stayed beside its entry")
+    }
+
     /// Stop interrupts Claude where it is: the running Read says so, and the reply it was working toward never comes.
     func testStopWhileClaudeWorks() {
         let signal = promptSignal()

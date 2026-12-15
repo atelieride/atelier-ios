@@ -141,8 +141,20 @@ struct SessionRouteTests {
 @Suite("What the conversation screen shows while there is no conversation to show")
 struct ConversationStateTests {
     static func state(listed: Bool = true, starting: Bool = false, phase: ConversationStream.Phase,
-                      hasEntries: Bool = false, online: Bool = true) -> ConversationState? {
-        ConversationState.of(listed: listed, starting: starting, phase: phase, hasEntries: hasEntries, online: online)
+                      hasEntries: Bool = false, waitingPrompts: Bool = false, online: Bool = true) -> ConversationState? {
+        ConversationState.of(listed: listed, starting: starting, phase: phase, hasEntries: hasEntries,
+                             waitingPrompts: waitingPrompts, online: online)
+    }
+
+    @Test("a prompt said before anything is written shows in the conversation, never under Nothing yet")
+    func aPromptSaidBeforeAnythingIsWritten() {
+        #expect(Self.state(phase: .live, waitingPrompts: true) == nil)
+        #expect(Self.state(starting: true, phase: .live, waitingPrompts: true) == nil)
+        #expect(Self.state(phase: .loading, waitingPrompts: true) == nil)
+        #expect(Self.state(phase: .waiting, waitingPrompts: true, online: false) == nil)
+        #expect(Self.state(phase: .failed("Too many conversations open."), waitingPrompts: true)
+                == .failed("Too many conversations open."))
+        #expect(Self.state(listed: false, phase: .live, waitingPrompts: true) == .ended)
     }
 
     @Test("waiting for the computer, then opening")

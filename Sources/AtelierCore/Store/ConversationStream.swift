@@ -91,7 +91,7 @@ public final class ConversationStream: Identifiable {
 
     public nonisolated let id: String
     public private(set) var phase: Phase = .waiting {
-        didSet { dialog.conversationChanged(live: phase == .live, pending: awaitingTranscript) }
+        didSet { dialogFollows() }
     }
     /// The dialog at the bottom of the session's screen, read and answered from the conversation.
     public let dialog: SessionDialog
@@ -103,7 +103,7 @@ public final class ConversationStream: Identifiable {
     public private(set) var reachedStart = false
     /// The session has no transcript yet (it is starting, or no prompt was sent): entries come under the same key.
     public private(set) var awaitingTranscript = false {
-        didSet { dialog.conversationChanged(live: phase == .live, pending: awaitingTranscript) }
+        didSet { dialogFollows() }
     }
     /// An older page is on its way.
     public private(set) var loadingOlder = false
@@ -111,9 +111,20 @@ public final class ConversationStream: Identifiable {
     public private(set) var startedOver = false
 
     /// Prompts said here and not yet in the transcript, oldest first; those Claude finished without among them.
-    public private(set) var pendingPrompts: [PendingPrompt] = []
+    public private(set) var pendingPrompts: [PendingPrompt] = [] {
+        didSet { if leftBehind, !hasPromptsOnTheirWay { connection?.promptsSettled(self) } }
+    }
     /// The prompts still on their way into the transcript, shown in the conversation.
     public var waitingPrompts: [PendingPrompt] { pendingPrompts.filter { $0.state != .missing } }
+    /// A prompt said here is still on its way into the transcript: being sent, or sent and its entry awaited.
+    var hasPromptsOnTheirWay: Bool { pendingPrompts.contains { $0.state != .missing } }
+    /// Its screen has gone while a prompt said here was on its way: it follows on, unseen, until none is, so the
+    /// session opened again meanwhile shows that prompt as it was.
+    @ObservationIgnored var leftBehind = false {
+        didSet { if leftBehind != oldValue { dialogFollows() } }
+    }
+    /// The conversation shown when the carried notices were (`carry`), until the first page.
+    @ObservationIgnored private var carriedUnder: String??
     /// The prompts Claude finished without: each says so above the composer.
     public var missingPrompts: [PendingPrompt] { pendingPrompts.filter { $0.state == .missing } }
     /// The message of a `say` whose text waits unsent in Claude's prompt on the computer; the next `say` clears it.
@@ -153,6 +164,12 @@ public final class ConversationStream: Identifiable {
         self.connection = connection
         dialog = SessionDialog(id: id, connection: connection, timing: connection.dialogTiming)
         missingAfter = connection.dialogTiming.missingAfter
+    }
+
+    /// The dialog is read while the conversation is live and shown: never for a stream left behind, which nobody
+    /// sees; once shown again, the session's wait is read again.
+    private func dialogFollows() {
+        dialog.conversationChanged(live: phase == .live && !leftBehind, pending: awaitingTranscript)
     }
 
     public func entry(_ n: Int) -> Entry? {
@@ -305,6 +322,25 @@ public final class ConversationStream: Identifiable {
         pendingPrompts.removeAll { $0.id == id && $0.state == .missing }
     }
 
+    /// The notices of prompts Claude finished without, from the stream that showed this session before, which showed
+    /// conversation `key` (nil: none yet). They count from where they were said while the first page is that
+    /// conversation's.
+    func carry(_ missing: [PendingPrompt], under key: String?) {
+        pendingPrompts = missing
+        carriedUnder = .some(key)
+    }
+
+    /// Another conversation than the carried notices were said in: their entries won't come by number, only by their
+    /// words, as for prompts said before a conversation was replaced.
+    private func checkCarried(against key: String) {
+        guard let carried = carriedUnder else { return }
+        carriedUnder = nil
+        guard carried != key else { return }
+        for index in pendingPrompts.indices where pendingPrompts[index].state == .missing {
+            pendingPrompts[index].after = nil
+        }
+    }
+
     /// When Claude's work began, for the working line: the prompt said here that started it while its entry is on
     /// its way, else the last prompt in the transcript.
     public var workingSince: Double? {
@@ -356,6 +392,7 @@ public final class ConversationStream: Identifiable {
             receiveOlder(page, askedUnder: asked)
             return
         }
+        checkCarried(against: page.conversation)
         if conversation != nil, page.conversation != conversation {
             replace(with: page, newConversation: true)
         } else if continues(page.entries) {

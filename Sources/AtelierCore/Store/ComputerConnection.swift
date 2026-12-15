@@ -120,6 +120,9 @@ public final class ComputerConnection: Identifiable {
     /// one replaces the other): it is detached only when the last one lets it go.
     @ObservationIgnored private var terminalHolds: [String: Int] = [:]
     @ObservationIgnored private var conversations: [String: ConversationStream] = [:]
+    /// The notices of prompts Claude finished without, by session, from a stream that has gone: the session's next
+    /// stream shows them, until dismissed.
+    @ObservationIgnored private var missingPrompts: [String: (prompts: [PendingPrompt], conversation: String?)] = [:]
     /// The `follow` requests waiting for their `chat`: the stream's id, and for an older page the conversation key
     /// it was asked under (nil for the newest page).
     @ObservationIgnored private var pendingFollow: [Int: (id: String, olderUnder: String?)] = [:]
@@ -343,10 +346,17 @@ public final class ComputerConnection: Identifiable {
             hasState = true
             hasFreshState = true
             if statePeriod != onlinePeriod { statePeriod = onlinePeriod }
-            // Each conversation follows its session: its dialog the waits, its prompts whether Claude is done.
+            // Each conversation follows its session: its dialog the waits, its prompts whether Claude is done. A
+            // session that ended takes along a stream left behind for it, and its notices.
             for stream in conversations.values {
-                stream.sessionChanged(sessions.first { $0.id == stream.id })
+                let session = sessions.first { $0.id == stream.id }
+                if session == nil, stream.leftBehind {
+                    stopFollowing(stream)
+                } else {
+                    stream.sessionChanged(session)
+                }
             }
+            missingPrompts = missingPrompts.filter { id, _ in sessions.contains { $0.id == id } }
         case .layout(let project, let layout):
             layouts[project] = layout
         case .usage(let accounts):
@@ -900,20 +910,46 @@ public final class ComputerConnection: Identifiable {
         case unsupported
     }
 
-    /// The stream for a Claude session's conversation; it follows once the computer is online.
+    /// The stream for a Claude session's conversation; it follows once the computer is online. One left behind with a
+    /// prompt on its way is the session's again.
     public func openConversation(_ id: String) -> ConversationStream {
-        if let open = conversations[id] { return open }
+        if let open = conversations[id] {
+            open.leftBehind = false
+            return open
+        }
         let stream = ConversationStream(id: id, connection: self)
         conversations[id] = stream
+        if let missing = missingPrompts.removeValue(forKey: id) {
+            stream.carry(missing.prompts, under: missing.conversation)
+        }
         // The session may wait already: its dialog is read once the conversation shows.
         stream.sessionChanged(sessions.first { $0.id == id })
         followIfPossible(stream)
         return stream
     }
 
+    /// The screen showing `stream` has gone. A prompt said there and still on its way keeps it following, unseen,
+    /// until none is: back on the session meanwhile, the prompt shows as it was, and its entry takes its place.
     public func closeConversation(_ stream: ConversationStream) {
         guard conversations[stream.id] === stream else { return }
+        if stream.hasPromptsOnTheirWay {
+            stream.leftBehind = true
+            return
+        }
+        stopFollowing(stream)
+    }
+
+    /// A stream left behind has no prompt on its way any more: in the transcript, refused, or finished without.
+    func promptsSettled(_ stream: ConversationStream) {
+        guard stream.leftBehind, conversations[stream.id] === stream else { return }
+        stopFollowing(stream)
+    }
+
+    private func stopFollowing(_ stream: ConversationStream) {
         conversations[stream.id] = nil
+        // Notices not dismissed wait for the session's next visit.
+        let missing = stream.missingPrompts
+        missingPrompts[stream.id] = missing.isEmpty ? nil : (missing, stream.conversation)
         // The computer follows only a stream it sent a chat on this link: a refused follow has nothing to stop.
         if stream.hearsChats, status == .online { post(.unfollow(id: stream.id)) }
         stream.closed()

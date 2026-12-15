@@ -340,4 +340,138 @@ struct ConversationPromptTests {
         #expect(await eventually { shown.stream.phase == .loading })
         #expect(shown.stream.pendingPrompts.isEmpty)
     }
+
+    // MARK: Leaving the session
+
+    @Test("a prompt on its way keeps its stream following once its screen goes: back on the session, it is still there")
+    func aPromptOnItsWayOutlivesItsScreen() async throws {
+        let shown = try await Self.shown()
+        let (connection, link, stream) = (shown.connection, shown.link, shown.stream)
+        try await Self.said(shown, "Run the tests", number: 1)
+        connection.closeConversation(stream)
+        try await ConversationStreamTests.settle(connection, link)
+        #expect(!link.sent.contains(.unfollow(id: "t1")))
+        let again = connection.openConversation("t1")
+        #expect(again === stream)
+        #expect(again.waitingPrompts.map(\.text) == ["Run the tests"])
+        #expect(again.waitingPrompts.map(\.state) == [.sent])
+        // Its entry comes; shown again, the stream follows on as any open one, never asked again.
+        link.host(.chat(Self.prompt(3, "Run the tests")))
+        #expect(await eventually { again.pendingPrompts.isEmpty })
+        try await ConversationStreamTests.settle(connection, link)
+        #expect(!link.sent.contains(.unfollow(id: "t1")))
+        #expect(ConversationStreamTests.follows(link).count == 1)
+    }
+
+    @Test("a prompt still being sent when its screen goes keeps the stream too")
+    func aSendingPromptOutlivesItsScreen() async throws {
+        let shown = try await Self.shown()
+        let (task, rid) = try await Self.startSay(shown, "Run the tests")
+        shown.connection.closeConversation(shown.stream)
+        shown.link.host(.ok(rid: rid))
+        try await task.value
+        #expect(shown.connection.openConversation("t1") === shown.stream)
+        #expect(shown.stream.waitingPrompts.map(\.state) == [.sent])
+    }
+
+    @Test("once the prompt left behind is in the transcript, its stream stops following")
+    func aLeftStreamStopsOnceItsPromptIsIn() async throws {
+        let shown = try await Self.shown()
+        let (connection, link, stream) = (shown.connection, shown.link, shown.stream)
+        try await Self.said(shown, "Run the tests", number: 1)
+        connection.closeConversation(stream)
+        link.host(.chat(Self.prompt(3, "Run the tests")))
+        #expect(await eventually { link.sent.last == .unfollow(id: "t1") })
+        #expect(stream.pendingPrompts.isEmpty)
+        let next = connection.openConversation("t1")
+        #expect(next !== stream)
+        #expect(next.pendingPrompts.isEmpty)
+    }
+
+    @Test("a prompt left behind that the computer refuses lets its stream go")
+    func aRefusedPromptLetsItsStreamGo() async throws {
+        let shown = try await Self.shown()
+        let (task, rid) = try await Self.startSay(shown, "Run the tests")
+        shown.connection.closeConversation(shown.stream)
+        shown.link.host(.error(rid: rid, code: .busy, message: "Claude's prompt isn't on screen."))
+        await #expect(throws: SayError.refused("Claude's prompt isn't on screen.")) { try await task.value }
+        #expect(await eventually { shown.link.sent.last == .unfollow(id: "t1") })
+        #expect(shown.connection.openConversation("t1") !== shown.stream)
+    }
+
+    @Test("a prompt Claude finished without while its session was left says so when the session is opened again")
+    func aMissingPromptIsSaidOnReturn() async throws {
+        let shown = try await SessionDialogTests.shown()
+        let (connection, link, stream) = (shown.connection, shown.link, shown.stream)
+        link.host(SessionDialogTests.state(Self.session(.running)))
+        try await Self.said(shown, "Add a test", number: 1)
+        connection.closeConversation(stream)
+        // Done, and the transcript never had it: the stream goes, and its notice waits for the session's next visit.
+        link.host(SessionDialogTests.state(Self.session(.done)))
+        #expect(await eventually { link.sent.last == .unfollow(id: "t1") })
+        let next = connection.openConversation("t1")
+        #expect(next !== stream)
+        #expect(next.missingPrompts.map(\.text) == ["Add a test"])
+        let follow = try await ConversationStreamTests.follow(2, on: link)
+        link.host(.chat(ChatUpdate(id: "t1", rid: follow.rid, conversation: "c1",
+                                   entries: ConversationStreamTests.replies(1...4))))
+        #expect(await eventually { next.phase == .live })
+        #expect(next.missingPrompts.map(\.text) == ["Add a test"])
+        // Left again without dismissing it: it is there the visit after.
+        connection.closeConversation(next)
+        let third = connection.openConversation("t1")
+        #expect(third.missingPrompts.map(\.text) == ["Add a test"])
+        third.dismissMissing(try #require(third.missingPrompts.first).id)
+        #expect(third.pendingPrompts.isEmpty)
+        connection.closeConversation(third)
+        #expect(connection.openConversation("t1").pendingPrompts.isEmpty)
+    }
+
+    @Test("a notice carried to the session's next visit goes when its entry comes after all")
+    func aCarriedNoticeGoesWithItsEntry() async throws {
+        let shown = try await SessionDialogTests.shown()
+        let (connection, link, stream) = (shown.connection, shown.link, shown.stream)
+        link.host(SessionDialogTests.state(Self.session(.running)))
+        try await Self.said(shown, "Add a test", number: 1)
+        connection.closeConversation(stream)
+        link.host(SessionDialogTests.state(Self.session(.done)))
+        #expect(await eventually { link.sent.last == .unfollow(id: "t1") })
+        let next = connection.openConversation("t1")
+        let follow = try await ConversationStreamTests.follow(2, on: link)
+        link.host(.chat(ChatUpdate(id: "t1", rid: follow.rid, conversation: "c1",
+                                   entries: ConversationStreamTests.replies(1...2) + [Entry(n: 3, .prompt("Add a test"))])))
+        #expect(await eventually { next.phase == .live })
+        #expect(next.pendingPrompts.isEmpty)
+    }
+
+    @Test("a carried notice counts from where it was said in the same conversation; in another, its words alone tell",
+          arguments: [("c1", true), ("c2", false)])
+    func aCarriedNoticeCountsFromWhereItWasSaid(conversation: String, stays: Bool) async throws {
+        let shown = try await SessionDialogTests.shown()
+        let (connection, link, stream) = (shown.connection, shown.link, shown.stream)
+        link.host(SessionDialogTests.state(Self.session(.running)))
+        try await Self.said(shown, "Add a test", number: 1)
+        connection.closeConversation(stream)
+        link.host(SessionDialogTests.state(Self.session(.done)))
+        #expect(await eventually { link.sent.last == .unfollow(id: "t1") })
+        let next = connection.openConversation("t1")
+        let follow = try await ConversationStreamTests.follow(2, on: link)
+        // An entry with its words, but from before it was said (entry 2 was the last shown then).
+        link.host(.chat(ChatUpdate(id: "t1", rid: follow.rid, conversation: conversation,
+                                   entries: [Entry(n: 1, .prompt("Add a test")), Entry(n: 2, .reply("Done."))])))
+        #expect(await eventually { next.phase == .live })
+        #expect(next.missingPrompts.map(\.text) == (stays ? ["Add a test"] : []))
+    }
+
+    @Test("a stream left with a prompt on its way goes once its session ends")
+    func aLeftStreamGoesWithItsSession() async throws {
+        let shown = try await SessionDialogTests.shown()
+        let (connection, link, stream) = (shown.connection, shown.link, shown.stream)
+        link.host(SessionDialogTests.state(Self.session(.running)))
+        try await Self.said(shown, "Add a test", number: 1)
+        connection.closeConversation(stream)
+        link.host(.state(projects: ComputerConnectionTests.projects, sessions: [], resumables: []))
+        #expect(await eventually { link.sent.last == .unfollow(id: "t1") })
+        #expect(connection.openConversation("t1") !== stream)
+    }
 }

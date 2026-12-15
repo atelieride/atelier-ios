@@ -419,7 +419,11 @@ read and to answer on a small screen.
   been done (not running, waiting or starting) for 3 s and a prompt is still sent, its bubble gives way to a notice
   above the composer, "This message didn't show up in the conversation.", until dismissed or its entry comes after
   all. A refusal gives the text back, except the one that leaves it on the computer, which a notice above the bottom
-  area says until dismissed or the next send.
+  area says until dismissed or the next send. Leaving the session never loses a prompt: its stream follows on, unseen,
+  while one is on its way (until it is in, refused or missing, or the session ends), reading no dialog meanwhile, so
+  the session opened again shows it as it was and reads its wait afresh; a notice not dismissed waits for the
+  session's next visit. A session's first prompt
+  shows at once, in place of "Nothing yet", before Claude Code has written anything.
 - **A prompt whose answer didn't come** (timed out, or the link lost after it went) comes back with "It may have
   reached Claude. Look at the conversation before sending it again.": the computer may have typed it already.
 - **A card is the conversation's last row and takes the composer's place.** It scrolls with the conversation, so what

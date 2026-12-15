@@ -755,6 +755,17 @@ struct SessionDialogTests {
         #expect(Self.reads(shown.link).isEmpty)
     }
 
+    @Test("a conversation left with a command on its way reads its dialog once the session shows it again")
+    func aLeftConversationReadsItsDialogOnReturn() async throws {
+        let shown = try await Self.shown()
+        try await Self.say("/agents", on: shown)
+        shown.connection.closeConversation(shown.stream)
+        try await ConversationStreamTests.settle(shown.connection, shown.link)
+        #expect(Self.reads(shown.link).isEmpty)
+        #expect(shown.connection.openConversation("t1") === shown.stream)
+        #expect(await eventually { Self.reads(shown.link).count == 1 })
+    }
+
     @Test("the app's environment sets every connection's dialog timing")
     func theEnvironmentSetsTheTiming() {
         let record = VaultRecord(computer: ComputerConnectionTests.computer, deviceKey: Data(repeating: 1, count: 32))
