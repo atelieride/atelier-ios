@@ -8,6 +8,14 @@ commit count of HEAD).
 Each change is a bullet, `**what**` first. A change whose computer side isn't in an Atelier release yet starts with
 `[Atelier > <the last release without it>]`: the app marks it until the computer runs a newer Atelier.
 
+## 353
+
+- **A message sent from the phone no longer disappears**: leave the session right after Send and the message is still
+  there when you come back, marked Sent until it shows in the conversation; if it never does, the notice that says so
+  waits for you there. In a new session the first message shows at once, no longer hidden behind "Nothing yet".
+- [Atelier > 0.2.0-beta.39] **Long messages show in the conversation**: a message of three lines or more sent from the
+  phone now shows in the conversation as you wrote it. Before, it reached Claude but never showed up on the phone.
+
 ## 352
 
 - [Atelier > 0.2.0-beta.38] **Unpairing removes the phone from the computer too**: Unpair in Settings now also takes
