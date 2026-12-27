@@ -219,6 +219,12 @@ final class VoiceFeed: @unchecked Sendable {
         measure(buffer)
         if converterFormat != buffer.format {
             converter = AVAudioConverter(from: buffer.format, to: format)
+            // The first channel, the one `measure` reads. Voice processing can give the same voice in several channels
+            // that say nothing of what they are: left to choose, the converter takes none of them, and the analyzer
+            // hears silence while the level goes on moving.
+            if buffer.format.channelCount > 1 {
+                converter?.channelMap = Array(repeating: 0, count: Int(format.channelCount))
+            }
             converterFormat = buffer.format
         }
         guard let converter else {

@@ -314,6 +314,7 @@ final class VoiceAudioHost {
         guard format.sampleRate > 0, format.channelCount > 0 else {
             throw VoiceCaptureError(description: "no microphone")
         }
+        voiceLog.info("the microphone gives \(format.sampleRate) Hz in \(format.channelCount) channels")
         input.installTap(onBus: 0, bufferSize: 1024, format: format, block: Self.tap(feed))
         return format.sampleRate
     }

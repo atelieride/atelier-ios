@@ -464,6 +464,9 @@ tests also need Settings › Developer › Enable UI Automation.
   uploads work with the key.
 - A parent's `safeAreaInset(edge: .top)` doesn't move a `NavigationStack`'s bar down: the bar keeps to the window's
   safe area, under the inset. Stack the view above the app instead, as `DemoBar` sits in a `VStack` over `RootView`.
+- Voice processing can give the microphone in several channels that don't say what they are, and an `AVAudioConverter`
+  left to choose takes none of them: the recognizer hears silence, with no error, while the level (first channel) moves.
+  `VoiceFeed` maps the first channel (`channelMap`). The engine logs the channels it gets (category `voice`).
 - `AtelierApp` builds `RootView` twice, for the real app and for the demo: an object `RootView` reads from the
   environment goes into both (the demo's from `DemoSession`), or the demo crashes on launch (`DemoUITests` catches
   it).
