@@ -107,6 +107,43 @@ struct VoiceEngineTests {
         #expect(given == 3)
     }
 
+    /// The same `tone` in `channels` channels that don't say what they are, as voice processing gives a microphone's.
+    static func tone(seconds: Double, amplitude: Float, channels: AVAudioChannelCount) throws -> AVAudioPCMBuffer {
+        let mono = tone(seconds: seconds, amplitude: amplitude)
+        let layout = try #require(AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_DiscreteInOrder | channels))
+        let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channelLayout: layout)
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: mono.frameLength))
+        buffer.frameLength = mono.frameLength
+        for channel in 0..<Int(channels) {
+            buffer.floatChannelData![channel].update(from: mono.floatChannelData![0], count: Int(mono.frameLength))
+        }
+        return buffer
+    }
+
+    @Test("a microphone with several channels is heard as one with a single channel is", arguments: [1, 2, 3, 5, 7])
+    @available(iOS 26, *)
+    func severalChannelsAreHeard(channels: AVAudioChannelCount) async throws {
+        let format = try #require(AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1,
+                                                interleaved: false))
+        let (stream, input) = AsyncStream<AnalyzerInput>.makeStream()
+        let feed = VoiceFeed(format: format, input: input, levels: nil, keep: .seconds(5)) { _ in }
+        feed.open(keeping: true)
+        feed.push(try Self.tone(seconds: 0.5, amplitude: 0.5, channels: channels))
+        feed.close()
+        input.finish()
+        var loudest: Int16 = 0
+        for await given in stream {
+            // Held while it is read: the samples are gone with the buffer.
+            let buffer = given.buffer
+            try withExtendedLifetime(buffer) {
+                let samples = try #require(buffer.int16ChannelData?[0])
+                for i in 0..<Int(buffer.frameLength) { loudest = max(loudest, samples[i]) }
+            }
+        }
+        // Half of full scale, as the tone went in.
+        #expect(abs(Int(loudest) - 16_384) < 700, "the analyzer got a peak of \(loudest)")
+    }
+
     /// A feed open for a capture, its energy logged as loud or quiet.
     @available(iOS 26, *)
     static func openFeed(_ log: Log) throws -> (VoiceFeed, AsyncStream<AnalyzerInput>.Continuation) {
