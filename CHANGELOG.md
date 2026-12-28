@@ -8,6 +8,12 @@ commit count of HEAD).
 Each change is a bullet, `**what**` first. A change whose computer side isn't in an Atelier release yet starts with
 `[Atelier > <the last release without it>]`: the app marks it until the computer runs a newer Atelier.
 
+## 354
+
+- **Voice mode hears microphones with several channels**: with some microphones voice mode could look like it was
+  listening, its level moving, while no words ever came. It now takes the sound from the microphone's first channel, the
+  one the level shows.
+
 ## 353
 
 - **A message sent from the phone no longer disappears**: leave the session right after Send and the message is still
