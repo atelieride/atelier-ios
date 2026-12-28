@@ -467,6 +467,11 @@ tests also need Settings › Developer › Enable UI Automation.
 - Voice processing can give the microphone in several channels that don't say what they are, and an `AVAudioConverter`
   left to choose takes none of them: the recognizer hears silence, with no error, while the level (first channel) moves.
   `VoiceFeed` maps the first channel (`channelMap`). The engine logs the channels it gets (category `voice`).
+- On an iPhone every start of an engine with voice processing stops it once more, 0.1 to 0.3 s later, with a
+  configuration change (same formats, same route). Answering with a new engine brings the next change: rebuilt every 2 s,
+  the microphone never heard a whole word while the voice screen said it was listening. The same engine starts again in
+  place, voice processing still on (`RouteChanges`); only a change well after a start builds a new one. No test opens
+  the microphone: a change there needs Settings › Voice check on an iPhone.
 - `AtelierApp` builds `RootView` twice, for the real app and for the demo: an object `RootView` reads from the
   environment goes into both (the demo's from `DemoSession`), or the demo crashes on launch (`DemoUITests` catches
   it).

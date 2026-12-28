@@ -53,16 +53,18 @@ final class VoiceAudioHost {
     private var voiceProcessingWaiting = false
     private var asks = VoiceProcessingAsks()
     private var reask: Task<Void, Never>?
-    /// The engine built again once the route has had time to settle, after a change too soon after the last rebuild.
+    /// The engine built again once the route has had time to settle, when it could not start again in place.
     private var laterRebuild: Task<Void, Never>?
     private var built: Built?
     /// Counts the engines built: a configuration change is about the engine it was posted for, and one about an engine
     /// replaced since is ignored.
     private var builds = 0
-    /// When a configuration change last rebuilt the engine: a new engine can move the route once more (a headset
-    /// changing profile as its microphone opens), and that change builds it again only once the route has settled.
-    private var changeRebuilt: ContinuousClock.Instant?
+    /// When the engine last started, built or again in place: its own start can move the route once more.
+    private var startedAt: ContinuousClock.Instant?
+    private var changes = RouteChanges()
     private var inputRate = 0.0
+    /// The microphone's format the tap was made with.
+    private var tapFormat: AVAudioFormat?
 
     struct Built: Equatable {
         var input: Bool
@@ -208,7 +210,9 @@ final class VoiceAudioHost {
         teardown()
     }
 
-    private func apply() throws {
+    /// `afterChange`: built again for a change of the route, not because something else is wanted: the changes counted
+    /// so far still count.
+    private func apply(afterChange: Bool = false) throws {
         defer { voiceProcessingChanged?() }
         guard wantInput || wantOutput, !interrupted else {
             teardown()
@@ -216,6 +220,7 @@ final class VoiceAudioHost {
         }
         let target = Built(input: wantInput, voiceProcessing: wantInput && voiceProcessingOn, output: wantOutput)
         if built == target, engine != nil { return }
+        if !afterChange { changes = RouteChanges() }
         teardown()
         try prepareSession?()
         do {
@@ -281,14 +286,19 @@ final class VoiceAudioHost {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.reconfigure(build: current) }
         }
+        try start(engine, input: target.input)
+    }
+
+    private func start(_ engine: AVAudioEngine, input: Bool) throws {
         engine.prepare()
         do {
             try engine.start()
         } catch {
-            throw VoiceCaptureError(description: target.input
+            throw VoiceCaptureError(description: input
                 ? "the microphone did not start: \(error.localizedDescription)"
                 : "the audio output did not start: \(error.localizedDescription)")
         }
+        startedAt = .now
     }
 
     private func teardown() {
@@ -316,6 +326,7 @@ final class VoiceAudioHost {
         }
         voiceLog.info("the microphone gives \(format.sampleRate) Hz in \(format.channelCount) channels")
         input.installTap(onBus: 0, bufferSize: 1024, format: format, block: Self.tap(feed))
+        tapFormat = format
         return format.sampleRate
     }
 
@@ -324,75 +335,86 @@ final class VoiceAudioHost {
         { buffer, _ in feed.push(buffer) }
     }
 
-    /// The route changed under the engine (a headset connected or gone, AirPods switching profile and rate as their
-    /// microphone opens) and the engine stopped. With voice processing on, input and output are one unit set up when
-    /// the engine is made, so the engine is built again on the new route, the way a start builds it (a change within
-    /// 2 s of the last rebuild waits for the route to settle first); so is one whose input refused voice processing,
-    /// which asks for it again (the device that refused it may be gone). Otherwise the tap is installed again with the new format (the feed makes a new converter) and the engine
-    /// restarted. A change about an engine already replaced (by a mute, an unmute) is not about this one.
+    /// The route changed under the engine and the engine stopped. Soon after a start, the start itself did it: opening
+    /// the microphone with voice processing has the system set the audio up once more (on an iPhone every time; AirPods
+    /// switch profile and rate), and a new engine would do it again. The same engine starts again in place, voice
+    /// processing still on. Later, the route really changed (a headset connected or gone): input and output are one
+    /// unit with voice processing, set up when the engine is made, so the engine is built again, the way a start builds
+    /// it; so is one whose input refused voice processing, which asks for it again (the device that refused it may be
+    /// gone); any other starts again in place. A change about an engine already replaced (by a mute, an unmute) is not
+    /// about this one.
     private func reconfigure(build: Int) {
-        guard build == builds, let engine, let built else { return }
+        guard build == builds, engine != nil, let built else { return }
         let askRefused = built.input && voiceProcessing && voiceProcessingRefused
-        let verdict = RouteChange.verdict(rebuilds: built.voiceProcessing || askRefused,
-                                          sinceRebuild: changeRebuilt.map { ContinuousClock.now - $0 })
-        if case .rebuildAfter(let wait) = verdict {
-            voiceLog.info("audio route changed again: the engine is built again once it settles")
-            rebuildLater(after: wait)
-            return
-        }
-        let rebuild = verdict == .rebuild
-        voiceLog.info("audio route changed: the engine is \(rebuild ? "built again" : "restarted", privacy: .public)")
-        if rebuild {
-            changeRebuilt = ContinuousClock.now
+        switch changes.changed(voiceProcessing: built.voiceProcessing, refused: askRefused,
+                               sinceStart: startedAt.map { .now - $0 }) {
+        case .restart:
+            restart()
+        case .rebuild:
+            voiceLog.info("audio route changed: the engine is built again")
             if askRefused {
                 voiceProcessingRefused = false
                 asks = VoiceProcessingAsks()
             }
-            do {
-                teardown()
-                try apply()
-            } catch {
-                teardown()
-                lost?(built.input ? "the microphone stopped: \(error)" : "the audio output stopped: \(error)")
-            }
-            return
+            buildAgain()
+        case .withoutVoiceProcessing:
+            voiceLog.error("the audio route changes at every start: the microphone opens without voice processing")
+            voiceProcessingRefused = true
+            buildAgain()
         }
+    }
+
+    /// Starts the engine again as it is, the tap made again when the microphone's format is another (the feed makes a
+    /// new converter). One with voice processing that can't (its input with no format yet, right after the change) is
+    /// built again once the route has had time to settle.
+    private func restart() {
+        guard let engine, let built else { return }
         do {
             if built.input, let feed {
-                engine.inputNode.removeTap(onBus: 0)
-                inputRate = try installTap(on: engine, feed)
+                let input = engine.inputNode
+                guard !built.voiceProcessing || input.isVoiceProcessingEnabled else {
+                    throw VoiceCaptureError(description: "voice processing went off")
+                }
+                if input.outputFormat(forBus: 0) != tapFormat {
+                    input.removeTap(onBus: 0)
+                    inputRate = try installTap(on: engine, feed)
+                }
             }
-            engine.prepare()
-            try engine.start()
+            try start(engine, input: built.input)
+            voiceLog.info("audio route changed: the engine is started again")
+            voiceProcessingChanged?()
             if built.output { outputStarted?() }
         } catch {
-            teardown()
-            lost?(built.input ? "the microphone stopped: \(error)" : "the audio output stopped: \(error)")
+            guard built.voiceProcessing else {
+                teardown()
+                lost?(built.input ? "the microphone stopped: \(error)" : "the audio output stopped: \(error)")
+                return
+            }
+            let why = String(describing: error)
+            voiceLog.error("the engine could not start again, built again soon: \(why, privacy: .public)")
+            rebuildLater(build: builds)
         }
     }
 
-    /// Builds the engine again after `wait`, for the route as it is then: one change after another (a headset switching
-    /// profile as the new engine opens its microphone) builds once every `RouteChange.spacing`.
-    private func rebuildLater(after wait: Duration) {
-        guard laterRebuild == nil else { return }
-        laterRebuild = Task { [weak self] in
-            try? await Task.sleep(for: wait)
-            guard !Task.isCancelled else { return }
-            self?.rebuildNow()
-        }
-    }
-
-    private func rebuildNow() {
-        laterRebuild = nil
-        guard let built, engine != nil, !interrupted else { return }
-        voiceLog.info("the engine is built again on the settled route")
-        changeRebuilt = ContinuousClock.now
+    private func buildAgain() {
+        guard let built else { return }
         do {
             teardown()
-            try apply()
+            try apply(afterChange: true)
         } catch {
             teardown()
             lost?(built.input ? "the microphone stopped: \(error)" : "the audio output stopped: \(error)")
+        }
+    }
+
+    /// Builds engine number `build` again once the route has had time to settle, unless another took its place.
+    private func rebuildLater(build: Int) {
+        laterRebuild?.cancel()
+        laterRebuild = Task { [weak self] in
+            try? await Task.sleep(for: VoiceProcessingAsks.pause)
+            guard !Task.isCancelled, let self, build == self.builds, self.engine != nil, !self.interrupted else { return }
+            voiceLog.info("the engine is built again on the settled route")
+            self.buildAgain()
         }
     }
 
@@ -415,7 +437,7 @@ final class VoiceAudioHost {
         voiceLog.info("voice processing asked for again")
         do {
             teardown()
-            try apply()
+            try apply(afterChange: true)
         } catch {
             teardown()
             lost?("the microphone stopped: \(error)")
@@ -423,22 +445,33 @@ final class VoiceAudioHost {
     }
 }
 
-/// What a change of the audio route does to the engine. With voice processing on, input and output are one unit set
-/// up when the engine is made: such an engine is built again, never restarted in place (a restart can find an input
-/// with no format yet, right after the change). A change soon after the last rebuild waits for the route to settle.
-enum RouteChange {
+/// What a change of the audio route does to the engine. One soon after a start comes from the start itself: a new engine
+/// would bring it again, for ever, so the same one starts again. A route that moves at every start all the same ends
+/// without voice processing: a microphone that hears in half duplex, rather than one that never hears a whole word.
+struct RouteChanges {
     enum Verdict: Equatable {
         case rebuild
-        case rebuildAfter(Duration)
         case restart
+        case withoutVoiceProcessing
     }
 
+    /// A change this soon after a start is the start's own.
     static let spacing: Duration = .seconds(2)
+    /// How many such changes in a row an engine with voice processing is started again for.
+    static let times = 3
 
-    static func verdict(rebuilds: Bool, sinceRebuild: Duration?) -> Verdict {
-        guard rebuilds else { return .restart }
-        guard let since = sinceRebuild, since < spacing else { return .rebuild }
-        return .rebuildAfter(spacing - since)
+    private var soon = 0
+
+    /// `voiceProcessing`: the engine has it. `refused`: it runs without, refused by its input, and another device may
+    /// give it. `sinceStart`: how long the engine has run.
+    mutating func changed(voiceProcessing: Bool, refused: Bool = false, sinceStart: Duration?) -> Verdict {
+        guard let sinceStart, sinceStart < Self.spacing else {
+            soon = 0
+            return voiceProcessing || refused ? .rebuild : .restart
+        }
+        guard voiceProcessing else { return .restart }
+        soon += 1
+        return soon > Self.times ? .withoutVoiceProcessing : .restart
     }
 }
 
