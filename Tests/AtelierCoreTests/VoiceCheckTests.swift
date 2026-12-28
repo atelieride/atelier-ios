@@ -123,6 +123,47 @@ struct VoiceCheckTests {
         #expect(engine.handled.count == commands, "nothing said back")
     }
 
+    /// The echo canceller leaves a trace of the voice, and the recognizer makes a word or two of it.
+    @Test("a trace of its own voice is an echo too: words of the reply, heard over it or as it stops", arguments: [
+        ("Sentito.", 0.0), ("sentito", 200.0), ("Ciao, mi", 0.0),
+    ])
+    func trace(text: String, afterStop: Double) {
+        let (check, engine, clock) = Self.listening()
+        engine.report(.utterance(text: "Ciao, mi senti?", speechEnd: 10_000, finalizeMs: 10))
+        engine.report(.playing(id: "check-1"))
+        if afterStop == 0 { engine.report(.speechStart) }
+        clock.ms = 12_000
+        engine.report(.played(id: "check-1"))
+        clock.ms += afterStop
+        if afterStop > 0 { engine.report(.speechStart) }
+        let commands = engine.handled.count
+        // Its words settle late: when the sound began is what counts.
+        clock.ms += 1_500
+        engine.report(.utterance(text: text, speechEnd: clock.ms, finalizeMs: 10))
+        #expect(check.turns.first?.text == text)
+        #expect(check.turns.first?.echo == true)
+        #expect(engine.handled.count == commands, "nothing said back")
+    }
+
+    @Test("the person is no echo: other words over the voice, or the same words once it has stopped")
+    func overTheVoice() {
+        let (check, engine, clock) = Self.listening()
+        engine.report(.utterance(text: "Ciao, mi senti?", speechEnd: 10_000, finalizeMs: 10))
+        engine.report(.playing(id: "check-1"))
+        engine.report(.speechStart)
+        engine.report(.utterance(text: "Ciao, aspetta.", speechEnd: 10_000, finalizeMs: 10))
+        #expect(check.turns.first?.echo == false)
+        #expect(engine.handled.last == .say(id: "check-2", text: "Ho sentito: Ciao, aspetta.", voice: ""))
+        engine.report(.played(id: "check-1"))
+        engine.report(.playing(id: "check-2"))
+        engine.report(.played(id: "check-2"))
+        clock.ms += 2_000
+        engine.report(.speechStart)
+        engine.report(.utterance(text: "Ciao.", speechEnd: 10_000, finalizeMs: 10))
+        #expect(check.turns.first?.echo == false)
+        #expect(engine.handled.last == .say(id: "check-3", text: "Ho sentito: Ciao.", voice: ""))
+    }
+
     @Test("Mute closes the microphone; who muted it shows, the app or the system (a stem press, a call)")
     func mute() {
         let (check, engine, _) = Self.listening()
