@@ -479,15 +479,51 @@ struct VoiceEngineTests {
         #expect(activations == 2)
     }
 
-    @Test("a route change builds a voice-processing engine again, never restarts it in place: soon after the last, later")
+    /// On an iPhone every start of an engine with voice processing stops it once more, a moment later: an engine built
+    /// again for that starts, and is stopped, for ever, and the microphone never hears a whole word.
+    @Test("a start that moves the route itself: the same engine starts again, no new one is built")
     @available(iOS 26, *)
-    func routeChanges() {
-        #expect(RouteChange.verdict(rebuilds: true, sinceRebuild: nil) == .rebuild)
-        #expect(RouteChange.verdict(rebuilds: true, sinceRebuild: .seconds(3)) == .rebuild)
-        #expect(RouteChange.verdict(rebuilds: true, sinceRebuild: .milliseconds(500))
-            == .rebuildAfter(.milliseconds(1500)))
-        #expect(RouteChange.verdict(rebuilds: false, sinceRebuild: nil) == .restart)
-        #expect(RouteChange.verdict(rebuilds: false, sinceRebuild: .milliseconds(500)) == .restart)
+    func routeMovedByTheStart() {
+        var changes = RouteChanges()
+        #expect(changes.changed(voiceProcessing: true, sinceStart: .milliseconds(140)) == .restart)
+        // The route the engine settled on moves later: a headset connected or gone.
+        #expect(changes.changed(voiceProcessing: true, sinceStart: .seconds(30)) == .rebuild)
+        #expect(changes.changed(voiceProcessing: true, sinceStart: .milliseconds(300)) == .restart)
+        #expect(changes.changed(voiceProcessing: true, sinceStart: nil) == .rebuild)
+    }
+
+    @Test("a route that moves at every start ends without voice processing, not in engines built for ever")
+    @available(iOS 26, *)
+    func routeMovedByEveryStart() {
+        var changes = RouteChanges()
+        for _ in 0..<RouteChanges.times {
+            #expect(changes.changed(voiceProcessing: true, sinceStart: .milliseconds(300)) == .restart)
+        }
+        #expect(changes.changed(voiceProcessing: true, sinceStart: .milliseconds(300)) == .withoutVoiceProcessing)
+        // A change on its own starts the count over.
+        #expect(changes.changed(voiceProcessing: true, sinceStart: RouteChanges.spacing) == .rebuild)
+        #expect(changes.changed(voiceProcessing: true, sinceStart: .milliseconds(300)) == .restart)
+    }
+
+    @Test("an engine without voice processing starts again in place, whenever the route moves")
+    @available(iOS 26, *)
+    func routeMovedWithoutVoiceProcessing() {
+        var changes = RouteChanges()
+        for _ in 0...RouteChanges.times {
+            #expect(changes.changed(voiceProcessing: false, sinceStart: .milliseconds(300)) == .restart)
+        }
+        #expect(changes.changed(voiceProcessing: false, sinceStart: .seconds(30)) == .restart)
+    }
+
+    @Test("an engine that went on without voice processing gets it back at a real change, never at its own starts'")
+    @available(iOS 26, *)
+    func routeMovedAfterVoiceProcessingWent() {
+        var changes = RouteChanges()
+        for _ in 0...RouteChanges.times { _ = changes.changed(voiceProcessing: true, sinceStart: .milliseconds(300)) }
+        for _ in 0...RouteChanges.times {
+            #expect(changes.changed(voiceProcessing: false, refused: true, sinceStart: .milliseconds(300)) == .restart)
+        }
+        #expect(changes.changed(voiceProcessing: false, refused: true, sinceStart: .seconds(30)) == .rebuild)
     }
 
     @Test("a capture starts knowing the system's mute is off: the report saying so as it starts watching is no gesture")
