@@ -8,6 +8,12 @@ commit count of HEAD).
 Each change is a bullet, `**what**` first. A change whose computer side isn't in an Atelier release yet starts with
 `[Atelier > <the last release without it>]`: the app marks it until the computer runs a newer Atelier.
 
+## 359
+
+- **Voice mode hears you on an iPhone again**: the voice screen could say it was listening and never react, because the
+  microphone kept closing and opening again every couple of seconds, too briefly to catch a sentence. It now stays open
+  while you talk.
+
 ## 354
 
 - **Voice mode hears microphones with several channels**: with some microphones voice mode could look like it was
