@@ -70,6 +70,16 @@ public final class VoiceCheck {
     @ObservationIgnored private var lines = 0
     /// The end of the speech of each reply still to start, by its id.
     @ObservationIgnored private var replies: [String: (turn: Int, speechEnd: Double)] = [:]
+    /// The words of the last replies, the one that may still play and the one before: their trace is not the person.
+    @ObservationIgnored private var said: [Set<String>] = []
+    /// When the voice last stopped, in ms.
+    @ObservationIgnored private var stoppedAt: Double?
+    /// Whether the sound being heard began over the voice, or as it stopped; nil when none was reported.
+    @ObservationIgnored private var beganOverVoice: Bool?
+    /// A sound that began this soon after the voice stopped, in ms, can still be its trace (the events' own delays).
+    static let echoOnset: Double = 300
+    /// Words that came this soon after it stopped, in ms, can be too, when their sound's start is unknown.
+    static let echoTail: Double = 1000
 
     /// `now`: the engine's clock, in ms (`speechEnd` is on it). `background`: whether the app is in the background.
     public init(engine: any SpeechEngine, locale: String, now: @escaping () -> Double = Endpoint.now,
@@ -122,6 +132,7 @@ public final class VoiceCheck {
             voiceProcessing = processing
         case .speechStart:
             heard = ""
+            beganOverVoice = overTheVoice(within: Self.echoOnset)
         case .volatile(let text):
             heard = text
         case .utterance(let text, let speechEnd, let finalizeMs):
@@ -134,6 +145,7 @@ public final class VoiceCheck {
             turns[index].replied = now() - reply.speechEnd
         case .played:
             speaking = false
+            stoppedAt = now()
         case .muted(let muted, let by):
             mutedBy = muted ? by : nil
         case .assets(_, let state, let progress):
@@ -147,14 +159,23 @@ public final class VoiceCheck {
 
     private func utterance(_ text: String, speechEnd: Double, settled: Double) {
         count += 1
-        let echo = Self.isEcho(text)
+        let overVoice = beganOverVoice ?? overTheVoice(within: Self.echoTail)
+        beganOverVoice = nil
+        let echo = Self.isEcho(text) || (overVoice && Self.onlyTheVoice(text, said: said))
         turns.insert(Turn(id: count, text: text, waited: now() - speechEnd, settled: settled, replied: nil,
                           background: background(), echo: echo), at: 0)
         // Saying an echo back would have the voice answer itself for ever.
         guard !echo else { return }
         let id = "check-\(count)"
         replies[id] = (count, speechEnd)
-        send(.say(id: id, text: (Self.italian(locale) ? "Ho sentito: " : "I heard: ") + text, voice: ""))
+        let reply = (Self.italian(locale) ? "Ho sentito: " : "I heard: ") + text
+        said = said.suffix(1) + [Set(Self.words(reply))]
+        send(.say(id: id, text: reply, voice: ""))
+    }
+
+    /// Whether the voice speaks now, or stopped within `ms`.
+    private func overTheVoice(within ms: Double) -> Bool {
+        speaking || stoppedAt.map { now() - $0 <= ms } ?? false
     }
 
     private func send(_ command: SpeechCommand) {
@@ -177,6 +198,19 @@ public final class VoiceCheck {
         let letters = text.lowercased().unicodeScalars.map { CharacterSet.letters.contains($0) ? Character($0) : " " }
         let words = String(letters).split(separator: " ").joined(separator: " ")
         return words.hasPrefix("ho sentito") || words.hasPrefix("i heard")
+    }
+
+    /// Whether `text` holds only words the voice said lately. The echo canceller leaves a trace of the voice (a first
+    /// syllable, a loud one), and the recognizer makes a word or two of it. The computer's voice mode tells it the same
+    /// way.
+    static func onlyTheVoice(_ text: String, said: [Set<String>]) -> Bool {
+        let heard = words(text)
+        return !heard.isEmpty && heard.allSatisfy { word in said.contains { $0.contains(word) } }
+    }
+
+    /// The words of `text` in lower case, apostrophes and punctuation aside.
+    static func words(_ text: String) -> [String] {
+        text.lowercased().replacing(/['’]/, with: "").split { !$0.isLetter && !$0.isNumber }.map(String.init)
     }
 
     static func describe(_ command: SpeechCommand) -> String {
